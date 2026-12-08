@@ -157,35 +157,39 @@ def test_local_web_exports_previews_and_downloads_real_gif(tmp_path: Path) -> No
         with urllib.request.urlopen(upload, timeout=10) as response:
             video_name = json.loads(response.read())["video"]
 
-        start, end = 0.3, 1.1
-        request = urllib.request.Request(
-            f"{base_url}/api/gif-export",
-            data=json.dumps(
-                {"video": video_name, "start": start, "end": end, "width": 140, "fps": 7}
-            ).encode(),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(request, timeout=30) as response:
-            result = json.loads(response.read())
-        assert abs(float(result["duration"]) - (end - start)) < 1e-9
-        assert result["width"] == 140
+        outputs = []
+        for index, (start, end) in enumerate(((0.3, 1.1), (1.2, 2.0)), start=1):
+            request = urllib.request.Request(
+                f"{base_url}/api/gif-export",
+                data=json.dumps(
+                    {"video": video_name, "start": start, "end": end, "width": 140, "fps": 7}
+                ).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=30) as response:
+                result = json.loads(response.read())
+            assert abs(float(result["duration"]) - (end - start)) < 1e-9
+            assert result["width"] == 140
+            outputs.append(result["output"])
 
-        download_url = quote(f"{base_url}{result['url']}", safe=":/")
-        with urllib.request.urlopen(download_url, timeout=10) as response:
-            downloaded = response.read()
-            assert response.headers.get_content_type() == "image/gif"
-            assert response.headers.get("Content-Disposition", "").startswith("attachment;")
-        preview_url = quote(f"{base_url}{result['preview_url']}", safe=":/")
-        with urllib.request.urlopen(preview_url, timeout=10) as response:
-            preview = response.read()
-            assert response.headers.get_content_type() == "image/gif"
-            assert response.headers.get("Cache-Control") == "no-store"
-        assert preview == downloaded
-        gif = tmp_path / "downloaded.gif"
-        gif.write_bytes(downloaded)
-        assert len(downloaded) == result["size_bytes"]
-        _check_gif(gif, width=140, duration=end - start)
+            download_url = quote(f"{base_url}{result['url']}", safe=":/")
+            with urllib.request.urlopen(download_url, timeout=10) as response:
+                downloaded = response.read()
+                assert response.headers.get_content_type() == "image/gif"
+                assert response.headers.get("Content-Disposition", "").startswith("attachment;")
+            preview_url = quote(f"{base_url}{result['preview_url']}", safe=":/")
+            with urllib.request.urlopen(preview_url, timeout=10) as response:
+                preview = response.read()
+                assert response.headers.get_content_type() == "image/gif"
+                assert response.headers.get("Cache-Control") == "no-store"
+            assert preview == downloaded
+            gif = tmp_path / f"downloaded-{index}.gif"
+            gif.write_bytes(downloaded)
+            assert len(downloaded) == result["size_bytes"]
+            _check_gif(gif, width=140, duration=end - start)
+
+        assert outputs[0] != outputs[1]
     finally:
         server.terminate()
         server.wait(timeout=5)

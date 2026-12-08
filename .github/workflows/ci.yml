@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/venv
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,5 +27,8 @@ jobs:
         run: |
           uv run captioncut --help
           uv run captioncut serve --help
-      - name: 运行真实导出冒烟测试
+          uv run python -m captioncut.gif_export --help
+      - name: 使用原创样例导出 GIF
+        run: uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 --output /tmp/captioncut-sample.gif --start 1 --end 5 --width 320 --fps 10
+      - name: 运行真实媒体冒烟测试
         run: uv run pytest -q
