@@ -68,12 +68,12 @@ def _serve(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="captioncut",
-        description="在本机编辑 SRT 字幕、预览视频并导出字幕成片。",
+        description="在本机剪辑视频、编辑 SRT 字幕，并导出视频片段 GIF。",
         epilog="示例：captioncut serve；captioncut render video.mp4 -s captions.srt -o output.mp4 --srt-output output.srt",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    serve = commands.add_parser("serve", help="启动本地字幕编辑工作台")
+    serve = commands.add_parser("serve", help="启动本地视频与字幕工作台（含 GIF 导出）")
     serve.add_argument("--host", default="127.0.0.1", help="网页监听地址，默认 127.0.0.1")
     serve.add_argument("--port", type=int, default=8765, help="网页监听端口，默认 8765")
     serve.add_argument("--workspace", help="项目文件目录，默认当前目录下的 .captioncut")

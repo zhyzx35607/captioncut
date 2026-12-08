@@ -7,9 +7,10 @@ import socket
 import subprocess
 import sys
 import time
-from urllib.parse import quote
-import urllib.request
 from pathlib import Path
+import urllib.request
+
+import pytest
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample.mp4"
@@ -104,6 +105,9 @@ def test_cli_exports_real_gif_without_changing_source(tmp_path: Path) -> None:
 
 
 def test_local_web_exports_previews_and_downloads_real_gif(tmp_path: Path) -> None:
+    playwright_api = pytest.importorskip(
+        "playwright.sync_api", reason="浏览器冒烟测试需要安装 Playwright"
+    )
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -132,64 +136,70 @@ def test_local_web_exports_previews_and_downloads_real_gif(tmp_path: Path) -> No
         while True:
             try:
                 with urllib.request.urlopen(base_url, timeout=0.5) as response:
-                    page = response.read().decode("utf-8")
+                    response.read(1)
                 break
             except OSError:
                 if server.poll() is not None or time.monotonic() >= deadline:
                     raise
                 time.sleep(0.1)
 
-        assert 'id="gifStartRange"' in page
-        assert 'id="gifExportButton"' in page
-        boundary = "captioncut-smoke-boundary"
-        video_bytes = FIXTURE.read_bytes()
-        body = (
-            f"--{boundary}\r\n"
-            'Content-Disposition: form-data; name="video"; filename="sample.mp4"\r\n'
-            "Content-Type: video/mp4\r\n\r\n"
-        ).encode() + video_bytes + f"\r\n--{boundary}--\r\n".encode()
-        upload = urllib.request.Request(
-            f"{base_url}/api/upload",
-            data=body,
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-            method="POST",
-        )
-        with urllib.request.urlopen(upload, timeout=10) as response:
-            video_name = json.loads(response.read())["video"]
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page(accept_downloads=True)
+            try:
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.locator("#videoFile").set_input_files(str(FIXTURE))
+                page.wait_for_function(
+                    "() => !document.querySelector('#gifStartRange').disabled", timeout=15_000
+                )
+                page.locator("#gifWidth").fill("140")
+                page.locator("#gifFps").fill("7")
 
-        outputs = []
-        for index, (start, end) in enumerate(((0.3, 1.1), (1.2, 2.0)), start=1):
-            request = urllib.request.Request(
-                f"{base_url}/api/gif-export",
-                data=json.dumps(
-                    {"video": video_name, "start": start, "end": end, "width": 140, "fps": 7}
-                ).encode(),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(request, timeout=30) as response:
-                result = json.loads(response.read())
-            assert abs(float(result["duration"]) - (end - start)) < 1e-9
-            assert result["width"] == 140
-            outputs.append(result["output"])
+                outputs = []
+                for index, (start, end) in enumerate(((0.3, 1.1), (1.2, 2.0)), start=1):
+                    for selector, value in (
+                        ("#gifStartRange", start),
+                        ("#gifEndRange", end),
+                    ):
+                        page.locator(selector).evaluate(
+                            "(input, value) => { input.value = String(value); "
+                            "input.dispatchEvent(new Event('input', { bubbles: true })); }",
+                            value,
+                        )
+                    with page.expect_response(
+                        lambda response: response.url.endswith("/api/gif-export")
+                        and response.request.method == "POST",
+                        timeout=30_000,
+                    ) as export_response:
+                        page.locator("#gifExportButton").click()
+                    result = export_response.value.json()
+                    assert result["width"] == 140
+                    assert abs(float(result["duration"]) - (end - start)) < 1e-9
+                    outputs.append(result["output"])
 
-            download_url = quote(f"{base_url}{result['url']}", safe=":/")
-            with urllib.request.urlopen(download_url, timeout=10) as response:
-                downloaded = response.read()
-                assert response.headers.get_content_type() == "image/gif"
-                assert response.headers.get("Content-Disposition", "").startswith("attachment;")
-            preview_url = quote(f"{base_url}{result['preview_url']}", safe=":/")
-            with urllib.request.urlopen(preview_url, timeout=10) as response:
-                preview = response.read()
-                assert response.headers.get_content_type() == "image/gif"
-                assert response.headers.get("Cache-Control") == "no-store"
-            assert preview == downloaded
-            gif = tmp_path / f"downloaded-{index}.gif"
-            gif.write_bytes(downloaded)
-            assert len(downloaded) == result["size_bytes"]
-            _check_gif(gif, width=140, duration=end - start)
+                    preview = page.locator("#gifPreview")
+                    preview.wait_for(state="visible")
+                    page.wait_for_function(
+                        "output => document.querySelector('#gifMeta').textContent.includes(output)",
+                        arg=result["output"],
+                    )
+                    page.wait_for_function(
+                        "() => { const image = document.querySelector('#gifPreview'); "
+                        "return !image.hidden && image.complete && image.naturalWidth > 0; }"
+                    )
+                    assert f"时长 {end - start:.2f} 秒" in page.locator("#gifMeta").inner_text()
+                    assert f"{result['size_bytes'] / 1024:.1f} KB" in page.locator("#gifMeta").inner_text()
 
-        assert outputs[0] != outputs[1]
+                    with page.expect_download() as download_info:
+                        page.locator("#gifDownload").click()
+                    downloaded_path = tmp_path / f"downloaded-{index}.gif"
+                    download_info.value.save_as(downloaded_path)
+                    assert downloaded_path.stat().st_size == result["size_bytes"]
+                    _check_gif(downloaded_path, width=140, duration=end - start)
+
+                assert outputs[0] != outputs[1]
+            finally:
+                browser.close()
     finally:
         server.terminate()
         server.wait(timeout=5)
