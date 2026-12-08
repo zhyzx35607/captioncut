@@ -10,7 +10,7 @@ jobs:
     permissions:
       contents: read
     env:
-      UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/venv
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
