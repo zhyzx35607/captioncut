@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: 安装 FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: 安装项目与测试依赖
+        run: uv sync --group dev
+      - name: 运行功能测试
+        run: uv run pytest -q
+      - name: 运行真实媒体冒烟验证
+        run: uv run captioncut smoke --fixture tests/fixtures/sample.mp4 --output /tmp/captioncut-smoke

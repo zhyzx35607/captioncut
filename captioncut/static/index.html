@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CaptionCut 字幕工作台</title>
+  <style>
+    :root { color-scheme: light; --ink:#17201d; --muted:#64716a; --line:#d9e1dc; --accent:#177657; --paper:#f5f7f4; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 Inter,"Noto Sans SC",system-ui,sans-serif; }
+    header { display:flex; justify-content:space-between; align-items:center; padding:18px max(22px,calc((100vw - 1320px)/2)); background:#fff; border-bottom:1px solid var(--line); }
+    .brand { font-weight:750; letter-spacing:-.03em; font-size:20px; }
+    .brand span { color:var(--accent); }
+    main { max-width:1320px; margin:auto; padding:24px 22px 48px; }
+    .toolbar { display:flex; flex-wrap:wrap; align-items:end; gap:12px; padding:16px; background:white; border:1px solid var(--line); border-radius:12px; }
+    label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    input,select,button { font:inherit; }
+    input[type=file] { max-width:265px; }
+    input[type=text],input[type=number],select { min-height:38px; border:1px solid var(--line); border-radius:7px; padding:7px 9px; color:var(--ink); background:white; }
+    button { min-height:38px; padding:8px 14px; border:1px solid var(--line); border-radius:7px; background:white; color:var(--ink); cursor:pointer; }
+    button.primary { background:var(--accent); border-color:var(--accent); color:white; font-weight:650; }
+    button:disabled { opacity:.55; cursor:wait; }
+    .work { margin-top:18px; display:grid; grid-template-columns:minmax(300px,.9fr) minmax(440px,1.1fr); gap:18px; align-items:start; }
+    .panel { overflow:hidden; background:white; border:1px solid var(--line); border-radius:12px; }
+    .panel h2 { margin:0; padding:14px 16px; font-size:16px; border-bottom:1px solid var(--line); }
+    video { display:block; width:100%; background:#111; aspect-ratio:16/9; }
+    .clip { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:14px 16px; }
+    .clip button { grid-column:span 2; }
+    .segment-list { max-height:66vh; overflow:auto; }
+    .segment { display:grid; grid-template-columns:72px 72px minmax(120px,1fr) 66px; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid #edf0ee; }
+    .segment input { width:100%; min-width:0; }
+    .segment input[type=number] { padding:6px; font-size:13px; }
+    .segment textarea { min-height:56px; resize:vertical; border:1px solid var(--line); border-radius:7px; padding:7px; font:inherit; }
+    .segment button { min-height:34px; padding:5px 7px; font-size:13px; }
+    .empty { padding:36px 20px; text-align:center; color:var(--muted); }
+    .status { min-height:24px; margin:12px 2px 0; color:var(--muted); }
+    .status.error { color:#b42318; }
+    @media(max-width:900px) { .work { grid-template-columns:1fr; } .segment-list { max-height:none; } header { padding-inline:20px; } }
+    @media(max-width:520px) { .segment { grid-template-columns:1fr 1fr 58px; } .segment textarea { grid-column:span 2; grid-row:2; } .segment button { grid-column:3; grid-row:2; } }
+  </style>
+</head>
+<body>
+  <header><div class="brand">Caption<span>Cut</span></div><div style="color:#64716a;font-size:13px">本地视频字幕工作台</div></header>
+  <main>
+    <section class="toolbar">
+      <label>导入视频<input id="file" type="file" accept="video/*"></label>
+      <label>识别模型<select id="model"><option value="tiny">tiny · 快速</option><option value="base" selected>base · 均衡</option><option value="small">small · 更准确</option><option value="medium">medium</option><option value="large-v3">large-v3</option></select></label>
+      <label>识别语言<select id="language"><option value="">自动识别</option><option value="zh">中文</option><option value="en">英语</option><option value="ja">日语</option></select></label>
+      <label>计算设备<select id="device"><option value="cpu">CPU</option><option value="cuda">CUDA GPU</option></select></label>
+      <button id="transcribe" class="primary" disabled>生成字幕</button>
+      <button id="addCue" disabled>新增字幕</button>
+    </section>
+    <div class="status" id="status">请选择视频文件开始。</div>
+    <section class="work">
+      <div class="panel">
+        <h2>视频预览</h2>
+        <video id="video" controls playsinline></video>
+        <div class="clip">
+          <label>成片起点（秒）<input id="clipStart" type="number" min="0" step="0.1" placeholder="从头开始"></label>
+          <label>成片终点（秒）<input id="clipEnd" type="number" min="0" step="0.1" placeholder="直到结尾"></label>
+          <button id="export" class="primary" disabled>裁剪并烧录字幕</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>字幕条目 <span id="count" style="color:#64716a;font-weight:400"></span></h2>
+        <div id="segments" class="segment-list"><div class="empty">生成或手动添加字幕后，可编辑文本和时间并预览对应片段。</div></div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const fileInput = document.querySelector('#file');
+    const video = document.querySelector('#video');
+    const status = document.querySelector('#status');
+    const transcribeButton = document.querySelector('#transcribe');
+    const addCueButton = document.querySelector('#addCue');
+    const exportButton = document.querySelector('#export');
+    const list = document.querySelector('#segments');
+    let videoName = '';
+    let segments = [];
+    let previewEnd = null;
+
+    function report(message, error = false) {
+      status.textContent = message;
+      status.classList.toggle('error', error);
+    }
+    async function request(url, options) {
+      const response = await fetch(url, options);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || '请求失败');
+      return data;
+    }
+    function render() {
+      document.querySelector('#count').textContent = segments.length ? `· ${segments.length} 条` : '';
+      if (!segments.length) {
+        list.innerHTML = '<div class="empty">暂无字幕</div>';
+        exportButton.disabled = true;
+        return;
+      }
+      list.replaceChildren(...segments.map((segment, index) => {
+        const row = document.createElement('div');
+        row.className = 'segment';
+        const start = document.createElement('input');
+        start.type = 'number'; start.min = '0'; start.step = '0.01'; start.value = Number(segment.start).toFixed(2); start.title = '开始时间（秒）';
+        start.addEventListener('input', () => segment.start = Number(start.value));
+        const end = document.createElement('input');
+        end.type = 'number'; end.min = '0'; end.step = '0.01'; end.value = Number(segment.end).toFixed(2); end.title = '结束时间（秒）';
+        end.addEventListener('input', () => segment.end = Number(end.value));
+        const text = document.createElement('textarea'); text.value = segment.text;
+        text.setAttribute('aria-label', `第 ${index + 1} 条字幕文本`);
+        text.addEventListener('input', () => segment.text = text.value);
+        const preview = document.createElement('button'); preview.textContent = '预览';
+        preview.addEventListener('click', () => {
+          previewEnd = Number(segment.end);
+          video.currentTime = Number(segment.start);
+          video.play();
+        });
+        row.append(start, end, text, preview);
+        return row;
+      }));
+      exportButton.disabled = false;
+    }
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      transcribeButton.disabled = true;
+      addCueButton.disabled = true;
+      report('正在导入视频…');
+      try {
+        const form = new FormData(); form.append('file', file);
+        const result = await request('/api/upload', { method: 'POST', body: form });
+        videoName = result.video;
+        video.src = result.url;
+        video.load();
+        segments = [];
+        render();
+        transcribeButton.disabled = false;
+        addCueButton.disabled = false;
+        report(`已导入 ${file.name}，可生成或手动添加字幕。`);
+      } catch (error) { report(error.message, true); }
+    });
+    video.addEventListener('timeupdate', () => {
+      if (previewEnd !== null && video.currentTime >= previewEnd) {
+        video.pause();
+        previewEnd = null;
+      }
+    });
+    addCueButton.addEventListener('click', () => {
+      const start = Number(video.currentTime.toFixed(2));
+      segments.push({ start, end: Number((start + 2).toFixed(2)), text: '' });
+      render();
+      list.lastElementChild.querySelector('textarea').focus();
+    });
+    transcribeButton.addEventListener('click', async () => {
+      transcribeButton.disabled = true;
+      report('正在识别语音，首次运行可能需要下载模型…');
+      try {
+        const result = await request('/api/transcribe', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ video: videoName, model: document.querySelector('#model').value, language: document.querySelector('#language').value, device: document.querySelector('#device').value }) });
+        segments = result.segments;
+        render();
+        report(`字幕生成完成，共 ${segments.length} 条。`);
+      } catch (error) { report(error.message, true); }
+      finally { transcribeButton.disabled = false; }
+    });
+    exportButton.addEventListener('click', async () => {
+      if (!segments.some(segment => String(segment.text).trim())) {
+        report('请至少填写一条字幕内容。', true);
+        return;
+      }
+      exportButton.disabled = true;
+      report('正在裁剪视频并烧录字幕…');
+      try {
+        const result = await request('/api/export', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ video: videoName, segments, start: document.querySelector('#clipStart').value, end: document.querySelector('#clipEnd').value }) });
+        const link = document.createElement('a'); link.href = result.url; link.download = result.output.split('/').pop(); link.click();
+        report(`成片已导出：${result.output}`);
+      } catch (error) { report(error.message, true); }
+      finally { exportButton.disabled = false; }
+    });
+  </script>
+</body>
+</html>
