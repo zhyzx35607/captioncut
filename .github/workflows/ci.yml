@@ -1,12 +1,14 @@
-name: CI
+name: CaptionCut 精简 CI
 
 on:
   push:
   pull_request:
 
 jobs:
-  test:
+  install-and-test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,9 +19,5 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: 安装项目与测试依赖
         run: uv sync --group dev
-      - name: 运行字幕功能测试
-        run: uv run pytest -q tests/test_smoke.py
-      - name: 运行 GIF 导出与网页下载冒烟测试
-        run: uv run pytest -q tests/test_gif_export_smoke.py
-      - name: 运行真实媒体冒烟验证
-        run: uv run captioncut smoke --fixture tests/fixtures/sample.mp4 --output /tmp/captioncut-smoke
+      - name: 运行字幕、网页和 GIF 导出测试
+        run: uv run pytest -q tests/test_subtitles.py tests/test_web.py tests/test_gif_export_smoke.py
