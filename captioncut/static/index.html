@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CaptionCut 字幕工作台</title>
+  <title>CaptionCut 本地视频工具</title>
   <style>
     :root { color-scheme: light; --ink:#17201d; --muted:#64716a; --line:#d9e1dc; --accent:#177657; --paper:#f5f7f4; }
     * { box-sizing:border-box; }
@@ -35,15 +35,32 @@
     .empty { padding:36px 20px; text-align:center; color:var(--muted); }
     .status { min-height:24px; margin:12px 2px 0; color:var(--muted); }
     .status.error { color:#b42318; }
+    .gif-workspace { margin-top:18px; padding-bottom:18px; }
+    .gif-workspace > h2 { border-bottom:1px solid var(--line); }
+    .gif-layout { display:grid; grid-template-columns:minmax(300px,1fr) minmax(300px,.9fr); gap:18px; padding:16px; }
+    .gif-controls { display:grid; gap:14px; align-content:start; }
+    .gif-controls p { margin:0; color:var(--muted); }
+    .range-control { display:grid; grid-template-columns:76px minmax(100px,1fr) 76px; gap:10px; align-items:center; }
+    .range-control input[type=range] { width:100%; accent-color:var(--accent); }
+    .range-control output { color:var(--ink); font-variant-numeric:tabular-nums; text-align:right; }
+    .gif-options { display:flex; flex-wrap:wrap; align-items:end; gap:12px; }
+    .gif-options input { width:110px; }
+    .gif-result { min-width:0; }
+    .gif-result img { display:block; width:100%; min-height:180px; max-height:360px; object-fit:contain; background:#f0f2f0; border-radius:8px; }
+    .gif-result .empty { min-height:180px; display:grid; place-items:center; }
+    .gif-meta { min-height:24px; margin:10px 0; color:var(--muted); overflow-wrap:anywhere; }
+    .gif-download { display:inline-block; min-height:38px; padding:8px 14px; border:1px solid var(--accent); border-radius:7px; background:var(--accent); color:white; font-weight:650; text-decoration:none; }
+    .gif-download[hidden] { display:none; }
     @media(max-width:900px) { .work { grid-template-columns:1fr; } .segment-list { max-height:none; } header { padding-inline:20px; } }
+    @media(max-width:800px) { .gif-layout { grid-template-columns:1fr; } }
     @media(max-width:520px) { .segment { grid-template-columns:1fr 1fr 58px; } .segment textarea { grid-column:span 2; grid-row:2; } .segment button { grid-column:3; grid-row:2; } }
   </style>
 </head>
 <body>
-  <header><div class="brand">Caption<span>Cut</span></div><div style="color:#64716a;font-size:13px">本地视频字幕工作台</div></header>
+  <header><div class="brand">Caption<span>Cut</span></div><div style="color:#64716a;font-size:13px">本地视频工作台</div></header>
   <main>
     <section class="toolbar">
-      <label>导入视频<input id="file" type="file" accept="video/*"></label>
+      <label>导入本地视频<input id="file" type="file" accept="video/*"></label>
       <label>识别模型<select id="model"><option value="tiny">tiny · 快速</option><option value="base" selected>base · 均衡</option><option value="small">small · 更准确</option><option value="medium">medium</option><option value="large-v3">large-v3</option></select></label>
       <label>识别语言<select id="language"><option value="">自动识别</option><option value="zh">中文</option><option value="en">英语</option><option value="ja">日语</option></select></label>
       <label>计算设备<select id="device"><option value="cpu">CPU</option><option value="cuda">CUDA GPU</option></select></label>
@@ -51,6 +68,28 @@
       <button id="addCue" disabled>新增字幕</button>
     </section>
     <div class="status" id="status">请选择视频文件开始。</div>
+    <section class="gif-workspace panel">
+      <h2>GIF 动图导出</h2>
+      <div class="gif-layout">
+        <div class="gif-controls">
+          <p>拖动起点和终点滑块选取片段，预览后导出。此功能无需生成字幕。</p>
+          <label class="range-control">片段起点<input id="gifStartRange" type="range" min="0" max="0" step="0.01" value="0" disabled><output id="gifStartValue">0.00 秒</output></label>
+          <label class="range-control">片段终点<input id="gifEndRange" type="range" min="0" max="0" step="0.01" value="0" disabled><output id="gifEndValue">0.00 秒</output></label>
+          <div class="gif-options">
+            <label>输出宽度（像素）<input id="gifWidth" type="number" min="80" max="1920" step="10" value="480"></label>
+            <label>帧率（帧/秒）<input id="gifFps" type="number" min="1" max="30" step="1" value="12"></label>
+            <button id="gifPreviewButton" disabled>播放所选片段</button>
+            <button id="gifExportButton" class="primary" disabled>导出 GIF</button>
+          </div>
+        </div>
+        <div class="gif-result">
+          <div class="empty" id="gifEmpty">导出后将在此预览 GIF</div>
+          <img id="gifPreview" alt="导出的 GIF 动图预览" hidden>
+          <p class="gif-meta" id="gifMeta"></p>
+          <a id="gifDownload" class="gif-download" hidden>下载 GIF</a>
+        </div>
+      </div>
+    </section>
     <section class="work">
       <div class="panel">
         <h2>视频预览</h2>
@@ -74,10 +113,57 @@
     const transcribeButton = document.querySelector('#transcribe');
     const addCueButton = document.querySelector('#addCue');
     const exportButton = document.querySelector('#export');
+    const gifStartRange = document.querySelector('#gifStartRange');
+    const gifEndRange = document.querySelector('#gifEndRange');
+    const gifStartValue = document.querySelector('#gifStartValue');
+    const gifEndValue = document.querySelector('#gifEndValue');
+    const gifPreviewButton = document.querySelector('#gifPreviewButton');
+    const gifExportButton = document.querySelector('#gifExportButton');
+    const gifPreview = document.querySelector('#gifPreview');
+    const gifEmpty = document.querySelector('#gifEmpty');
+    const gifMeta = document.querySelector('#gifMeta');
+    const gifDownload = document.querySelector('#gifDownload');
     const list = document.querySelector('#segments');
     let videoName = '';
     let segments = [];
     let previewEnd = null;
+
+    function syncGifRange(changed) {
+      const duration = Number(gifEndRange.max);
+      const minGap = Math.min(0.1, duration);
+      let start = Number(gifStartRange.value);
+      let end = Number(gifEndRange.value);
+      if (changed === 'start') {
+        start = Math.min(start, duration - minGap);
+        end = Math.max(end, start + minGap);
+      }
+      if (changed === 'end') {
+        end = Math.max(end, minGap);
+        start = Math.min(start, end - minGap);
+      }
+      gifStartRange.value = String(Math.max(0, start));
+      gifEndRange.value = String(Math.min(duration, end));
+      gifStartValue.textContent = `${Number(gifStartRange.value).toFixed(2)} 秒`;
+      gifEndValue.textContent = `${Number(gifEndRange.value).toFixed(2)} 秒`;
+    }
+
+    function updateGifControls() {
+      const duration = Math.floor(video.duration * 100) / 100;
+      const ready = Boolean(videoName && Number.isFinite(video.duration) && duration >= 0.01);
+      gifStartRange.disabled = !ready;
+      gifEndRange.disabled = !ready;
+      gifPreviewButton.disabled = !ready;
+      gifExportButton.disabled = !ready;
+      if (ready) {
+        const minGap = Math.min(0.1, duration);
+        gifStartRange.max = (duration - minGap).toFixed(2);
+        gifEndRange.min = minGap.toFixed(2);
+        gifEndRange.max = duration;
+        gifStartRange.value = '0';
+        gifEndRange.value = duration;
+        syncGifRange();
+      }
+    }
 
     function report(message, error = false) {
       status.textContent = message;
@@ -131,6 +217,13 @@
         videoName = result.video;
         video.src = result.url;
         video.load();
+        gifStartRange.value = '0';
+        gifEndRange.value = '0';
+        gifPreview.hidden = true;
+        gifPreview.removeAttribute('src');
+        gifEmpty.hidden = false;
+        gifMeta.textContent = '';
+        gifDownload.hidden = true;
         segments = [];
         render();
         transcribeButton.disabled = false;
@@ -138,11 +231,19 @@
         report(`已导入 ${file.name}，可生成或手动添加字幕。`);
       } catch (error) { report(error.message, true); }
     });
+    video.addEventListener('loadedmetadata', updateGifControls);
+    gifStartRange.addEventListener('input', () => syncGifRange('start'));
+    gifEndRange.addEventListener('input', () => syncGifRange('end'));
     video.addEventListener('timeupdate', () => {
       if (previewEnd !== null && video.currentTime >= previewEnd) {
         video.pause();
         previewEnd = null;
       }
+    });
+    gifPreviewButton.addEventListener('click', () => {
+      previewEnd = Number(gifEndRange.value);
+      video.currentTime = Number(gifStartRange.value);
+      video.play();
     });
     addCueButton.addEventListener('click', () => {
       const start = Number(video.currentTime.toFixed(2));
@@ -174,6 +275,32 @@
         report(`成片已导出：${result.output}`);
       } catch (error) { report(error.message, true); }
       finally { exportButton.disabled = false; }
+    });
+    gifExportButton.addEventListener('click', async () => {
+      gifExportButton.disabled = true;
+      report('正在生成 GIF，请稍候…');
+      try {
+        const result = await request('/api/gif-export', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            video: videoName,
+            start: gifStartRange.value,
+            end: gifEndRange.value,
+            width: document.querySelector('#gifWidth').value,
+            fps: document.querySelector('#gifFps').value
+          })
+        });
+        gifPreview.src = `${result.preview_url}?t=${Date.now()}`;
+        gifPreview.hidden = false;
+        gifEmpty.hidden = true;
+        gifMeta.textContent = `时长 ${Number(result.duration).toFixed(2)} 秒 · ${result.width} 像素宽 · ${(result.size_bytes / 1024).toFixed(1)} KB · 保存位置 ${result.output}`;
+        gifDownload.href = result.url;
+        gifDownload.download = result.output.split('/').pop();
+        gifDownload.hidden = false;
+        report(`GIF 已导出：${result.output}`);
+      } catch (error) { report(error.message, true); }
+      finally { gifExportButton.disabled = false; }
     });
   </script>
 </body>

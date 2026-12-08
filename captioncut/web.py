@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import re
 import secrets
 from email.parser import BytesParser
@@ -101,8 +102,6 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 return
             if parsed.path.startswith("/media/"):
                 path = self._video(unquote(parsed.path.removeprefix("/media/")))
-                import mimetypes
-
                 size = path.stat().st_size
                 range_header = self.headers.get("Range")
                 start, end = 0, size - 1
@@ -140,9 +139,23 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     return
                 body = path.read_bytes()
                 self.send_response(200)
-                self.send_header("Content-Type", "video/mp4")
+                self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
                 self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(path.name)}")
                 self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if parsed.path.startswith("/preview/"):
+                name = _safe_filename(unquote(parsed.path.removeprefix("/preview/")))
+                path = (projects / name).resolve()
+                if path.parent != projects.resolve() or not path.is_file():
+                    self._json({"error": "文件不存在"}, 404)
+                    return
+                body = path.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body)
                 return
@@ -202,6 +215,13 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         subtitle.unlink(missing_ok=True)
                     self._json({"output": str(output.relative_to(root)), "url": f"/download/{output.name}"})
                     return
+                if parsed.path == "/api/gif-export":
+                    from .gif_export_ui import create_gif_export
+
+                    video = self._video(data.get("video"))
+                    result = create_gif_export(video, projects, root, data)
+                    self._json(result)
+                    return
                 self._json({"error": "未找到接口"}, 404)
             except (ValueError, KeyError, json.JSONDecodeError) as error:
                 self._json({"error": str(error)}, 400)
@@ -215,7 +235,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
         daemon_threads = True
 
     server = WebServer((host, port), Handler)
-    print(f"字幕编辑器已启动：http://{host}:{server.server_port}")
+    print(f"本地视频工作台已启动：http://{host}:{server.server_port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

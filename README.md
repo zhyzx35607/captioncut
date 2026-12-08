@@ -1,16 +1,18 @@
 # CaptionCut
 
-CaptionCut 是一个在本机运行的视频字幕与片段剪辑工具。它可以导入视频，使用本地 Whisper 兼容模型生成带时间戳的字幕，在浏览器中逐条校对文字和时间，按时间范围裁剪视频，并通过 FFmpeg 将字幕烧录到成片。视频、音频和字幕都留在本机，CPU 环境也可以运行。
+CaptionCut 是一款在本机运行的视频字幕、片段剪辑和 GIF 导出工具。打开本地视频后，可以截取片段、预览并导出 GIF，也可以使用本地 Whisper 兼容模型生成带时间戳的字幕，在网页中逐条校对文字和时间，再将字幕烧录到视频。媒体文件始终由本机处理，GIF 导出不需要语音识别服务或模型密钥。
 
 ## 功能
 
+- 通过 GIF 导出命令或本地网页选择片段起止时间、输出宽度和帧率。
+- 使用 FFmpeg 调色板生成流程导出 GIF，网页可预览结果、查看时长和文件体积并下载。
 - `transcribe` 命令导入视频并生成 SRT 字幕，支持 `faster-whisper` 或 `openai-whisper`。
-- 简洁的本地网页编辑器，逐条修改字幕文字和起止时间，预览当前片段并导出成片。
+- 本地字幕编辑器可逐条修改字幕文字和时间、预览片段并导出成片。
 - `export` 命令按起止秒数裁剪视频并烧录字幕，输出 MP4。
-- `smoke` 命令使用真实视频样例一次跑通输入、字幕生成和成片导出流程。
+- `smoke` 命令使用真实视频样例验证字幕和成片导出流程。
 - 默认 CPU 推理，可通过 `--device cuda` 使用 CUDA；识别模型可按机器性能选择。
 
-## 安装依赖
+## 安装
 
 需要 Python 3.10 或更高版本、[uv](https://docs.astral.sh/uv/) 和 FFmpeg（包含 `ffmpeg`、`ffprobe`）。
 
@@ -34,7 +36,7 @@ Windows 可从 [ffmpeg.org](https://ffmpeg.org/download.html) 安装 FFmpeg，�
 uv sync
 ```
 
-基础安装提供 CLI、网页入口和媒体处理。要启用本地语音识别并安装 faster-whisper：
+基础安装提供命令行、网页入口和媒体处理。要启用本地语音识别并安装 faster-whisper：
 
 ```bash
 uv sync --extra asr
@@ -42,7 +44,36 @@ uv sync --extra asr
 
 `faster-whisper` 会在首次运行时下载所选模型。模型文件由对应库缓存到本机，不会上传视频内容。CUDA 用户还需要安装与显卡驱动匹配的 CUDA 运行库，并把设备参数设为 `cuda`。项目也兼容已安装的 `openai-whisper`。
 
-## 一键生成字幕并导出
+## 导出 GIF
+
+仓库附带原创几何动画样例 `examples/gif_export/sample.mp4`，不依赖外部下载。安装完成后，可用一条命令启动网页：
+
+```bash
+./examples/gif_export/一键启动.sh
+```
+
+浏览器打开 <http://127.0.0.1:8765/>，选择视频后拖动片段范围、设置输出宽度和帧率，生成动图预览并下载。界面显示导出 GIF 的时长和文件体积。也可以使用原有网页入口启动：
+
+```bash
+uv run captioncut web --host 127.0.0.1 --port 8765
+```
+
+使用命令行将样例视频的第 1 至 5 秒导出为宽 480 像素、每秒 12 帧的 GIF：
+
+```bash
+uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 \
+  -o /tmp/captioncut-片段.gif --start 1 --end 5 --width 480 --fps 12
+```
+
+命令会显示 GIF 的输出位置和文件体积。查看所有参数：
+
+```bash
+uv run python -m captioncut.gif_export --help
+```
+
+片段起止时间以秒为单位，输出宽度以像素为单位。导出只读取原视频并写入指定 GIF 文件，不会改写输入视频。
+
+## 生成字幕并导出视频
 
 将输入视频替换为自己的文件：
 
@@ -87,6 +118,7 @@ uv run captioncut transcribe --help
 uv run captioncut export --help
 uv run captioncut web --help
 uv run captioncut smoke --help
+uv run python -m captioncut.gif_export --help
 ```
 
 导出的字幕是 UTF-8 编码的 SRT 文件，时间格式为 `时:分:秒,毫秒`。FFmpeg 使用 `libx264` 编码视频、AAC 编码音频，并启用快速开始标记，适合在常见播放器中直接播放。

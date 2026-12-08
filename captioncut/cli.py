@@ -82,7 +82,7 @@ def _run_smoke(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="captioncut", description="本地视频字幕与片段剪辑工具")
+    parser = argparse.ArgumentParser(prog="captioncut", description="本地视频字幕、片段剪辑与 GIF 导出工具")
     commands = parser.add_subparsers(dest="command", required=True)
 
     transcribe = commands.add_parser("transcribe", help="导入视频并生成带时间戳的 SRT 字幕")
@@ -108,7 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_recognition_options(smoke)
     smoke.set_defaults(run=_run_smoke)
 
-    web = commands.add_parser("web", help="启动本地字幕编辑页面")
+    web = commands.add_parser("web", help="启动本地视频工作台")
     web.add_argument("--host", default="127.0.0.1", help="监听地址")
     web.add_argument("--port", type=int, default=8765, help="监听端口")
     web.add_argument("--workspace", help="允许编辑的本地目录")
