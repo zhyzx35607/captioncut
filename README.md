@@ -1,108 +1,102 @@
-# CaptionCut
+# CaptionCut 本地字幕剪辑台
 
-CaptionCut 是一个在本机运行的视频字幕与片段剪辑工具。它可以导入视频，使用本地 Whisper 兼容模型生成带时间戳的字幕，在浏览器中逐条校对文字和时间，按时间范围裁剪视频，并通过 FFmpeg 将字幕烧录到成片。视频、音频和字幕都留在本机，CPU 环境也可以运行。
+CaptionCut 是一款在本机运行的视频字幕编辑工具。导入视频和 SRT 后，可在浏览器中预览、定位并逐条修改字幕，设置裁剪范围、字号和字幕位置，再分别导出裁剪后的 SRT 与烧录中文字幕的视频。视频、音频和字幕由本机处理，无需语音识别或云服务。
 
 ## 功能
 
-- `transcribe` 命令导入视频并生成 SRT 字幕，支持 `faster-whisper` 或 `openai-whisper`。
-- 简洁的本地网页编辑器，逐条修改字幕文字和起止时间，预览当前片段并导出成片。
-- `export` 命令按起止秒数裁剪视频并烧录字幕，输出 MP4。
-- `smoke` 命令使用真实视频样例一次跑通输入、字幕生成和成片导出流程。
-- 默认 CPU 推理，可通过 `--device cuda` 使用 CUDA；识别模型可按机器性能选择。
+- `captioncut serve` 启动本地网页，支持选择视频、导入 SRT、播放定位和逐条编辑。
+- 可整体调整字幕时间偏移，并设置视频片段的起止时间。
+- 可调整字幕字号和画面位置，导出 SRT 或带字幕的 MP4。
+- 裁剪导出时会裁掉片段之外的字幕，并将剩余字幕时间改为从零开始。
+- `captioncut render` 可在命令行复用相同的字幕、裁剪和 FFmpeg 导出流程。
+- 源视频保持不变，所有处理都在本机完成。
 
-## 安装依赖
+## 安装
 
-需要 Python 3.10 或更高版本、[uv](https://docs.astral.sh/uv/) 和 FFmpeg（包含 `ffmpeg`、`ffprobe`）。
+需要 Python 3.10 或更高版本，以及 FFmpeg 中的 `ffmpeg` 和 `ffprobe` 命令。
 
-Ubuntu/Debian：
+Ubuntu 或 Debian：
 
 ```bash
-sudo apt-get update && sudo apt-get install -y ffmpeg
+sudo apt-get update
+sudo apt-get install -y ffmpeg fonts-noto-cjk
 ```
 
-macOS（Homebrew）：
+macOS：
 
 ```bash
 brew install ffmpeg
 ```
 
-Windows 可从 [ffmpeg.org](https://ffmpeg.org/download.html) 安装 FFmpeg，并将 `bin` 目录加入 PATH。
+Windows 用户请安装 FFmpeg，并将其 `bin` 目录加入 `PATH`。可在终端运行 `ffmpeg -version` 和 `ffprobe -version` 确认安装成功。[FFmpeg 官方下载页](https://ffmpeg.org/download.html)
 
-在项目根目录安装项目：
+烧录中文字幕还需要系统中有可用的中文字体。Ubuntu 或 Debian 可安装 `fonts-noto-cjk`，macOS 和 Windows 通常已提供中文字体。
 
-```bash
-uv sync
-```
-
-基础安装提供 CLI、网页入口和媒体处理。要启用本地语音识别并安装 faster-whisper：
+先获取项目，再在仓库根目录创建环境并安装：
 
 ```bash
-uv sync --extra asr
+git clone https://github.com/zhyzx35607/captioncut.git
+cd captioncut
 ```
 
-`faster-whisper` 会在首次运行时下载所选模型。模型文件由对应库缓存到本机，不会上传视频内容。CUDA 用户还需要安装与显卡驱动匹配的 CUDA 运行库，并把设备参数设为 `cuda`。项目也兼容已安装的 `openai-whisper`。
-
-## 一键生成字幕并导出
-
-将输入视频替换为自己的文件：
+Linux 或 macOS：
 
 ```bash
-uv run captioncut transcribe input.mp4 -o work/captions.srt --model base --device cpu --language zh
-uv run captioncut export input.mp4 -s work/captions.srt -o work/captioned.mp4 --start 0 --end 30
+export TMPDIR="${TMPDIR:-/tmp}"
+python3 -m venv "$TMPDIR/venv"
+source "$TMPDIR/venv/bin/activate"
+python -m pip install .
 ```
 
-`--start` 和 `--end` 单位是秒，省略时导出完整视频。`--model` 可以填写 Whisper 模型名称（如 `tiny`、`base`、`small`）或本地模型路径。GPU 环境示例：
+Windows PowerShell：
+
+```powershell
+py -m venv "$env:TEMP\venv"
+& "$env:TEMP\venv\Scripts\Activate.ps1"
+python -m pip install .
+```
+
+## 一分钟上手
+
+在已安装 CaptionCut 的终端运行：
 
 ```bash
-uv run captioncut transcribe input.mp4 -o work/captions.srt --model medium --device cuda --language zh
+captioncut serve
 ```
 
-转写命令需要安装 `faster-whisper` 或 `openai-whisper`。`smoke` 在未安装识别后端时会明确标记并使用测试字幕验证真实视频解码、SRT 写入和 FFmpeg 烧录。要在冒烟流程中验证本地语音识别，请先安装上述识别后端。
+浏览器打开终端显示的本地地址，选择视频并导入 SRT。播放视频时可点击字幕定位，直接修改每条字幕的文字和起止时间。设置整体偏移、裁剪范围、字号与位置后，可分别下载新 SRT 和烧录字幕的视频。按 `Ctrl-C` 停止服务。
 
-## 网页字幕编辑器
-
-启动本地网页服务：
+也可以直接从命令行导出：
 
 ```bash
-uv run captioncut web --host 127.0.0.1 --port 8765
+captioncut render input.mp4 -s captions.srt -o captioned.mp4 \
+  --start 5 --end 25 --offset 0.2 \
+  --font-size 48 --position bottom --srt-output clipped.srt
 ```
 
-浏览器打开 <http://127.0.0.1:8765/>，上传视频并生成字幕，或点击“新增字幕”手动录入。编辑器会显示每条字幕的文字、开始时间和结束时间，视频预览可跳转到当前条目的时间。编辑完成后填写可选的裁剪起止时间，点击导出即可下载烧录字幕的 MP4。服务默认只监听本机地址，终端按 `Ctrl-C` 停止。网页默认为本机 CPU 识别，可在页面选择设备和模型。
+裁剪起止时间和整体偏移以秒为单位。输出文件需要使用不同于源视频的路径。运行 `captioncut --help` 或 `captioncut render --help` 查看完整参数。
 
-## 实跑冒烟验证
+## 原创示例
 
-仓库提供真实媒体样例 `tests/fixtures/sample.mp4`。以下命令不使用 Mock，会调用本机 FFmpeg 完成完整流程：
+`examples/generate_sample.py` 使用 FFmpeg 的纯色背景与绘制滤镜生成原创几何动画短片，不需要下载素材：
 
 ```bash
-uv run captioncut smoke --fixture tests/fixtures/sample.mp4 --output /tmp/captioncut-smoke
+python examples/generate_sample.py --output /tmp/captioncut-sample.mp4
+captioncut render /tmp/captioncut-sample.mp4 \
+  -s examples/sample.srt -o /tmp/captioncut-captioned.mp4 \
+  --start 1 --end 6 --srt-output /tmp/captioncut-clipped.srt
 ```
 
-成功后，`/tmp/captioncut-smoke/` 中包含 `captions.srt`、`captioned.mp4` 和 `smoke.json`。也可以指定 `--start`、`--end` 验证片段裁剪。安装了语音识别后端时会使用本地模型生成字幕，未安装时报告会注明使用测试字幕。
+示例字幕为原创简体中文文本。可以用 `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 /tmp/captioncut-captioned.mp4` 查看导出时长，并检查裁剪后的 SRT 时间是否从零开始。
 
-## 常用命令
+## 开发检查
 
-```text
-uv run captioncut --help
-uv run captioncut transcribe --help
-uv run captioncut export --help
-uv run captioncut web --help
-uv run captioncut smoke --help
-```
-
-导出的字幕是 UTF-8 编码的 SRT 文件，时间格式为 `时:分:秒,毫秒`。FFmpeg 使用 `libx264` 编码视频、AAC 编码音频，并启用快速开始标记，适合在常见播放器中直接播放。
-
-## 开发与 CI
-
-运行精简检查：
+安装项目后执行：
 
 ```bash
-uv run python -m compileall captioncut
-uv sync --group dev
-uv run pytest -q
+python -m pip install pytest
+python -m compileall -q src/captioncut
+python -m pytest -q
 ```
 
-GitHub Actions 会执行同一组检查。提交说明请使用简体中文。
-
-## 许可证
-
-本项目按仓库中的 [LICENSE](LICENSE) 文件发布。
+GitHub Actions 还会生成上述原创短片并调用真实 FFmpeg 完成裁剪与字幕烧录。项目按仓库中的 [LICENSE](LICENSE) 文件发布。

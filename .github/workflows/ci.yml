@@ -14,10 +14,14 @@ jobs:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v5
       - name: 安装 FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
       - name: 安装项目与测试依赖
         run: uv sync --group dev
-      - name: 运行功能测试
+      - name: 检查 Python 语法
+        run: uv run python -m compileall -q src/captioncut
+      - name: 检查命令行入口
+        run: |
+          uv run captioncut --help
+          uv run captioncut serve --help
+      - name: 运行真实导出冒烟测试
         run: uv run pytest -q
-      - name: 运行真实媒体冒烟验证
-        run: uv run captioncut smoke --fixture tests/fixtures/sample.mp4 --output /tmp/captioncut-smoke
