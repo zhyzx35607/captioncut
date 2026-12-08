@@ -1,0 +1,149 @@
+"""SRT 字幕读写与时间轴变换。"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(slots=True)
+class SubtitleCue:
+    """一条字幕及其视频时间范围，单位为秒。"""
+
+    start: float
+    end: float
+    text: str
+
+    def __post_init__(self) -> None:
+        self.start = float(self.start)
+        self.end = float(self.end)
+        self.text = str(self.text).strip()
+        if not math.isfinite(self.start) or not math.isfinite(self.end):
+            raise ValueError("字幕时间必须是有限数值。")
+        if self.start < 0 or self.end <= self.start:
+            raise ValueError("字幕结束时间必须大于非负的开始时间。")
+        if not self.text:
+            raise ValueError("字幕内容不能为空。")
+
+
+_TIMECODE = re.compile(
+    r"^(?P<hours>\d{1,}):(?P<minutes>\d{2}):(?P<seconds>\d{2})[,.](?P<millis>\d{3})$"
+)
+_TIMING = re.compile(r"^\s*(.*?)\s+-->\s+(.*?)\s*$")
+
+
+def _time_to_seconds(value: str) -> float:
+    match = _TIMECODE.fullmatch(value.strip())
+    if not match:
+        raise ValueError(f"无效的字幕时间码：{value}")
+    minutes = int(match.group("minutes"))
+    seconds = int(match.group("seconds"))
+    if minutes >= 60 or seconds >= 60:
+        raise ValueError(f"无效的字幕时间码：{value}")
+    return (
+        int(match.group("hours")) * 3600
+        + minutes * 60
+        + seconds
+        + int(match.group("millis")) / 1000
+    )
+
+
+def _seconds_to_time(value: float) -> str:
+    total_millis = max(0, round(float(value) * 1000))
+    hours, remainder = divmod(total_millis, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    seconds, millis = divmod(remainder, 1000)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d},{millis:03d}"
+
+
+def parse_srt(content: str) -> list[SubtitleCue]:
+    """解析 SRT 文本，支持 BOM、无编号条目及多行字幕。"""
+
+    normalized = content.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    if not normalized.strip():
+        return []
+    cues: list[SubtitleCue] = []
+    for block in re.split(r"\n[ \t]*\n+", normalized.strip()):
+        lines = block.splitlines()
+        if not lines:
+            continue
+        timing_index = 0 if "-->" in lines[0] else 1
+        if timing_index >= len(lines):
+            raise ValueError("SRT 条目缺少时间范围。")
+        match = _TIMING.fullmatch(lines[timing_index])
+        if match is None:
+            raise ValueError(f"无效的 SRT 时间范围：{lines[timing_index]}")
+        start = _time_to_seconds(match.group(1))
+        # SRT 可在结束时间后附加位置或样式设置，只解析时间码。
+        end_text = match.group(2).split(maxsplit=1)[0]
+        end = _time_to_seconds(end_text)
+        text = "\n".join(lines[timing_index + 1 :]).strip()
+        if text:
+            cues.append(SubtitleCue(start, end, text))
+    return cues
+
+
+def read_srt(path: str | Path) -> list[SubtitleCue]:
+    """读取 UTF-8 或 UTF-8 BOM 编码的 SRT 文件。"""
+
+    return parse_srt(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def serialize_srt(cues: Iterable[SubtitleCue]) -> str:
+    """将字幕序列序列化为标准 UTF-8 SRT 文本。"""
+
+    blocks = []
+    for index, cue in enumerate(cues, 1):
+        blocks.append(
+            f"{index}\n{_seconds_to_time(cue.start)} --> {_seconds_to_time(cue.end)}\n{cue.text.strip()}"
+        )
+    return "\n\n".join(blocks) + ("\n" if blocks else "")
+
+
+def write_srt(cues: Iterable[SubtitleCue], path: str | Path) -> Path:
+    """写出 SRT 文件并返回目标路径。"""
+
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(serialize_srt(cues), encoding="utf-8")
+    return target
+
+
+def shift_cues(cues: Iterable[SubtitleCue], offset: float) -> list[SubtitleCue]:
+    """整体平移字幕，负时间裁到 0，完全移出视频起点的条目会被丢弃。"""
+
+    offset = float(offset)
+    if not math.isfinite(offset):
+        raise ValueError("字幕偏移必须是有限数值。")
+    shifted = []
+    for cue in cues:
+        start = cue.start + offset
+        end = cue.end + offset
+        if end <= 0:
+            continue
+        shifted.append(SubtitleCue(max(0.0, start), end, cue.text))
+    return shifted
+
+
+def clip_cues(
+    cues: Iterable[SubtitleCue], start: float, end: float | None = None
+) -> list[SubtitleCue]:
+    """裁剪字幕并重置时间轴到 0，区间使用左闭右开边界。"""
+
+    start = float(start)
+    end = None if end is None else float(end)
+    if not math.isfinite(start) or start < 0:
+        raise ValueError("裁剪起点必须是非负有限数值。")
+    if end is not None and (not math.isfinite(end) or end <= start):
+        raise ValueError("裁剪终点必须是大于起点的有限数值。")
+
+    clipped = []
+    for cue in cues:
+        cue_start = max(cue.start, start)
+        cue_end = min(cue.end, end) if end is not None else cue.end
+        if cue_end > cue_start:
+            clipped.append(SubtitleCue(cue_start - start, cue_end - start, cue.text))
+    return clipped

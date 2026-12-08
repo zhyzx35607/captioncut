@@ -1,0 +1,230 @@
+"""使用本机 FFmpeg 裁剪视频并将中文字幕烧录到画面中。"""
+
+from __future__ import annotations
+
+import math
+import os
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+from typing import NamedTuple
+
+
+class VideoError(RuntimeError):
+    """可直接展示给 CLI 用户的视频处理错误。"""
+
+
+class _VideoSize(NamedTuple):
+    width: int
+    height: int
+
+
+def _binary(name: str) -> str:
+    binary = shutil.which(name)
+    if binary is None:
+        raise VideoError(f"找不到 {name}，请先安装 FFmpeg 并确保它在 PATH 中。")
+    return binary
+
+
+def _video_info(video: str | os.PathLike[str]) -> tuple[float, _VideoSize]:
+    source = Path(video)
+    if not source.is_file():
+        raise VideoError(f"视频文件不存在：{source}")
+    result = subprocess.run(
+        [
+            _binary("ffprobe"),
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "format=duration:stream=width,height",
+            "-of",
+            "default=noprint_wrappers=1",
+            str(source),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise VideoError(f"无法读取视频信息：{result.stderr.strip()}")
+    values: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            values[key] = value
+    try:
+        duration = float(values["duration"])
+        size = _VideoSize(int(values["width"]), int(values["height"]))
+    except (KeyError, ValueError) as error:
+        raise VideoError("ffprobe 未返回有效的视频时长或画面尺寸。") from error
+    if not math.isfinite(duration) or duration <= 0 or size.width <= 0 or size.height <= 0:
+        raise VideoError("视频时长或画面尺寸无效。")
+    return duration, size
+
+
+def ffprobe_duration(video: str | os.PathLike[str]) -> float:
+    """使用 ffprobe 获取视频总时长，单位为秒。"""
+
+    return _video_info(video)[0]
+
+
+def _field(cue: object, name: str) -> object:
+    if isinstance(cue, Mapping):
+        return cue[name]
+    return getattr(cue, name)
+
+
+def _ass_time(seconds: float) -> str:
+    centiseconds = max(0, round(seconds * 100))
+    hours, remainder = divmod(centiseconds, 360_000)
+    minutes, remainder = divmod(remainder, 6_000)
+    whole_seconds, centiseconds = divmod(remainder, 100)
+    return f"{hours}:{minutes:02d}:{whole_seconds:02d}.{centiseconds:02d}"
+
+
+def _ass_text(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}").replace("\r\n", "\n").replace("\r", "\n").replace("\n", r"\N")
+
+
+def _ass_contents(
+    subtitles: Iterable[object],
+    clip_start: float,
+    clip_end: float,
+    size: _VideoSize,
+    font_size: int,
+    position: int,
+) -> str:
+    x = size.width // 2
+    y = round(size.height * (100 - position) / 100)
+    lines = [
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        f"PlayResX: {size.width}",
+        f"PlayResY: {size.height}",
+        "WrapStyle: 2",
+        "ScaledBorderAndShadow: yes",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: Caption,Noto Sans CJK SC,{font_size},&H00FFFFFF,&H000000FF,&H00101010,&H80000000,0,0,0,0,100,100,0,0,1,2.5,0,2,24,24,24,1",
+        "",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    for cue in subtitles:
+        try:
+            cue_start = float(_field(cue, "start"))
+            cue_end = float(_field(cue, "end"))
+            text = str(_field(cue, "text")).strip()
+        except (AttributeError, KeyError, TypeError, ValueError) as error:
+            raise VideoError("字幕条目必须包含有效的 start、end 和 text。") from error
+        if not math.isfinite(cue_start) or not math.isfinite(cue_end) or cue_end <= cue_start:
+            raise VideoError("字幕结束时间必须大于开始时间。")
+        visible_start = max(cue_start, clip_start)
+        visible_end = min(cue_end, clip_end)
+        if visible_end <= visible_start or not text:
+            continue
+        local_start = visible_start - clip_start
+        local_end = visible_end - clip_start
+        lines.append(
+            f"Dialogue: 0,{_ass_time(local_start)},{_ass_time(local_end)},Caption,,0,0,0,,{{\\an2\\pos({x},{y})}}{_ass_text(text)}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _filter_path(path: Path) -> str:
+    # Escape filter separators so a custom temporary directory can contain
+    # punctuation without changing the FFmpeg filter expression.
+    return str(path.resolve()).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'").replace(",", "\\,").replace("[", "\\[").replace("]", "\\]")
+
+
+def render_video(
+    video: str | os.PathLike[str],
+    subtitles: Iterable[object],
+    output: str | os.PathLike[str],
+    start: float | None = None,
+    end: float | None = None,
+    font_size: int = 40,
+    position: int = 8,
+    burn_subtitles: bool = True,
+) -> Path:
+    """裁剪并导出 H.264/AAC MP4，可按时间范围将字幕烧录进画面。
+
+    ``start`` 和 ``end`` 使用输入视频时间轴，``position`` 为距画面底边
+    的百分比。字幕条目可为属性对象或包含 ``start``、``end``、``text``
+    的字典。输入文件始终保留。
+    """
+
+    source = Path(video)
+    target = Path(output)
+    duration, size = _video_info(source)
+    if target.resolve() == source.resolve() or (target.exists() and os.path.samefile(source, target)):
+        raise VideoError("成片输出路径不能与输入视频相同，以免覆盖源文件。")
+    clip_start = 0.0 if start is None else float(start)
+    clip_end = duration if end is None else float(end)
+    if not math.isfinite(clip_start) or clip_start < 0:
+        raise VideoError("裁剪起点必须是大于或等于 0 的有效秒数。")
+    if not math.isfinite(clip_end) or clip_end <= clip_start or clip_end > duration + 0.001:
+        raise VideoError(f"裁剪终点必须大于起点且不超过视频时长 {duration:.3f} 秒。")
+    if not isinstance(font_size, int) or not 8 <= font_size <= 200:
+        raise VideoError("字号必须是 8 到 200 之间的整数。")
+    if not isinstance(position, int) or not 0 <= position <= 100:
+        raise VideoError("字幕垂直位置必须是 0 到 100 之间的整数。")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    command = [_binary("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error"]
+    if clip_start:
+        command.extend(["-ss", f"{clip_start:.3f}"])
+    command.extend(["-i", str(source), "-t", f"{clip_end - clip_start:.3f}"])
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.stem}-", suffix=target.suffix or ".mp4", dir=target.parent
+    )
+    os.close(descriptor)
+    temporary_output = Path(temporary_name)
+    try:
+        if burn_subtitles:
+            ass = _ass_contents(subtitles, clip_start, clip_end, size, font_size, position)
+            with tempfile.TemporaryDirectory(prefix="captioncut-") as temporary_dir:
+                ass_path = Path(temporary_dir) / "captions.ass"
+                ass_path.write_text(ass, encoding="utf-8")
+                command.extend(
+                    [
+                        "-vf",
+                        f"ass='{_filter_path(ass_path)}'",
+                        "-c:v",
+                        "libx264",
+                        "-crf",
+                        "18",
+                        "-preset",
+                        "medium",
+                    ]
+                )
+                command.extend(["-c:a", "aac", "-movflags", "+faststart", str(temporary_output)])
+                result = subprocess.run(command, check=False, capture_output=True, text=True)
+        else:
+            command.extend(
+                [
+                    "-c:v",
+                    "libx264",
+                    "-crf",
+                    "18",
+                    "-preset",
+                    "veryfast",
+                    "-c:a",
+                    "aac",
+                    "-movflags",
+                    "+faststart",
+                    str(temporary_output),
+                ]
+            )
+            result = subprocess.run(command, check=False, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise VideoError(f"FFmpeg 导出失败：{result.stderr.strip()}")
+        os.replace(temporary_output, target)
+    finally:
+        temporary_output.unlink(missing_ok=True)
+    return target

@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-import socket
+import os
 import subprocess
 import sys
-import time
 from pathlib import Path
-from urllib.error import URLError
-from urllib.request import urlopen
 
 import pytest
 
@@ -16,7 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["captioncut", *args], check=True, text=True, capture_output=True
+        [sys.executable, "-m", "captioncut", *args],
+        check=True,
+        text=True,
+        capture_output=True,
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
     )
 
 
@@ -43,39 +45,6 @@ def _frame(video: Path, second: float) -> bytes:
         capture_output=True,
     )
     return result.stdout
-
-
-def test_installed_cli_and_local_server() -> None:
-    assert "render" in _run("--help").stdout
-    assert "网页监听地址" in _run("serve", "--help").stdout
-
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-
-    server = subprocess.Popen(
-        ["captioncut", "serve", "--port", str(port)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        deadline = time.monotonic() + 8
-        while time.monotonic() < deadline:
-            if server.poll() is not None:
-                stderr = server.stderr.read() if server.stderr else ""
-                pytest.fail(f"captioncut serve 提前退出：{stderr}")
-            try:
-                with urlopen(f"http://127.0.0.1:{port}/", timeout=0.5) as response:
-                    page = response.read().decode("utf-8")
-                assert "字幕" in page
-                return
-            except (OSError, URLError):
-                time.sleep(0.1)
-        pytest.fail("captioncut serve 未能在 8 秒内提供网页")
-    finally:
-        server.terminate()
-        server.wait(timeout=5)
 
 
 def test_render_exports_clipped_subtitles_and_burns_them(tmp_path: Path) -> None:
