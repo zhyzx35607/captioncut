@@ -7,6 +7,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,7 +18,9 @@ jobs:
       - name: 安装 FFmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: 安装项目与测试依赖
-        run: uv sync --group dev
+        run: uv sync --group dev --locked
+      - name: 检查 Python 语法
+        run: uv run python -m compileall captioncut
       - name: 运行功能测试
         run: uv run pytest -q
       - name: 运行真实媒体冒烟验证

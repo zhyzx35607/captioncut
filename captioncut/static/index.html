@@ -27,7 +27,9 @@
     .clip { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:14px 16px; }
     .clip button { grid-column:span 2; }
     .segment-list { max-height:66vh; overflow:auto; }
-    .segment { display:grid; grid-template-columns:72px 72px minmax(120px,1fr) 66px; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid #edf0ee; }
+    .segment { display:grid; grid-template-columns:92px 92px minmax(120px,1fr) 66px; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid #edf0ee; }
+    .segment.is-current { background:#edf7f2; box-shadow:inset 3px 0 var(--accent); }
+    .cue-time { display:grid; grid-template-columns:12px 1fr; gap:4px; align-items:center; color:var(--muted); font-size:12px; }
     .segment input { width:100%; min-width:0; }
     .segment input[type=number] { padding:6px; font-size:13px; }
     .segment textarea { min-height:56px; resize:vertical; border:1px solid var(--line); border-radius:7px; padding:7px; font:inherit; }
@@ -36,7 +38,7 @@
     .status { min-height:24px; margin:12px 2px 0; color:var(--muted); }
     .status.error { color:#b42318; }
     @media(max-width:900px) { .work { grid-template-columns:1fr; } .segment-list { max-height:none; } header { padding-inline:20px; } }
-    @media(max-width:520px) { .segment { grid-template-columns:1fr 1fr 58px; } .segment textarea { grid-column:span 2; grid-row:2; } .segment button { grid-column:3; grid-row:2; } }
+    @media(max-width:520px) { .segment { grid-template-columns:1fr 1fr 58px; } .cue-time { grid-template-columns:1fr; } .segment textarea { grid-column:span 2; grid-row:2; } .segment button { grid-column:3; grid-row:2; } }
   </style>
 </head>
 <body>
@@ -50,7 +52,7 @@
       <button id="transcribe" class="primary" disabled>生成字幕</button>
       <button id="addCue" disabled>新增字幕</button>
     </section>
-    <div class="status" id="status">请选择视频文件开始。</div>
+    <div class="status" id="status" role="status" aria-live="polite">请选择视频文件开始。</div>
     <section class="work">
       <div class="panel">
         <h2>视频预览</h2>
@@ -100,24 +102,32 @@
         const row = document.createElement('div');
         row.className = 'segment';
         const start = document.createElement('input');
-        start.type = 'number'; start.min = '0'; start.step = '0.01'; start.value = Number(segment.start).toFixed(2); start.title = '开始时间（秒）';
-        start.addEventListener('input', () => segment.start = Number(start.value));
+        start.type = 'number'; start.min = '0'; start.step = '0.01'; start.value = Number(segment.start).toFixed(2); start.setAttribute('aria-label', `第 ${index + 1} 条字幕开始时间（秒）`);
+        start.addEventListener('input', () => { segment.start = Number(start.value); updateCurrentCue(); });
         const end = document.createElement('input');
-        end.type = 'number'; end.min = '0'; end.step = '0.01'; end.value = Number(segment.end).toFixed(2); end.title = '结束时间（秒）';
-        end.addEventListener('input', () => segment.end = Number(end.value));
+        end.type = 'number'; end.min = '0'; end.step = '0.01'; end.value = Number(segment.end).toFixed(2); end.setAttribute('aria-label', `第 ${index + 1} 条字幕结束时间（秒）`);
+        end.addEventListener('input', () => { segment.end = Number(end.value); updateCurrentCue(); });
         const text = document.createElement('textarea'); text.value = segment.text;
         text.setAttribute('aria-label', `第 ${index + 1} 条字幕文本`);
         text.addEventListener('input', () => segment.text = text.value);
         const preview = document.createElement('button'); preview.textContent = '预览';
+        preview.setAttribute('aria-label', `预览第 ${index + 1} 条字幕对应片段`);
         preview.addEventListener('click', () => {
           previewEnd = Number(segment.end);
           video.currentTime = Number(segment.start);
-          video.play();
+          video.play().catch(() => report('无法播放视频，请检查浏览器媒体解码支持。', true));
         });
-        row.append(start, end, text, preview);
+        const startField = document.createElement('label'); startField.className = 'cue-time'; startField.append('起', start);
+        const endField = document.createElement('label'); endField.className = 'cue-time'; endField.append('止', end);
+        row.append(startField, endField, text, preview);
         return row;
       }));
       exportButton.disabled = false;
+      updateCurrentCue();
+    }
+    function updateCurrentCue() {
+      const currentIndex = segments.findIndex(segment => video.currentTime >= Number(segment.start) && video.currentTime < Number(segment.end));
+      list.querySelectorAll('.segment').forEach((row, index) => row.classList.toggle('is-current', index === currentIndex));
     }
     fileInput.addEventListener('change', async () => {
       const file = fileInput.files[0];
@@ -139,6 +149,7 @@
       } catch (error) { report(error.message, true); }
     });
     video.addEventListener('timeupdate', () => {
+      updateCurrentCue();
       if (previewEnd !== null && video.currentTime >= previewEnd) {
         video.pause();
         previewEnd = null;

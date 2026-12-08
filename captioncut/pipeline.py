@@ -173,8 +173,8 @@ def transcribe_video(
         cues = _load_segments(source, model, language, device, compute_type)
         if not cues:
             raise PipelineError("语音识别没有返回字幕片段，请检查音轨或语言参数。")
-    except Exception:
-        if not allow_placeholder:
+    except PipelineError as error:
+        if not allow_placeholder or not str(error).startswith("未安装语音识别模型。"):
             raise
         duration = ffprobe_duration(source)
         cues = [SubtitleCue(0, min(max(duration, 0.001), 3), "（请编辑此处字幕）")]
