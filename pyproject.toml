@@ -4,15 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "captioncut"
-version = "0.1.0"
+version = "1.0.0"
 description = "本地视频字幕、剪辑与烧录工具"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
 dependencies = []
-
-[project.optional-dependencies]
-asr = ["faster-whisper>=1.0"]
 
 [project.scripts]
 captioncut = "captioncut.cli:main"
@@ -21,5 +18,11 @@ captioncut = "captioncut.cli:main"
 dev = ["pytest>=8"]
 
 [tool.hatch.build.targets.wheel]
-include = ["captioncut/**/*.py", "captioncut/static/*.html"]
+packages = ["src/captioncut"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/captioncut/static/index.html" = "captioncut/static/index.html"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
 

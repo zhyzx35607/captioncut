@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>CaptionCut 本地字幕剪辑台</title>
+  <style>
+    :root { color-scheme: light; --ink:#19241f; --muted:#64716a; --line:#dce4df; --paper:#f4f7f5; --accent:#147d57; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.45 "Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif; }
+    header { min-height:62px; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px max(22px,calc((100vw - 1280px)/2)); background:white; border-bottom:1px solid var(--line); }
+    .brand { font-weight:750; letter-spacing:-.04em; font-size:21px; }.brand span { color:var(--accent); }
+    main { max-width:1280px; margin:auto; padding:22px; }
+    .toolbar,.settings { display:flex; flex-wrap:wrap; align-items:end; gap:12px; padding:15px; background:white; border:1px solid var(--line); border-radius:12px; }
+    .toolbar label,.settings label,.clip label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    input,button { font:inherit; }
+    input[type=file] { max-width:260px; }
+    input[type=number] { width:120px; min-height:38px; border:1px solid var(--line); border-radius:7px; padding:7px 9px; color:var(--ink); background:white; }
+    button { min-height:38px; padding:8px 13px; border:1px solid var(--line); border-radius:7px; background:white; color:var(--ink); cursor:pointer; }
+    button.primary { background:var(--accent); border-color:var(--accent); color:white; font-weight:650; }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    .status { min-height:24px; margin:11px 2px 13px; color:var(--muted); }
+    .status.error { color:#b42318; }
+    .work { display:grid; grid-template-columns:minmax(300px,.9fr) minmax(440px,1.1fr); gap:16px; align-items:start; }
+    .panel { min-width:0; overflow:hidden; background:white; border:1px solid var(--line); border-radius:12px; }
+    .panel h2 { margin:0; padding:14px 16px; font-size:16px; border-bottom:1px solid var(--line); }
+    .preview { position:relative; background:#101413; }
+    video { display:block; width:100%; aspect-ratio:16/9; }
+    .caption-preview { position:absolute; left:5%; right:5%; bottom:8%; color:#fff; text-align:center; font-weight:700; line-height:1.3; white-space:pre-line; overflow-wrap:anywhere; pointer-events:none; text-shadow:0 2px 2px #000,2px 2px 4px #000,-2px -1px 4px #000; }
+    .clip { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:13px 15px; }
+    .clip input[type=number] { width:100%; }
+    .clip-actions { display:flex; flex-wrap:wrap; gap:8px; grid-column:span 2; }
+    .settings { margin:14px 0; padding:12px 14px; }
+    .settings input[type=number] { width:105px; }
+    .segment-list { max-height:69vh; overflow:auto; }
+    .segment { display:grid; grid-template-columns:82px 82px minmax(130px,1fr) 70px; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid #edf0ee; }
+    .segment input { width:100%; min-width:0; min-height:36px; border:1px solid var(--line); border-radius:7px; padding:6px; font-size:13px; }
+    .segment textarea { min-height:56px; resize:vertical; border:1px solid var(--line); border-radius:7px; padding:7px; font:inherit; }
+    .segment button { min-height:34px; padding:5px 7px; font-size:13px; }
+    .empty { padding:36px 20px; text-align:center; color:var(--muted); }
+    .hint { font-size:12px; color:var(--muted); }
+    @media(max-width:900px) { main { padding:15px; }.work { grid-template-columns:1fr; }.segment-list { max-height:none; } }
+    @media(max-width:560px) { header { padding-inline:15px; }.toolbar { align-items:stretch; }.toolbar label { width:100%; }.segment { grid-template-columns:1fr 1fr 58px; }.segment textarea { grid-column:span 2; grid-row:2; }.segment button { grid-column:3; grid-row:2; }.settings { align-items:stretch; }.clip-actions button { flex:1; } }
+  </style>
+</head>
+<body>
+  <header><div class="brand">Caption<span>Cut</span></div><div style="color:#64716a;font-size:13px">本地视频字幕工作台</div></header>
+  <main>
+    <section class="toolbar" aria-label="导入素材">
+      <label>选择本地视频<input id="videoFile" type="file" accept="video/*"></label>
+      <label>导入 SRT 字幕<input id="subtitleFile" type="file" accept=".srt,application/x-subrip"></label>
+      <button id="addCue" disabled>新增字幕</button>
+    </section>
+    <div class="status" id="status" role="status">先选择视频，再导入 SRT 或新增字幕。</div>
+    <section class="work">
+      <div class="panel">
+        <h2>预览与导出</h2>
+        <div class="preview">
+          <video id="video" controls playsinline></video>
+          <div class="caption-preview" id="captionPreview" aria-live="polite"></div>
+        </div>
+        <div class="clip">
+          <label>片段起点（秒）<input id="clipStart" type="number" min="0" step="0.1" placeholder="从头开始"></label>
+          <label>片段终点（秒）<input id="clipEnd" type="number" min="0" step="0.1" placeholder="直到结尾"></label>
+          <div class="clip-actions">
+            <button id="startAtPlayhead">起点设为播放位置</button>
+            <button id="endAtPlayhead">终点设为播放位置</button>
+          </div>
+        </div>
+        <div class="settings" aria-label="字幕样式">
+          <label>整体偏移（秒）<input id="offset" type="number" step="0.05" value="0"></label>
+          <label>字号（像素）<input id="fontSize" type="number" min="12" max="160" value="40"></label>
+          <label>距底部（%）<input id="position" type="number" min="2" max="45" value="8"></label>
+          <span class="hint">正偏移延后字幕，负偏移提前字幕。</span>
+        </div>
+        <div class="clip-actions" style="padding:0 14px 14px">
+          <button id="exportSrt" disabled>导出裁剪后 SRT</button>
+          <button id="exportVideo" class="primary" disabled>导出带字幕视频</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>字幕条目 <span id="count" style="color:#64716a;font-weight:400"></span></h2>
+        <div id="segments" class="segment-list"><div class="empty">导入 SRT 或定位播放位置后新增字幕。</div></div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const videoInput = document.querySelector('#videoFile');
+    const subtitleInput = document.querySelector('#subtitleFile');
+    const video = document.querySelector('#video');
+    const status = document.querySelector('#status');
+    const captionPreview = document.querySelector('#captionPreview');
+    const addCueButton = document.querySelector('#addCue');
+    const exportSrtButton = document.querySelector('#exportSrt');
+    const exportVideoButton = document.querySelector('#exportVideo');
+    const list = document.querySelector('#segments');
+    let videoName = '';
+    let segments = [];
+
+    function report(message, error = false) {
+      status.textContent = message;
+      status.classList.toggle('error', error);
+    }
+
+    async function request(url, options) {
+      const response = await fetch(url, options);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || '请求失败');
+      return data;
+    }
+
+    function offsetValue() {
+      const value = Number(document.querySelector('#offset').value);
+      return Number.isFinite(value) ? value : 0;
+    }
+
+    function updatePreview() {
+      const offset = offsetValue();
+      const cue = segments.find(item => video.currentTime >= Math.max(0, Number(item.start) + offset)
+        && video.currentTime < Math.max(0, Number(item.end) + offset) && String(item.text).trim());
+      captionPreview.textContent = cue ? cue.text : '';
+      captionPreview.style.fontSize = `${Number(document.querySelector('#fontSize').value) || 40}px`;
+      captionPreview.style.bottom = `${Number(document.querySelector('#position').value) || 8}%`;
+    }
+
+    function render() {
+      document.querySelector('#count').textContent = segments.length ? `· ${segments.length} 条` : '';
+      if (!segments.length) {
+        list.innerHTML = '<div class="empty">暂无字幕</div>';
+      } else {
+        list.replaceChildren(...segments.map((segment, index) => {
+          const row = document.createElement('div');
+          row.className = 'segment';
+          const start = document.createElement('input');
+          start.type = 'number'; start.min = '0'; start.step = '0.01'; start.value = Number(segment.start).toFixed(2);
+          start.setAttribute('aria-label', `第 ${index + 1} 条字幕开始时间`);
+          start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); updatePreview(); });
+          const end = document.createElement('input');
+          end.type = 'number'; end.min = '0'; end.step = '0.01'; end.value = Number(segment.end).toFixed(2);
+          end.setAttribute('aria-label', `第 ${index + 1} 条字幕结束时间`);
+          end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); updatePreview(); });
+          const text = document.createElement('textarea'); text.value = segment.text;
+          text.setAttribute('aria-label', `第 ${index + 1} 条字幕文本`);
+          text.addEventListener('input', () => { segment.text = text.value; updatePreview(); });
+          const seek = document.createElement('button'); seek.textContent = '定位预览';
+          seek.addEventListener('click', () => {
+            video.currentTime = Math.max(0, Number(segment.start) + offsetValue());
+            video.play();
+          });
+          row.append(start, end, text, seek);
+          return row;
+        }));
+      }
+      const enabled = Boolean(videoName && segments.length);
+      exportSrtButton.disabled = !enabled;
+      exportVideoButton.disabled = !enabled;
+      updatePreview();
+    }
+
+    videoInput.addEventListener('change', async () => {
+      const file = videoInput.files[0];
+      if (!file) return;
+      report('正在导入视频…');
+      try {
+        const form = new FormData(); form.append('file', file);
+        const result = await request('/api/upload', { method: 'POST', body: form });
+        videoName = result.video;
+        video.src = result.url;
+        video.load();
+        segments = [];
+        subtitleInput.disabled = false;
+        addCueButton.disabled = false;
+        render();
+        report(`已导入 ${result.name}，可导入 SRT 或新增字幕。`);
+      } catch (error) { report(error.message, true); }
+    });
+
+    subtitleInput.addEventListener('change', async () => {
+      const file = subtitleInput.files[0];
+      if (!file) return;
+      if (!videoName) { report('请先导入视频。', true); return; }
+      report('正在读取 SRT 字幕…');
+      try {
+        const form = new FormData(); form.append('file', file);
+        const result = await request('/api/subtitles/import', { method: 'POST', body: form });
+        segments = result.segments;
+        render();
+        report(`已导入 ${result.name}，共 ${segments.length} 条字幕。`);
+      } catch (error) { report(error.message, true); }
+      finally { subtitleInput.value = ''; }
+    });
+
+    addCueButton.addEventListener('click', () => {
+      const start = Math.max(0, video.currentTime - offsetValue());
+      segments.push({ start: Number(start.toFixed(2)), end: Number((start + 2).toFixed(2)), text: '' });
+      render();
+      list.lastElementChild.querySelector('textarea').focus();
+    });
+
+    document.querySelector('#startAtPlayhead').addEventListener('click', () => {
+      document.querySelector('#clipStart').value = video.currentTime.toFixed(2);
+    });
+    document.querySelector('#endAtPlayhead').addEventListener('click', () => {
+      document.querySelector('#clipEnd').value = video.currentTime.toFixed(2);
+    });
+    video.addEventListener('timeupdate', updatePreview);
+    video.addEventListener('seeked', updatePreview);
+    for (const selector of ['#offset', '#fontSize', '#position']) {
+      document.querySelector(selector).addEventListener('input', updatePreview);
+    }
+
+    function exportOptions() {
+      return {
+        video: videoName,
+        segments,
+        offset: offsetValue(),
+        start: document.querySelector('#clipStart').value,
+        end: document.querySelector('#clipEnd').value,
+        font_size: Number(document.querySelector('#fontSize').value),
+        position: Number(document.querySelector('#position').value)
+      };
+    }
+
+    function download(url) {
+      const link = document.createElement('a');
+      link.href = url;
+      link.click();
+    }
+
+    exportSrtButton.addEventListener('click', async () => {
+      exportSrtButton.disabled = true;
+      report('正在整理并导出裁剪后的 SRT…');
+      try {
+        const result = await request('/api/subtitles/export', {
+          method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(exportOptions())
+        });
+        download(result.url);
+        report(`SRT 已导出：${result.name}`);
+      } catch (error) { report(error.message, true); }
+      finally { exportSrtButton.disabled = false; }
+    });
+
+    exportVideoButton.addEventListener('click', async () => {
+      exportVideoButton.disabled = true;
+      report('正在使用 FFmpeg 裁剪并烧录中文字幕…');
+      try {
+        const result = await request('/api/video/export', {
+          method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(exportOptions())
+        });
+        download(result.url);
+        report(`带字幕视频已导出：${result.name}`);
+      } catch (error) { report(error.message, true); }
+      finally { exportVideoButton.disabled = false; }
+    });
+  </script>
+</body>
+</html>

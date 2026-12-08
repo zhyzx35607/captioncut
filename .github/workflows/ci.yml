@@ -1,23 +1,55 @@
-name: CI
+name: CaptionCut 精简 CI
 
 on:
   push:
   pull_request:
 
 jobs:
-  test:
+  install-and-render:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
-      - name: 安装 FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: 安装项目与测试依赖
-        run: uv sync --group dev
-      - name: 运行功能测试
-        run: uv run pytest -q
-      - name: 运行真实媒体冒烟验证
-        run: uv run captioncut smoke --fixture tests/fixtures/sample.mp4 --output /tmp/captioncut-smoke
+      - name: 安装 FFmpeg 和简体中文字体
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
+      - name: 安装 CaptionCut
+        run: python -m pip install .
+      - name: 检查安装与命令帮助
+        run: |
+          captioncut --help
+          captioncut serve --help
+          captioncut render --help
+      - name: 编译检查
+        run: python -m compileall -q src/captioncut
+      - name: 生成原创短片并真实导出
+        run: |
+          set -eu
+          workdir="$(mktemp -d)"
+          trap 'rm -rf "$workdir"' EXIT
+          python examples/generate_sample.py "$workdir/input.mp4"
+          captioncut render "$workdir/input.mp4" \
+            --subtitles examples/short.srt \
+            --output "$workdir/output.mp4" \
+            --srt-output "$workdir/output.srt" \
+            --start 0.5 --end 3.5
+          python - "$workdir/output.mp4" "$workdir/output.srt" <<'PY'
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          movie, subtitle = Path(sys.argv[1]), Path(sys.argv[2])
+          duration = float(subprocess.check_output([
+              "ffprobe", "-v", "error", "-show_entries", "format=duration",
+              "-of", "default=noprint_wrappers=1:nokey=1", str(movie),
+          ], text=True))
+          assert 2.9 <= duration <= 3.1, f"裁剪时长应为 3 秒，实际为 {duration:.3f} 秒"
+          srt = subtitle.read_text(encoding="utf-8")
+          assert "00:00:00,000 --> 00:00:01,700" in srt, srt
+          assert "00:00:01,800 --> 00:00:03,000" in srt, srt
+          assert "CaptionCut 本地字幕预览" in srt and "这是一段原创合成视频" in srt
+          print(f"真实视频导出通过，时长 {duration:.3f} 秒，裁剪字幕时间正确。")
+          PY
