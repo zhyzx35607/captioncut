@@ -150,3 +150,35 @@ def test_render_exports_clipped_subtitles_and_burns_them(tmp_path: Path) -> None
         abs(rendered - plain) > 20 for rendered, plain in zip(rendered_frame, plain_frame)
     )
     assert changed_bytes > 1_000
+
+
+def test_render_refuses_to_overwrite_input_video(tmp_path: Path) -> None:
+    video = ROOT / "tests" / "fixtures" / "sample.mp4"
+    original_video = video.read_bytes()
+    source_srt = tmp_path / "captions.srt"
+    source_srt.write_text(
+        "1\n00:00:00,250 --> 00:00:01,000\n保留原视频\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "captioncut",
+            "render",
+            str(video),
+            "--subtitles",
+            str(source_srt),
+            "--output",
+            str(video),
+        ],
+        check=False,
+        text=True,
+        capture_output=True,
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+
+    assert result.returncode == 1
+    assert "不能覆盖输入视频" in result.stderr
+    assert video.read_bytes() == original_video

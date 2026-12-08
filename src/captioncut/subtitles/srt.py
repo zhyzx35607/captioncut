@@ -128,6 +128,29 @@ def shift_cues(cues: Iterable[SubtitleCue], offset: float) -> list[SubtitleCue]:
     return shifted
 
 
+def update_cue(
+    cues: Iterable[SubtitleCue],
+    index: int,
+    *,
+    start: float | None = None,
+    end: float | None = None,
+    text: str | None = None,
+) -> list[SubtitleCue]:
+    """返回只更新指定条目字段后的字幕列表，索引从 0 开始。"""
+
+    updated = list(cues)
+    if index < 0 or index >= len(updated):
+        raise IndexError("字幕条目索引超出范围。")
+
+    cue = updated[index]
+    updated[index] = SubtitleCue(
+        cue.start if start is None else start,
+        cue.end if end is None else end,
+        cue.text if text is None else text,
+    )
+    return updated
+
+
 def clip_cues(
     cues: Iterable[SubtitleCue], start: float, end: float | None = None
 ) -> list[SubtitleCue]:

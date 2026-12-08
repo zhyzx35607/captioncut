@@ -14,7 +14,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
-from .subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
+from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
+from ..video.render import VideoError, render_video
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 _SRT_SUFFIXES = {".srt"}
@@ -240,7 +241,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
 
                 if parsed.path == "/api/gif-export":
                     data = self._body_json()
-                    from .gif_export_ui import create_gif_export
+                    from ..gif_export_ui import create_gif_export
 
                     result = create_gif_export(self._video(data.get("video")), projects, root, data)
                     self._json(result)
@@ -265,8 +266,6 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         self._json({"name": output.name, "url": f"/download/{quote(output.name)}"})
                         return
 
-                    from .video.render import render_video
-
                     output = _unique_path(projects, f"{video.stem}_字幕成片", ".mp4")
                     render_video(
                         video,
@@ -282,6 +281,8 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     return
 
                 self._json({"error": "未找到接口"}, 404)
+            except VideoError as error:
+                self._json({"error": str(error)}, 400)
             except (TypeError, ValueError, KeyError, json.JSONDecodeError, UnicodeDecodeError) as error:
                 self._json({"error": str(error)}, 400)
             except Exception as error:  # noqa: BLE001

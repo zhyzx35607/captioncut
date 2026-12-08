@@ -7,7 +7,20 @@ import sys
 from pathlib import Path
 
 from .subtitles import clip_cues, read_srt, shift_cues, write_srt
-from .video import export_video
+from .video.render import VideoError, render_video
+
+
+def _position(value: str) -> int | str:
+    if value in {"bottom", "center", "top"}:
+        return value
+    try:
+        percent = int(value)
+    except ValueError as error:
+        message = "位置请填写 0 到 100 的百分比，或 bottom、center、top"
+        raise argparse.ArgumentTypeError(message) from error
+    if not 0 <= percent <= 100:
+        raise argparse.ArgumentTypeError("字幕位置百分比必须在 0 到 100 之间")
+    return percent
 
 
 def _render(args: argparse.Namespace) -> int:
@@ -16,29 +29,27 @@ def _render(args: argparse.Namespace) -> int:
     output = Path(args.output).expanduser()
     srt_output = Path(args.srt_output).expanduser() if args.srt_output else None
 
-    clipped = None
-    if srt_output is not None:
-        cues = shift_cues(read_srt(subtitles), args.offset)
-        clipped = clip_cues(cues, args.start or 0, args.end)
+    cues = shift_cues(read_srt(subtitles), args.offset)
+    clipped = clip_cues(cues, 0 if args.start is None else args.start, args.end)
     if srt_output is not None:
         protected_files = {video.resolve(), subtitles.resolve(), output.resolve()}
         if srt_output.resolve() in protected_files:
             raise ValueError("SRT 输出路径不能覆盖输入视频、输入字幕或视频成片。")
-    if output.resolve() == subtitles.resolve():
-        raise ValueError("视频输出路径不能覆盖输入字幕文件。")
+    if output.resolve() in {video.resolve(), subtitles.resolve()}:
+        raise ValueError("视频输出路径不能覆盖输入视频或输入字幕文件。")
 
-    export_video(
+    render_video(
         video,
-        subtitles,
+        cues,
         output,
         start=args.start,
         end=args.end,
         font_size=args.font_size,
         position=args.position,
-        subtitle_offset=args.offset,
+        burn_subtitles=True,
     )
 
-    if srt_output is not None and clipped is not None:
+    if srt_output is not None:
         write_srt(clipped, srt_output)
 
     print(f"视频已导出：{output}")
@@ -76,12 +87,12 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--start", type=float, help="裁剪起点，单位为秒，默认从头开始")
     render.add_argument("--end", type=float, help="裁剪终点，单位为秒，默认直到结尾")
     render.add_argument("--offset", type=float, default=0, help="整体字幕偏移秒数，正数延后，负数提前")
-    render.add_argument("--font-size", type=int, default=32, help="字幕字号，默认 32")
+    render.add_argument("--font-size", type=int, default=40, help="字幕字号，默认 40")
     render.add_argument(
         "--position",
-        choices=("bottom", "center", "top"),
-        default="bottom",
-        help="字幕位置，默认 bottom",
+        type=_position,
+        default=8,
+        help="字幕位置：距画面底边百分比（0–100）或 bottom、center、top，默认 8",
     )
     render.set_defaults(run=_render)
     return parser
@@ -91,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.run(args))
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, VideoError) as error:
         print(f"错误：{error}", file=sys.stderr)
         return 1
 

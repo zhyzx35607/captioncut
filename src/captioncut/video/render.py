@@ -50,7 +50,7 @@ def _video_info(video: str | os.PathLike[str]) -> tuple[float, _VideoSize]:
         text=True,
     )
     if result.returncode != 0:
-        raise VideoError(f"无法读取视频信息：{result.stderr.strip()}")
+        raise VideoError(f"无法读取视频信息：{result.stderr.strip() or 'ffprobe 执行失败'}")
     values: dict[str, str] = {}
     for line in result.stdout.splitlines():
         key, separator, value = line.partition("=")
@@ -96,10 +96,18 @@ def _ass_contents(
     clip_end: float,
     size: _VideoSize,
     font_size: int,
-    position: int,
+    position: int | str,
 ) -> str:
+    if isinstance(position, str):
+        positions = {"bottom": (2, 92), "center": (5, 50), "top": (8, 8)}
+        try:
+            alignment, vertical_percent = positions[position]
+        except KeyError as error:
+            raise VideoError("字幕位置必须是百分比数值或 bottom、center、top。") from error
+    else:
+        alignment, vertical_percent = 2, 100 - position
     x = size.width // 2
-    y = round(size.height * (100 - position) / 100)
+    y = round(size.height * vertical_percent / 100)
     lines = [
         "[Script Info]",
         "ScriptType: v4.00+",
@@ -110,7 +118,7 @@ def _ass_contents(
         "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Caption,Noto Sans CJK SC,{font_size},&H00FFFFFF,&H000000FF,&H00101010,&H80000000,0,0,0,0,100,100,0,0,1,2.5,0,2,24,24,24,1",
+        f"Style: Caption,Noto Sans CJK SC,{font_size},&H00FFFFFF,&H000000FF,&H00101010,&H80000000,0,0,0,0,100,100,0,0,1,2.5,0,{alignment},24,24,24,1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -131,7 +139,7 @@ def _ass_contents(
         local_start = visible_start - clip_start
         local_end = visible_end - clip_start
         lines.append(
-            f"Dialogue: 0,{_ass_time(local_start)},{_ass_time(local_end)},Caption,,0,0,0,,{{\\an2\\pos({x},{y})}}{_ass_text(text)}"
+            f"Dialogue: 0,{_ass_time(local_start)},{_ass_time(local_end)},Caption,,0,0,0,,{{\\an{alignment}\\pos({x},{y})}}{_ass_text(text)}"
         )
     return "\n".join(lines) + "\n"
 
@@ -149,37 +157,60 @@ def render_video(
     start: float | None = None,
     end: float | None = None,
     font_size: int = 40,
-    position: int = 8,
+    position: int | str = 8,
     burn_subtitles: bool = True,
+    crf: int = 18,
 ) -> Path:
-    """裁剪并导出 H.264/AAC MP4，可按时间范围将字幕烧录进画面。
+    """裁剪并导出 H.264/AAC 视频，可按时间范围将字幕烧录进画面。
 
-    ``start`` 和 ``end`` 使用输入视频时间轴，``position`` 为距画面底边
-    的百分比。字幕条目可为属性对象或包含 ``start``、``end``、``text``
-    的字典。输入文件始终保留。
+    ``start`` 和 ``end`` 使用输入视频时间轴，整数 ``position`` 为字幕基线
+    距画面底边的百分比，也可使用 ``bottom``、``center`` 或 ``top``。字幕
+    条目可为属性对象或包含 ``start``、``end``、``text`` 的字典。输入文件
+    始终保留，输出在成功后才替换目标文件。
     """
 
     source = Path(video)
     target = Path(output)
     duration, size = _video_info(source)
-    if target.resolve() == source.resolve() or (target.exists() and os.path.samefile(source, target)):
+    if target.resolve() == source.resolve() or (
+        target.exists() and os.path.samefile(source, target)
+    ):
         raise VideoError("成片输出路径不能与输入视频相同，以免覆盖源文件。")
-    clip_start = 0.0 if start is None else float(start)
-    clip_end = duration if end is None else float(end)
+    try:
+        clip_start = 0.0 if start is None else float(start)
+        clip_end = duration if end is None else float(end)
+    except (TypeError, ValueError) as error:
+        raise VideoError("裁剪时间必须是数字。") from error
     if not math.isfinite(clip_start) or clip_start < 0:
         raise VideoError("裁剪起点必须是大于或等于 0 的有效秒数。")
     if not math.isfinite(clip_end) or clip_end <= clip_start or clip_end > duration + 0.001:
         raise VideoError(f"裁剪终点必须大于起点且不超过视频时长 {duration:.3f} 秒。")
     if not isinstance(font_size, int) or not 8 <= font_size <= 200:
         raise VideoError("字号必须是 8 到 200 之间的整数。")
-    if not isinstance(position, int) or not 0 <= position <= 100:
+    if isinstance(position, str):
+        if position not in {"bottom", "center", "top"}:
+            raise VideoError("字幕位置必须是百分比数值或 bottom、center、top。")
+    elif not isinstance(position, int) or not 0 <= position <= 100:
         raise VideoError("字幕垂直位置必须是 0 到 100 之间的整数。")
+    if not isinstance(crf, int) or not 0 <= crf <= 51:
+        raise VideoError("CRF 必须是 0 到 51 之间的整数。")
 
     target.parent.mkdir(parents=True, exist_ok=True)
     command = [_binary("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error"]
     if clip_start:
         command.extend(["-ss", f"{clip_start:.3f}"])
-    command.extend(["-i", str(source), "-t", f"{clip_end - clip_start:.3f}"])
+    command.extend(
+        [
+            "-i",
+            str(source.resolve()),
+            "-t",
+            f"{clip_end - clip_start:.3f}",
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a?",
+        ]
+    )
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{target.stem}-", suffix=target.suffix or ".mp4", dir=target.parent
     )
@@ -198,7 +229,7 @@ def render_video(
                         "-c:v",
                         "libx264",
                         "-crf",
-                        "18",
+                        str(crf),
                         "-preset",
                         "medium",
                     ]
@@ -211,7 +242,7 @@ def render_video(
                     "-c:v",
                     "libx264",
                     "-crf",
-                    "18",
+                    str(crf),
                     "-preset",
                     "veryfast",
                     "-c:a",
@@ -224,6 +255,8 @@ def render_video(
             result = subprocess.run(command, check=False, capture_output=True, text=True)
         if result.returncode != 0:
             raise VideoError(f"FFmpeg 导出失败：{result.stderr.strip()}")
+        if not temporary_output.is_file() or temporary_output.stat().st_size == 0:
+            raise VideoError("FFmpeg 没有生成有效的视频文件。")
         os.replace(temporary_output, target)
     finally:
         temporary_output.unlink(missing_ok=True)
