@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import socket
@@ -13,7 +14,6 @@ from pathlib import Path
 import pytest
 
 from captioncut.aspect_crop import export_crop
-
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "sample.mp4"
@@ -67,6 +67,15 @@ def _post_json(url: str, data: dict[str, object]) -> dict[str, object]:
 
 
 def test_serve_uploads_previews_and_downloads_vertical_crop(tmp_path: Path) -> None:
+    source = tmp_path / "original-wide.mp4"
+    subprocess.run(
+        [sys.executable, str(SAMPLE_GENERATOR), "--output", str(source)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+
     with socket.socket() as server_socket:
         server_socket.bind(("127.0.0.1", 0))
         port = server_socket.getsockname()[1]
@@ -116,9 +125,9 @@ def test_serve_uploads_previews_and_downloads_vertical_crop(tmp_path: Path) -> N
         boundary = "----CaptionCutCropSmokeBoundary"
         body = (
             f"--{boundary}\r\n"
-            'Content-Disposition: form-data; name="file"; filename="sample.mp4"\r\n'
+            'Content-Disposition: form-data; name="file"; filename="original-wide.mp4"\r\n'
             "Content-Type: video/mp4\r\n\r\n"
-        ).encode() + FIXTURE.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+        ).encode() + source.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
         upload_request = urllib.request.Request(
             f"{base_url}/api/upload",
             data=body,
@@ -129,6 +138,9 @@ def test_serve_uploads_previews_and_downloads_vertical_crop(tmp_path: Path) -> N
             uploaded = json.loads(response.read())
 
         video = uploaded["video"]
+        stored_prefix, stored_name = video.split("_", 1)
+        assert len(stored_prefix) == 8
+        assert stored_name == source.name
         geometry = _post_json(
             f"{base_url}/api/crop/info",
             {
@@ -165,10 +177,19 @@ def test_serve_uploads_previews_and_downloads_vertical_crop(tmp_path: Path) -> N
         assert float(metadata["format"]["duration"]) == pytest.approx(1.5, abs=0.15)
         assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
 
+        decoded = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(downloaded), "-f", "null", "-"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert decoded.returncode == 0, decoded.stderr
+        assert hashlib.sha256(source.read_bytes()).hexdigest() == original_hash
+
         crop = ":".join(
             str(geometry[key]) for key in ("crop_width", "crop_height", "x", "y")
         )
-        preview_frame = _frame(FIXTURE, 0.8, crop)
+        preview_frame = _frame(source, 0.8, crop)
         exported_frame = _frame(downloaded, 0.6)
         assert len(preview_frame) == len(exported_frame) == (
             geometry["output_width"] * geometry["output_height"] * 3
@@ -331,9 +352,8 @@ def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
                     lambda response: response.url.endswith("/api/crop/export")
                     and response.request.method == "POST",
                     timeout=60_000,
-                ) as export_response:
-                    with page.expect_download(timeout=60_000) as download_info:
-                        page.locator("#cropExport").click()
+                ) as export_response, page.expect_download(timeout=60_000) as download_info:
+                    page.locator("#cropExport").click()
                 request_data = json.loads(export_response.value.request.post_data or "{}")
                 assert request_data["aspect_ratio"] == "9:16"
                 assert request_data["horizontal"] == horizontal

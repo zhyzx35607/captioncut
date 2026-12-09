@@ -14,6 +14,8 @@ const exportButton = document.querySelector('#cropExport');
 
 const ratios = {
   '9:16': 9 / 16,
+  '4:5': 4 / 5,
+  '3:4': 3 / 4,
   '1:1': 1,
   '16:9': 16 / 9
 };

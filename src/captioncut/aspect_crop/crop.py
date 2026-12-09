@@ -6,19 +6,19 @@ import math
 import os
 import subprocess
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Mapping, NamedTuple
+from typing import NamedTuple
 
 from ..subtitle_styles import normalize_style
 from ..video.render import (
     VideoError,
-    _VideoSize,
     _ass_contents,
-    _styled_ass_contents,
     _binary,
     _filter_path,
+    _styled_ass_contents,
     _video_info,
+    _VideoSize,
 )
 
 
@@ -39,7 +39,13 @@ class CropGeometry(NamedTuple):
     height: int
 
 
-_ASPECTS = {"9:16": (9, 16), "1:1": (1, 1), "16:9": (16, 9)}
+_ASPECTS = {
+    "9:16": (9, 16),
+    "4:5": (4, 5),
+    "3:4": (3, 4),
+    "1:1": (1, 1),
+    "16:9": (16, 9),
+}
 
 
 def probe_video(video: str | os.PathLike[str]) -> VideoInfo:
@@ -63,7 +69,7 @@ def _aspect(aspect_ratio: str) -> tuple[int, int]:
     try:
         return _ASPECTS[aspect_ratio]
     except (KeyError, TypeError) as error:
-        raise VideoError("画面比例请选择 9:16、1:1 或 16:9。") from error
+        raise VideoError("画面比例请选择 9:16、4:5、3:4、1:1 或 16:9。") from error
 
 
 def calculate_crop(

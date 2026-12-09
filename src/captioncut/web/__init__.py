@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import math
 import mimetypes
 import re
@@ -17,13 +17,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
-from ..subtitle_styles import DEFAULT_STYLE, normalize_style
 from ..audio_export import AudioExportError, audio_duration, export_audio
-from ..subtitle_chapters import Segment, clip_segment_cues, segments_from_chapters, segments_from_points
+from ..subtitle_chapters import (
+    Segment,
+    clip_segment_cues,
+    export_segments,
+    generate_segments,
+    normalize_segments,
+    segments_from_chapters,
+    segments_from_points,
+)
+from ..subtitle_styles import DEFAULT_STYLE, normalize_style
+from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
+from ..vertical_reframe import calculate_crop, export_crop, probe_video
 from ..video.render import VideoError, ffprobe_duration, render_video
-from ..aspect_crop import calculate_crop, export_crop, probe_video
-from ..subtitle_chapters import export_segments, generate_segments, normalize_segments
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 _SRT_SUFFIXES = {".srt"}
@@ -160,7 +167,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
             return []
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or not isinstance(data.get("presets"), list):
-            raise ValueError("样式预设文件格式无效")
+            raise TypeError("样式预设文件格式无效")
         return data["presets"]
 
     def project_path(video_name: str) -> Path:
@@ -624,7 +631,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     if not isinstance(values, list) or not values:
                         raise ValueError("至少需要一个待导出的片段")
                     duration = ffprobe_duration(video)
-                    export_segments = []
+                    export_items = []
                     for index, value in enumerate(values, 1):
                         if not isinstance(value, dict):
                             raise TypeError(f"第 {index} 个片段格式无效")
@@ -638,7 +645,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         segment = Segment(title, start, end)
                         if segment.end > duration + 0.001:
                             raise ValueError(f"第 {index} 个片段终点超过视频时长 {duration:.3f} 秒")
-                        export_segments.append(segment)
+                        export_items.append(segment)
 
                     style = normalize_style(data.get("style", DEFAULT_STYLE))
                     archive = _unique_path(projects, f"{video.stem}_字幕片段", ".zip")
@@ -647,7 +654,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         archive_staging = temporary_dir / "片段导出.zip"
                         used_names: set[str] = set()
                         with zipfile.ZipFile(archive_staging, "w", compression=zipfile.ZIP_STORED) as bundle:
-                            for index, segment in enumerate(export_segments, 1):
+                            for index, segment in enumerate(export_items, 1):
                                 base_stem = _safe_filename(segment.title, f"片段_{index:02d}")
                                 stem = base_stem
                                 occurrence = 2

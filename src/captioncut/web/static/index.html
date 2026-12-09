@@ -170,9 +170,11 @@
           <div class="crop-controls">
             <label for="cropRatio">输出比例
               <select id="cropRatio" disabled>
-                <option value="9:16">竖屏 9:16</option>
+                <option value="9:16" selected>短视频 9:16</option>
+                <option value="4:5">竖屏 4:5</option>
+                <option value="3:4">竖屏 3:4</option>
                 <option value="1:1">方形 1:1</option>
-                <option value="16:9" selected>横屏 16:9</option>
+                <option value="16:9">横屏 16:9</option>
               </select>
               <span aria-hidden="true"></span>
             </label>
@@ -194,7 +196,7 @@
             </div>
           </div>
           <div class="crop-actions">
-            <span class="hint">可拖动原画面中的取景框，字幕按最终画布位置预览。</span>
+            <span class="hint">拖动取景框调整构图，成片预览同步更新。导出会生成新文件，原视频保持不变。</span>
             <button id="cropExport" class="primary" disabled>导出裁切视频</button>
           </div>
         </section>

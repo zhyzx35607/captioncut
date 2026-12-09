@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from itertools import pairwise
+from pathlib import Path
 
 from ..subtitles import SubtitleCue, clip_cues
 
@@ -28,6 +30,11 @@ class Segment:
             raise ValueError("片段时间必须是有限数值。")
         if self.start < 0 or self.end <= self.start:
             raise ValueError("片段终点必须大于非负的起点。")
+
+    def as_dict(self) -> dict[str, float | str]:
+        """返回网页工作台使用的片段结构。"""
+
+        return {"name": self.title, "start": self.start, "end": self.end}
 
 
 _DEFAULT_CHAPTER_PATTERN = re.compile(
@@ -70,7 +77,7 @@ def segments_from_points(
 
     ordered = sorted(boundaries)
     segments = []
-    for index, (start, end) in enumerate(zip(ordered, ordered[1:]), 1):
+    for index, (start, end) in enumerate(pairwise(ordered), 1):
         if end <= start:
             continue
         fallback = f"片段 {index:02d}"
@@ -116,7 +123,7 @@ def segments_from_chapters(
     segments = []
     chapter_index = 0
     current_title = "片头"
-    for start, end in zip(boundaries, boundaries[1:]):
+    for start, end in pairwise(boundaries):
         while chapter_index < len(boundaries) and boundaries[chapter_index] <= start:
             chapter_start = boundaries[chapter_index]
             current_title = chapter_by_start.get(chapter_start, current_title)
@@ -157,10 +164,146 @@ def clip_segment_cues(
     return clip_cues(cues, segment.start, segment.end)
 
 
+def detect_chapter_markers(cues: Iterable[SubtitleCue]) -> list[dict[str, float | str]]:
+    """提取字幕中的章节标题及其起始时间。"""
+
+    markers = []
+    for cue in sorted(cues, key=lambda item: item.start):
+        first_line = cue.text.strip().splitlines()[0].strip()
+        if _DEFAULT_CHAPTER_PATTERN.search(first_line):
+            markers.append({"start": cue.start, "name": first_line[:80]})
+    return markers
+
+
+def _marker_segments(
+    cues: Iterable[SubtitleCue], duration: float, markers: Iterable[object]
+) -> list[Segment]:
+    cue_list = sorted(cues, key=lambda cue: cue.start)
+    marker_by_start: dict[float, str] = {}
+    for index, marker in enumerate(markers, 1):
+        if isinstance(marker, Mapping):
+            start = marker.get("start")
+            title = marker.get("name", marker.get("title", ""))
+        else:
+            try:
+                start, title = marker
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"第 {index} 个章节时间点格式无效。") from error
+        try:
+            start_value = float(start)
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"第 {index} 个章节时间点必须是数字。") from error
+        if not math.isfinite(start_value) or start_value < 0 or start_value >= duration:
+            raise ValueError("章节时间点必须在视频时长范围内。")
+        marker_title = str(title).strip() or _cue_title(cue_list, start_value, f"片段 {index:02d}")
+        marker_by_start[start_value] = marker_title[:80]
+
+    boundaries = sorted({0.0, duration, *marker_by_start})
+    segments = []
+    current_title = _cue_title(cue_list, 0, "片头")
+    for start, end in pairwise(boundaries):
+        current_title = marker_by_start.get(start, current_title)
+        if end > start:
+            segments.append(Segment(current_title, start, end))
+    return segments
+
+
+def generate_segments(
+    cues: Iterable[SubtitleCue],
+    duration: float,
+    markers: Iterable[object] | None = None,
+) -> list[Segment]:
+    """按章节标题或用户指定时间点生成连续视频片段。"""
+
+    if markers is None:
+        return segments_from_chapters(cues, duration)
+    return _marker_segments(cues, _duration_value(duration), markers)
+
+
+def normalize_segments(values: object, duration: float) -> list[Segment]:
+    """校验网页提交的片段名称及时间范围。"""
+
+    duration = _duration_value(duration)
+    if not isinstance(values, list) or not values:
+        raise ValueError("至少需要一个待导出的片段。")
+    segments = []
+    for index, value in enumerate(values, 1):
+        if not isinstance(value, Mapping):
+            raise TypeError(f"第 {index} 个片段格式无效。")
+        title = str(value.get("name", value.get("title", ""))).strip()
+        if not title:
+            raise ValueError(f"第 {index} 个片段名称不能为空。")
+        try:
+            segment = Segment(title, value["start"], value["end"])
+        except KeyError as error:
+            raise ValueError(f"第 {index} 个片段缺少起止时间。") from error
+        if segment.end > duration + 0.001:
+            raise ValueError(f"第 {index} 个片段终点超过视频时长 {duration:.3f} 秒。")
+        segments.append(segment)
+    return segments
+
+
+def _segment_filename(title: str) -> str:
+    name = re.sub(r"[^\w.-]+", "_", title, flags=re.UNICODE).strip("._")
+    name = name.encode("utf-8")[:180].decode("utf-8", errors="ignore").strip("._")
+    return name or "片段"
+
+
+def export_segments(
+    video: str | Path,
+    segments: Iterable[Segment],
+    cues: Iterable[SubtitleCue],
+    output_dir: str | Path,
+    *,
+    style: Mapping[str, object] | None = None,
+) -> list[dict[str, float | str]]:
+    """使用现有 FFmpeg 渲染器导出片段视频及对应 SRT。"""
+
+    from ..subtitles import write_srt
+    from ..video.render import render_video
+
+    source = Path(video)
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    cue_list = list(cues)
+    results = []
+    used_names: set[str] = set()
+    for index, segment in enumerate(segments, 1):
+        base = _segment_filename(segment.title)
+        name = base
+        occurrence = 2
+        while name in used_names:
+            name = f"{base}_{occurrence}"
+            occurrence += 1
+        used_names.add(name)
+        video_target = destination / f"{name}.mp4"
+        subtitle_target = destination / f"{name}.srt"
+        render_video(
+            source,
+            cue_list,
+            video_target,
+            start=segment.start,
+            end=segment.end,
+            style=style,
+        )
+        write_srt(clip_segment_cues(cue_list, segment), subtitle_target)
+        results.append({
+            "video": str(video_target),
+            "subtitle": str(subtitle_target),
+            "start": segment.start,
+            "end": segment.end,
+        })
+    return results
+
+
 __all__ = [
     "Segment",
     "clip_segment_cues",
+    "detect_chapter_markers",
     "edit_segment",
+    "export_segments",
+    "generate_segments",
+    "normalize_segments",
     "segments_from_chapters",
     "segments_from_points",
     "sort_segments",

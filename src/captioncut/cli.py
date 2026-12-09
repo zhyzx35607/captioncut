@@ -8,16 +8,16 @@ import re
 import sys
 from pathlib import Path
 
-from .subtitles import clip_cues, read_srt, shift_cues, write_srt
-from .aspect_crop import export_crop
 from .audio_export import AudioExportError, audio_duration, export_audio
-from .video.render import VideoError, render_video
 from .subtitle_chapters import (
     Segment,
     clip_segment_cues,
     segments_from_chapters,
     segments_from_points,
 )
+from .subtitles import clip_cues, read_srt, shift_cues, write_srt
+from .vertical_reframe import export_crop
+from .video.render import VideoError, render_video
 
 
 def _position(value: str) -> int | str:
@@ -304,8 +304,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--ratio",
         dest="aspect_ratio",
         required=True,
-        choices=("9:16", "1:1", "16:9"),
-        help="导出画幅比例：9:16、1:1 或 16:9",
+        choices=("9:16", "4:5", "3:4", "1:1", "16:9"),
+        help="导出画幅比例：9:16、4:5、3:4、1:1 或 16:9",
     )
     crop.add_argument("--horizontal", type=_crop_position, default=50, help="水平取景位置百分比，0 为最左，100 为最右，默认 50")
     crop.add_argument("--vertical", type=_crop_position, default=50, help="垂直取景位置百分比，0 为最上，100 为最下，默认 50")
