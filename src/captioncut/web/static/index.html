@@ -53,6 +53,10 @@
     .clip input[type=number] { width:100%; }
     .clip-actions { display:flex; flex-wrap:wrap; gap:8px; grid-column:span 2; }
     .settings { margin:14px 0; padding:12px 14px; }
+    .audio-export { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin:0 14px 14px; padding:12px; background:#f7faf8; border:1px solid var(--line); border-radius:9px; }
+    .audio-export label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .audio-export select { min-width:170px; }
+    .audio-export p { flex:1 1 100%; margin:0; color:var(--muted); font-size:13px; }
     .settings input[type=number] { width:105px; }
     .style-editor { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px 12px; width:100%; }
     .style-editor label { min-width:0; }
@@ -215,6 +219,17 @@
           <button id="exportSrt" disabled>导出裁剪后 SRT</button>
           <button id="exportVideo" class="primary" disabled>导出带字幕视频</button>
         </div>
+        <section class="audio-export" aria-label="导出完整音轨">
+          <label for="audioFormat">音频格式
+            <select id="audioFormat" disabled>
+              <option value="wav">WAV（.wav）</option>
+              <option value="mp3">MP3（.mp3）</option>
+              <option value="aac">AAC（.m4a）</option>
+            </select>
+          </label>
+          <button id="audioExport" class="primary" disabled>导出完整音轨</button>
+          <p id="audioExportMeta" aria-live="polite">导入视频后显示完整音轨时长和目标格式。</p>
+        </section>
       </div>
       <div class="panel">
         <h2>字幕条目 <span id="count" style="color:#64716a;font-weight:400"></span></h2>
@@ -231,6 +246,9 @@
     const addCueButton = document.querySelector('#addCue');
     const exportSrtButton = document.querySelector('#exportSrt');
     const exportVideoButton = document.querySelector('#exportVideo');
+    const audioFormat = document.querySelector('#audioFormat');
+    const audioExportButton = document.querySelector('#audioExport');
+    const audioExportMeta = document.querySelector('#audioExportMeta');
     const gifStartRange = document.querySelector('#gifStartRange');
     const gifEndRange = document.querySelector('#gifEndRange');
     const gifStartValue = document.querySelector('#gifStartValue');
@@ -258,6 +276,9 @@
     let videoName = '';
     let segments = [];
     let gifPreviewEnd = 0;
+    let audioDurationSeconds = null;
+    let audioInfoError = '';
+    let audioInfoToken = 0;
     let presets = [];
     let projectSaveTimer = 0;
     let projectSaveQueue = Promise.resolve();
@@ -272,6 +293,39 @@
     function report(message, error = false) {
       status.textContent = message;
       status.classList.toggle('error', error);
+    }
+
+    function updateAudioSummary() {
+      const formats = { wav: 'WAV', mp3: 'MP3', aac: 'AAC（M4A）' };
+      const format = formats[audioFormat.value] || 'WAV';
+      audioFormat.disabled = !videoName;
+      audioExportButton.disabled = !videoName || audioDurationSeconds === null;
+      const duration = audioDurationSeconds === null
+        ? (audioInfoError || '正在读取完整音轨时长')
+        : `完整音轨时长：${audioDurationSeconds.toFixed(2)} 秒`;
+      audioExportMeta.textContent = `${duration} · 目标格式：${format}`;
+    }
+
+    async function loadAudioInfo(videoKey) {
+      const token = ++audioInfoToken;
+      audioDurationSeconds = null;
+      audioInfoError = '';
+      updateAudioSummary();
+      try {
+        const result = await request('/api/audio/info', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ video: videoKey })
+        });
+        if (token !== audioInfoToken || videoKey !== videoName) return;
+        audioDurationSeconds = Number(result.duration);
+        if (!Number.isFinite(audioDurationSeconds) || audioDurationSeconds <= 0) {
+          audioDurationSeconds = null;
+          audioInfoError = '无法读取有效的音轨时长';
+        }
+      } catch (error) {
+        if (token === audioInfoToken && videoKey === videoName) audioInfoError = `无法读取音轨：${error.message}`;
+      }
+      if (token === audioInfoToken && videoKey === videoName) updateAudioSummary();
     }
 
     async function request(url, options) {
@@ -455,6 +509,7 @@
       videoName = project.video;
       video.src = mediaUrl;
       video.load();
+      loadAudioInfo(videoName);
       document.querySelector('#projectName').value = project.name;
       document.querySelector('#offset').value = project.offset;
       segments = project.segments;
@@ -516,6 +571,7 @@
         videoName = result.video;
         video.src = result.url;
         video.load();
+        loadAudioInfo(videoName);
         gifStartRange.value = '0';
         gifEndRange.value = '0';
         updateGifControls();
@@ -707,6 +763,23 @@
         report(`带字幕视频已导出：${result.name}`);
       } catch (error) { report(error.message, true); }
       finally { exportVideoButton.disabled = false; }
+    });
+
+    audioFormat.addEventListener('change', updateAudioSummary);
+    audioExportButton.addEventListener('click', async () => {
+      if (!videoName || audioDurationSeconds === null) return;
+      const selectedFormat = audioFormat.value;
+      audioExportButton.disabled = true;
+      report(`正在将完整音轨导出为 ${selectedFormat.toUpperCase()}…`);
+      try {
+        const result = await request('/api/audio/export', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ video: videoName, format: selectedFormat })
+        });
+        download(result.url);
+        report(`音轨已导出：${result.name}`);
+      } catch (error) { report(error.message, true); }
+      finally { updateAudioSummary(); }
     });
 
     gifExportButton.addEventListener('click', async () => {

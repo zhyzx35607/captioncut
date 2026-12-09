@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
 from ..subtitle_styles import DEFAULT_STYLE, normalize_style
+from ..audio_export import AudioExportError, audio_duration, export_audio
 from ..video.render import VideoError, render_video
 from ..aspect_crop import calculate_crop, export_crop, probe_video
 
@@ -356,6 +357,30 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self._json({"video": stored_name, "name": original_name, "url": f"/media/{quote(stored_name)}"})
                     return
 
+                if parsed.path == "/api/audio/info":
+                    data = self._body_json()
+                    duration = audio_duration(self._video(data.get("video")))
+                    self._json({"duration": duration})
+                    return
+
+                if parsed.path == "/api/audio/export":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    selected_format = str(data.get("format", "")).lower()
+                    suffix = {"wav": ".wav", "mp3": ".mp3", "aac": ".m4a"}.get(selected_format)
+                    if suffix is None:
+                        raise ValueError("音频格式请选择 WAV、MP3 或 AAC。")
+                    output = _unique_path(projects, f"{video.stem}_音轨", suffix)
+                    duration = audio_duration(video)
+                    export_audio(video, output, format=selected_format)
+                    self._json({
+                        "name": output.name,
+                        "url": f"/download/{quote(output.name)}",
+                        "duration": duration,
+                        "format": selected_format,
+                    })
+                    return
+
                 if parsed.path == "/api/subtitles/import":
                     original_name, payload = self._multipart_file()
                     if Path(original_name).suffix.lower() not in _SRT_SUFFIXES:
@@ -511,7 +536,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     return
 
                 self._json({"error": "未找到接口"}, 404)
-            except VideoError as error:
+            except (VideoError, AudioExportError) as error:
                 self._json({"error": str(error)}, 400)
             except (TypeError, ValueError, KeyError, json.JSONDecodeError, UnicodeDecodeError) as error:
                 self._json({"error": str(error)}, 400)

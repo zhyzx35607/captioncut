@@ -12,6 +12,7 @@ CaptionCut 是一款在本机运行的视频字幕剪辑工具。选择视频并
 - 单独导出字幕文件，或生成裁剪后带中文字幕的新视频。
 - 将横屏画面裁成 9:16、1:1 或 16:9，可拖动取景框调整水平与垂直位置，并在网页中预览最终构图和输出分辨率。
 - 用 `captioncut crop` 按相同比例和取景位置导出视频，保留时间范围与音轨，并将字幕绘制到裁切后的画布。
+- 从视频中单独导出完整音轨，可选 WAV、MP3 或 AAC；网页会在导出前显示音轨时长与目标格式，命令行支持批量处理。
 - 提供 `captioncut render` 命令行入口，使用与网页相同的字幕时间换算和 FFmpeg 导出实现。
 - 附带原创短视频生成脚本和中文字幕样例，无需下载素材。
 
@@ -95,6 +96,36 @@ captioncut crop /tmp/captioncut-aspect-demo.mp4 \
 captioncut crop --help
 ```
 
+## 单独导出视频音轨
+
+仓库附带一段由 FFmpeg 生成的原创短视频 `examples/audio_export/sample.mp4`，画面中的几何图案色相随时间变化，并带有合成音轨。视频为 640×360、6 秒，也可以按需重新生成：
+
+```bash
+python3 examples/audio_export/generate_sample.py --output /tmp/captioncut-audio-demo.mp4
+```
+
+在网页中运行 `captioncut serve`，打开示例视频，在“导出完整音轨”区域查看音轨时长、选择 WAV、MP3 或 AAC，再点击导出。导出前会显示“音轨时长 · 目标格式”，并且始终处理完整音轨，不受字幕剪辑范围影响。
+
+命令行可以导出 WAV、MP3 或 AAC。单个输入时，`-o` 指定输出文件；格式可由扩展名推断，也可通过 `--format` 指定：
+
+```bash
+captioncut audio-export examples/audio_export/sample.mp4 \
+  --output /tmp/captioncut-audio-demo.wav --format wav
+captioncut audio-export examples/audio_export/sample.mp4 \
+  --output /tmp/captioncut-audio-demo.mp3 --format mp3
+captioncut audio-export examples/audio_export/sample.mp4 \
+  --output /tmp/captioncut-audio-demo.m4a --format aac
+```
+
+批量处理时，将多个输入文件传给命令，并把输出目录传给 `-o`；每个音频文件会按源视频文件名生成：
+
+```bash
+captioncut audio-export clips/*.mp4 clips/*.mov \
+  --output exported-audio/ --format mp3
+```
+
+`--format aac` 会生成 `.m4a` 文件；若需要 ADTS `.aac` 文件，可在单文件导出时将输出路径写为 `.aac`。运行 `captioncut audio-export --help` 查看完整参数。
+
 ## 命令行导出
 
 以下命令把示例视频裁剪为第 1 至 6 秒，字幕整体延后 0.2 秒，导出裁剪后的 SRT 和带字幕视频：
@@ -115,6 +146,7 @@ captioncut render /tmp/captioncut-demo.mp4 \
 captioncut --help
 captioncut render --help
 captioncut crop --help
+captioncut audio-export --help
 ```
 
 ## 开发检查
@@ -129,6 +161,7 @@ uv run captioncut --help
 uv run captioncut serve --help
 uv run captioncut render --help
 uv run captioncut crop --help
+uv run captioncut audio-export --help
 uv run python -m captioncut.gif_export --help
 uv run pytest -q
 ```

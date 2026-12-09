@@ -31,6 +31,7 @@ jobs:
           uv run captioncut serve --help
           uv run captioncut render --help
           uv run captioncut crop --help
+          uv run captioncut audio-export --help
           uv run python -m captioncut.gif_export --help
       - name: 使用原创样例运行 README 裁切命令
         run: |
@@ -59,6 +60,30 @@ jobs:
           assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
           subprocess.run(["ffmpeg", "-v", "error", "-i", output, "-f", "null", "-"], check=True)
           print(f"CLI 成片可完整解码：{video['width']}×{video['height']}，{duration:.3f} 秒，含音轨")
+          PY
+      - name: 使用原创样例导出并读取 MP3 音轨
+        run: |
+          uv run python examples/audio_export/generate_sample.py --output "$RUNNER_TEMP/captioncut-audio-demo.mp4"
+          uv run captioncut audio-export "$RUNNER_TEMP/captioncut-audio-demo.mp4" \
+            --output "$RUNNER_TEMP/captioncut-audio-demo.mp3" --format mp3
+          uv run python - "$RUNNER_TEMP/captioncut-audio-demo.mp3" <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          output = sys.argv[1]
+          result = subprocess.run(
+              ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,duration",
+               "-show_entries", "format=duration", "-of", "json", output],
+              check=True, capture_output=True, text=True,
+          )
+          metadata = json.loads(result.stdout)
+          audio = next(stream for stream in metadata["streams"] if stream["codec_type"] == "audio")
+          duration = float(audio.get("duration") or metadata["format"]["duration"])
+          assert audio["codec_name"] == "mp3", f"输出不是 MP3：{audio}"
+          assert abs(duration - 6) < 0.25, f"音轨时长错误：{duration:.3f} 秒"
+          subprocess.run(["ffmpeg", "-v", "error", "-i", output, "-f", "null", "-"], check=True)
+          print(f"MP3 音轨可完整解码：{duration:.3f} 秒")
           PY
       - name: 使用原创样例导出 GIF
         run: uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 --output /tmp/captioncut-sample.gif --start 1 --end 5 --width 320 --fps 10
