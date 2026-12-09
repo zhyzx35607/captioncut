@@ -21,6 +21,7 @@ from ..subtitle_styles import DEFAULT_STYLE, normalize_style
 from ..audio_export import AudioExportError, audio_duration, export_audio
 from ..video.render import VideoError, render_video
 from ..aspect_crop import calculate_crop, export_crop, probe_video
+from ..subtitle_chapters import export_segments, generate_segments, normalize_segments
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 _SRT_SUFFIXES = {".srt"}
@@ -101,6 +102,22 @@ def _project_segments(values: object) -> list[dict[str, object]]:
     return result
 
 
+def _project_chapters(values: object) -> list[dict[str, object]]:
+    if not isinstance(values, list):
+        raise TypeError("片段列表格式无效")
+    result = []
+    for index, value in enumerate(values, 1):
+        if not isinstance(value, dict):
+            raise TypeError(f"第 {index} 个片段格式无效")
+        start = _seconds(value.get("start"), f"第 {index} 个片段起点")
+        end = _seconds(value.get("end"), f"第 {index} 个片段终点")
+        name = re.sub(r"[\x00-\x1f\x7f]", "", str(value.get("name", ""))).strip()
+        if not name or start is None or end is None or start < 0 or end <= start:
+            raise ValueError(f"第 {index} 个片段名称或时间范围无效")
+        result.append({"name": name[:120], "start": start, "end": end})
+    return result
+
+
 def _project_title(value: object, fallback: str) -> str:
     title = re.sub(r"[\x00-\x1f\x7f]", "", str(value or "")).strip()
     return title[:120] or fallback
@@ -154,6 +171,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 "video": video_name,
                 "name": Path(video_name).stem,
                 "segments": [],
+                "chapters": [],
                 "offset": 0,
                 "style": dict(DEFAULT_STYLE),
             }
@@ -164,6 +182,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
             "video": video_name,
             "name": _project_title(data.get("name"), Path(video_name).stem),
             "segments": _project_segments(data.get("segments", [])),
+            "chapters": _project_chapters(data.get("chapters", [])),
             "offset": _seconds(data.get("offset"), "字幕偏移", 0) or 0,
             "style": normalize_style(data.get("style", DEFAULT_STYLE)),
         }
@@ -318,9 +337,17 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self.wfile.write(body)
                     return
                 if parsed.path.startswith("/download/"):
-                    name = _safe_filename(unquote(parsed.path.removeprefix("/download/")))
-                    path = (projects / name).resolve()
-                    if path.parent != projects.resolve() or not path.is_file():
+                    parts = [unquote(part) for part in parsed.path.removeprefix("/download/").split("/")]
+                    if not 1 <= len(parts) <= 2 or any(not part or part in {".", ".."} for part in parts):
+                        self._json({"error": "导出文件不存在"}, 404)
+                        return
+                    path = projects.joinpath(*(_safe_filename(part) for part in parts)).resolve()
+                    try:
+                        relative = path.relative_to(projects.resolve())
+                    except ValueError:
+                        self._json({"error": "导出文件不存在"}, 404)
+                        return
+                    if len(relative.parts) != len(parts) or not path.is_file():
                         self._json({"error": "导出文件不存在"}, 404)
                         return
                     self._send_file(path)
@@ -407,11 +434,66 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             "video": video_name,
                             "name": _project_title(data.get("name", previous["name"]), Path(video_name).stem),
                             "segments": _project_segments(data.get("segments", [])),
+                            "chapters": _project_chapters(data.get("chapters", previous.get("chapters", []))),
                             "offset": _seconds(data.get("offset"), "字幕偏移", 0) or 0,
                             "style": normalize_style(data.get("style", DEFAULT_STYLE)),
                         }
                         write_json(project_path(video_name), project)
                     self._json(project)
+                    return
+
+                if parsed.path == "/api/subtitle-chapters/generate":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    cues = _shifted(
+                        _segments(data.get("segments", [])),
+                        _seconds(data.get("offset"), "字幕偏移", 0) or 0,
+                    )
+                    markers = data.get("markers")
+                    if markers is not None and not isinstance(markers, list):
+                        raise TypeError("章节时间点列表格式无效")
+                    duration = probe_video(video).duration
+                    chapters = generate_segments(cues, duration, markers=markers)
+                    self._json({
+                        "chapters": [chapter.as_dict() for chapter in chapters],
+                        "duration": duration,
+                    })
+                    return
+
+                if parsed.path == "/api/subtitle-chapters/export":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    duration = probe_video(video).duration
+                    chapters = normalize_segments(data.get("chapters", []), duration)
+                    cues = _shifted(
+                        _segments(data.get("segments", [])),
+                        _seconds(data.get("offset"), "字幕偏移", 0) or 0,
+                    )
+                    batch_id = secrets.token_hex(4)
+                    output_dir = projects / batch_id
+                    results = export_segments(
+                        video,
+                        chapters,
+                        cues,
+                        output_dir,
+                        style=normalize_style(data["style"]) if "style" in data else None,
+                    )
+                    files = []
+                    for item in results:
+                        video_path = Path(str(item["video"]))
+                        subtitle_path = Path(str(item["subtitle"]))
+                        segment_start = float(item["start"])
+                        segment_end = float(item["end"])
+                        files.append({
+                            "name": video_path.name,
+                            "url": f"/download/{quote(batch_id, safe='')}/{quote(video_path.name, safe='')}",
+                            "subtitle_name": subtitle_path.name,
+                            "subtitle_url": f"/download/{quote(batch_id, safe='')}/{quote(subtitle_path.name, safe='')}",
+                            "start": segment_start,
+                            "end": segment_end,
+                            "duration": segment_end - segment_start,
+                        })
+                    self._json({"files": files})
                     return
 
                 if parsed.path == "/api/style-presets":
