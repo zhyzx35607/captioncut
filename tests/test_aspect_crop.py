@@ -297,7 +297,9 @@ def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
                     timeout=15_000,
                 )
 
-                frame = page.locator("#cropFrame").bounding_box()
+                crop_frame = page.locator("#cropFrame")
+                crop_frame.scroll_into_view_if_needed()
+                frame = crop_frame.bounding_box()
                 video_box = page.locator("#video").bounding_box()
                 assert frame is not None and video_box is not None
                 drag_x = frame["x"] + frame["width"] / 2
