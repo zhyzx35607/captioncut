@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       UV_PROJECT_ENVIRONMENT: .venv
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/captioncut-playwright-browsers
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,7 +24,17 @@ jobs:
       - name: 创建干净环境并安装软件包
         run: uv sync --locked --group dev
       - name: 安装浏览器冒烟测试依赖
-        run: uv run playwright install --with-deps chromium
+        run: uv run python -m playwright install --with-deps chromium
+      - name: 验证 Playwright Chromium 可启动
+        run: |
+          uv run python - <<'PY'
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as playwright:
+              browser = playwright.chromium.launch()
+              print(f"Playwright Chromium {browser.version} 已启动")
+              browser.close()
+          PY
       - name: 检查命令行入口
         run: |
           uv run python -m compileall -q src/captioncut

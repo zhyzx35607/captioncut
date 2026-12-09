@@ -321,6 +321,8 @@
     const chapterPointsLabel = document.querySelector('#chapterPointsLabel');
     const chapterPoints = document.querySelector('#chapterPoints');
     const generateChaptersButton = document.querySelector('#generateChapters');
+    const chapterMarkersInput = document.querySelector('#chapterMarkers');
+    const generateByMarkersButton = document.querySelector('#generateByMarkers');
     const addChapterButton = document.querySelector('#addChapter');
     const exportChaptersButton = document.querySelector('#exportChapters');
     const chapterList = document.querySelector('#chapterList');
@@ -346,7 +348,6 @@
     let chapterBusy = false;
     let chapterRequestToken = 0;
     let gifPreviewEnd = 0;
-    let chapterPreviewEnd = 0;
     let audioDurationSeconds = null;
     let audioInfoError = '';
     let audioInfoToken = 0;
