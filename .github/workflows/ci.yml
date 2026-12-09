@@ -22,9 +22,7 @@ jobs:
       - name: 安装项目与测试依赖
         run: uv sync --group dev
       - name: 安装浏览器冒烟测试依赖
-        run: |
-          uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" playwright
-          uv run playwright install --with-deps chromium
+        run: uv run playwright install --with-deps chromium
       - name: 检查 Python 语法
         run: uv run python -m compileall -q src/captioncut
       - name: 检查命令行入口

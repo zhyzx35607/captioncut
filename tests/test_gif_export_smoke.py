@@ -10,9 +10,6 @@ import time
 from pathlib import Path
 import urllib.request
 
-import pytest
-
-
 FIXTURE = Path(__file__).parent / "fixtures" / "sample.mp4"
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -105,9 +102,8 @@ def test_cli_exports_real_gif_without_changing_source(tmp_path: Path) -> None:
 
 
 def test_local_web_exports_previews_and_downloads_real_gif(tmp_path: Path) -> None:
-    playwright_api = pytest.importorskip(
-        "playwright.sync_api", reason="浏览器冒烟测试需要安装 Playwright"
-    )
+    from playwright.sync_api import sync_playwright
+
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -143,7 +139,7 @@ def test_local_web_exports_previews_and_downloads_real_gif(tmp_path: Path) -> No
                     raise
                 time.sleep(0.1)
 
-        with playwright_api.sync_playwright() as playwright:
+        with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             page = browser.new_page(accept_downloads=True)
             try:
