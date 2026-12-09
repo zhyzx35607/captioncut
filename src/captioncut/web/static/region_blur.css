@@ -1,0 +1,121 @@
+.region-blur-overlay {
+  position: absolute;
+  z-index: 4;
+  inset: auto;
+  pointer-events: none;
+}
+.region-blur-overlay.is-drawing {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+.region-blur-overlay.is-drawing .region-blur-box { pointer-events: none; }
+.region-blur-box {
+  position: absolute;
+  min-width: 12px;
+  min-height: 12px;
+  border: 2px solid #ffdc48;
+  background: rgb(255 220 72 / 12%);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+.region-blur-box.is-selected {
+  border-color: #ff7669;
+  background: rgb(255 118 105 / 19%);
+  z-index: 1;
+}
+.region-blur-box.is-outside-time {
+  border-style: dashed;
+  opacity: .55;
+}
+.region-blur-box span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 72%);
+  color: white;
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.region-blur-handle {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #a43128;
+  border-radius: 50%;
+  background: #fff;
+}
+.handle-nw { top: -7px; left: -7px; cursor: nwse-resize; }
+.handle-ne { top: -7px; right: -7px; cursor: nesw-resize; }
+.handle-sw { bottom: -7px; left: -7px; cursor: nesw-resize; }
+.handle-se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.region-blur-draft { pointer-events: none; border-style: dashed; }
+.region-blur-workspace {
+  display: grid;
+  gap: 11px;
+  margin: 13px 15px;
+  padding: 13px;
+  border: 1px solid #dce4df;
+  border-radius: 9px;
+  background: #f7faf8;
+}
+.region-blur-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.region-blur-heading h3 { margin: 0 0 3px; font-size: 16px; }
+.region-blur-heading p,.region-blur-notice { margin: 0; color: #64716a; font-size: 13px; }
+.region-blur-notice {
+  padding: 8px 10px;
+  border-left: 3px solid #db9d24;
+  background: #fff9e9;
+  color: #66501b;
+}
+.region-blur-list { display: grid; gap: 8px; }
+.region-blur-empty { margin: 0; color: #64716a; font-size: 13px; }
+.region-blur-card {
+  display: grid;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid #dce4df;
+  border-radius: 8px;
+  background: white;
+}
+.region-blur-card.is-selected { border-color: #147d57; box-shadow: 0 0 0 1px #147d57; }
+.region-blur-card-heading { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.region-blur-card-heading span { color: #64716a; }
+.region-blur-fields { display: grid; grid-template-columns: repeat(2, minmax(110px, .55fr)) minmax(180px, 1fr); gap: 9px; align-items: end; }
+.region-blur-fields label { display: grid; gap: 4px; color: #64716a; font-size: 12px; }
+.region-blur-fields input[type=number],.region-blur-preview-controls input {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid #dce4df;
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: #19241f;
+  background: white;
+  font: inherit;
+}
+.region-blur-strength { grid-template-columns: auto minmax(50px, 1fr) 28px; align-items: center; }
+.region-blur-strength input { min-width: 0; width: 100%; accent-color: #147d57; }
+.region-blur-strength output { color: #19241f; text-align: right; font-variant-numeric: tabular-nums; }
+.region-blur-card-actions,.region-blur-preview-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; }
+.region-blur-card-actions button { min-height: 32px; padding: 5px 8px; font-size: 12px; }
+.region-blur-delete { margin-left: auto; color: #a43128; }
+.region-blur-preview-controls label { display: grid; gap: 4px; width: 150px; color: #64716a; font-size: 12px; }
+.region-blur-preview-controls #regionBlurStatus { flex: 1 1 240px; min-height: 20px; color: #64716a; font-size: 13px; }
+.region-blur-result { max-width: 640px; padding: 8px; border: 1px solid #dce4df; border-radius: 8px; background: #101413; }
+.region-blur-result img { display: block; max-width: 100%; max-height: 440px; margin: auto; }
+@media (max-width: 680px) {
+  .region-blur-fields { grid-template-columns: 1fr 1fr; }
+  .region-blur-strength { grid-column: 1 / -1; }
+}

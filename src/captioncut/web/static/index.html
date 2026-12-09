@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>CaptionCut 本地视频工作台</title>
+  <link rel="stylesheet" href="/region-blur.css">
   <style>
     :root { color-scheme: light; --ink:#19241f; --muted:#64716a; --line:#dce4df; --paper:#f4f7f5; --accent:#147d57; }
     * { box-sizing:border-box; }
@@ -32,6 +33,7 @@
     .panel h2 { margin:0; padding:14px 16px; font-size:16px; border-bottom:1px solid var(--line); }
     .preview { position:relative; background:#101413; }
     video { display:block; width:100%; height:auto; aspect-ratio:16/9; }
+    .preview > video { object-fit:contain; }
     .caption-preview { position:absolute; z-index:1; max-width:90%; color:#fff; text-align:center; font-weight:700; line-height:1.3; white-space:pre-line; overflow-wrap:anywhere; pointer-events:none; transform:translate(-50%,-50%); }
     .crop-frame { position:absolute; z-index:2; border:2px solid white; box-shadow:0 0 0 9999px rgb(0 0 0 / 58%); cursor:move; touch-action:none; }
     .crop-frame::before,.crop-frame::after { content:""; position:absolute; inset:0; pointer-events:none; }
@@ -597,6 +599,7 @@
       resetChapters();
       video.src = mediaUrl;
       video.load();
+      window.dispatchEvent(new Event('captioncut:video-changed'));
       loadAudioInfo(videoName);
       document.querySelector('#projectName').value = project.name;
       document.querySelector('#offset').value = project.offset;
@@ -895,6 +898,7 @@
         resetChapters();
         video.src = result.url;
         video.load();
+        window.dispatchEvent(new Event('captioncut:video-changed'));
         loadAudioInfo(videoName);
         gifStartRange.value = '0';
         gifEndRange.value = '0';
@@ -1191,5 +1195,6 @@
     refreshProjects().catch(error => report(error.message, true));
   </script>
   <script type="module" src="/aspect-crop.js"></script>
+  <script type="module" src="/region-blur.js"></script>
 </body>
 </html>

@@ -17,6 +17,15 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from ..audio_export import AudioExportError, audio_duration, export_audio
+from ..region_blur import (
+    BlurRegion,
+)
+from ..region_blur import (
+    export_video as export_region_blur,
+)
+from ..region_blur import (
+    preview_frame as preview_region_blur,
+)
 from ..subtitle_chapters import (
     export_segments,
     generate_segments,
@@ -252,6 +261,18 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             try:
+                if parsed.path in ("/region-blur.js", "/region-blur.css"):
+                    suffix = ".js" if parsed.path.endswith(".js") else ".css"
+                    module_path = package_dir / "static" / f"region_blur{suffix}"
+                    body = module_path.read_bytes()
+                    content_type = "application/javascript; charset=utf-8" if suffix == ".js" else "text/css; charset=utf-8"
+                    self.send_response(200)
+                    self.send_header("Content-Type", content_type)
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 if parsed.path == "/aspect-crop.js":
                     module_path = package_dir.parent / "aspect_crop_ui" / "crop.js"
                     body = module_path.read_bytes()
@@ -378,6 +399,20 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self.end_headers()
                     self.wfile.write(body)
                     return
+                if parsed.path.startswith("/preview-frame/"):
+                    name = _safe_filename(unquote(parsed.path.removeprefix("/preview-frame/")))
+                    path = (projects / name).resolve()
+                    if path.parent != projects.resolve() or path.suffix.lower() != ".jpg" or not path.is_file():
+                        self._json({"error": "预览帧不存在"}, 404)
+                        return
+                    body = path.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 self._json({"error": "未找到页面"}, 404)
             except (ValueError, OSError) as error:
                 self._json({"error": str(error)}, 404)
@@ -394,6 +429,43 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     stored_name = f"{secrets.token_hex(4)}_{original_name}"
                     (uploads / stored_name).write_bytes(payload)
                     self._json({"video": stored_name, "name": original_name, "url": f"/media/{quote(stored_name)}"})
+                    return
+
+                if parsed.path in ("/api/region-blur/preview", "/api/region-blur/export"):
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    raw_regions = data.get("regions")
+                    if not isinstance(raw_regions, list) or not 1 <= len(raw_regions) <= 5:
+                        raise ValueError("请设置 1 到 5 个打码区域")
+                    regions = []
+                    for index, item in enumerate(raw_regions, 1):
+                        if not isinstance(item, dict):
+                            raise TypeError(f"第 {index} 个打码区域格式无效")
+                        start = _seconds(item.get("start"), f"第 {index} 个区域开始时间")
+                        end = _seconds(item.get("end"), f"第 {index} 个区域结束时间")
+                        x = _seconds(item.get("x"), f"第 {index} 个区域横坐标")
+                        y = _seconds(item.get("y"), f"第 {index} 个区域纵坐标")
+                        width = _seconds(item.get("width"), f"第 {index} 个区域宽度")
+                        height = _seconds(item.get("height"), f"第 {index} 个区域高度")
+                        strength = _seconds(item.get("strength"), f"第 {index} 个区域模糊强度", 12)
+                        if None in (start, end, x, y, width, height):
+                            raise ValueError(f"第 {index} 个打码区域信息不完整")
+                        regions.append(BlurRegion(
+                            x=int(x), y=int(y), width=int(width), height=int(height),
+                            start=start, end=end, strength=12 if strength is None else int(strength),
+                        ))
+
+                    if parsed.path.endswith("/preview"):
+                        timestamp = _seconds(data.get("timestamp"), "预览时间点")
+                        if timestamp is None:
+                            raise ValueError("请选择预览时间点")
+                        output = _unique_path(projects, f"{video.stem}_打码预览", ".jpg")
+                        preview_region_blur(video, timestamp, regions, output)
+                        self._json({"name": output.name, "url": f"/preview-frame/{quote(output.name)}"})
+                    else:
+                        output = _unique_path(projects, f"{video.stem}_区域模糊", ".mp4")
+                        export_region_blur(video, regions, output)
+                        self._json({"name": output.name, "url": f"/download/{quote(output.name)}"})
                     return
 
                 if parsed.path == "/api/audio/info":

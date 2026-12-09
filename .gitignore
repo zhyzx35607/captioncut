@@ -5,6 +5,7 @@ __pycache__/
 .venv/
 .captioncut/
 .browser-e2e-review/
+.tmp/
 build/
 dist/
 *.egg-info/
