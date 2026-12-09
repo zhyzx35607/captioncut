@@ -7,6 +7,18 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote
+
+
+def _frame(video: Path, second: float) -> bytes:
+    return subprocess.run(
+        [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", str(second),
+            "-i", str(video), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
 
 
 def test_local_editor_uploads_imports_and_exports_video(tmp_path):
@@ -26,8 +38,15 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
     )
     base = f"http://127.0.0.1:{port}"
 
-    def request(path, data=None, headers=None, timeout=10):
-        return urllib.request.urlopen(urllib.request.Request(base + path, data=data, headers=headers or {}), timeout=timeout)
+    def request(path, data=None, headers=None, timeout=10, method=None):
+        request = urllib.request.Request(base + path, data=data, headers=headers or {}, method=method)
+        return urllib.request.urlopen(request, timeout=timeout)
+
+    def json_request(path, value=None, method=None, timeout=10):
+        data = None if value is None else json.dumps(value).encode()
+        headers = {} if data is None else {"Content-Type": "application/json"}
+        with request(path, data, headers, timeout=timeout, method=method) as response:
+            return json.load(response)
 
     def upload(path, filename, content_type, payload):
         boundary = "CaptionCutTestBoundary"
@@ -68,9 +87,44 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
         )
         assert subtitles["segments"] == [{"start": 0.25, "end": 1.75, "text": "HTTP subtitle"}]
 
+        style = {
+            "font_family": "DejaVu Sans",
+            "font_size": 42,
+            "color": "#FF2020",
+            "outline_color": "#1020FF",
+            "outline_width": 1.5,
+            "background_color": "#102040",
+            "background_opacity": 35,
+            "position_x": 60,
+            "position_y": 52,
+        }
+        saved_preset = json_request("/api/style-presets", {"name": "HTTP 样式", "style": style})["preset"]
+        preset_path = f"/api/style-presets/{quote(saved_preset['id'], safe='')}"
+        renamed_preset = json_request(preset_path, {"name": "已重命名样式"}, method="PATCH")["preset"]
+        assert renamed_preset["name"] == "已重命名样式"
+        assert renamed_preset["style"] == style
+
+        project_data = {
+            "video": video["video"],
+            "name": "重载验证项目",
+            "segments": subtitles["segments"],
+            "offset": 0,
+            "style": renamed_preset["style"],
+        }
+        saved_project = json_request("/api/project", project_data)
+        project_path = f"/api/project?video={quote(video['video'])}"
+        reopened_project = json_request(project_path)
+        assert reopened_project == saved_project
+        assert any(item["video"] == video["video"] for item in json_request("/api/projects")["projects"])
+
         result = json.load(request(
             "/api/video/export",
-            json.dumps({"video": video["video"], "segments": subtitles["segments"], "end": 2.5}).encode(),
+            json.dumps({
+                "video": video["video"],
+                "segments": reopened_project["segments"],
+                "end": 2.5,
+                "style": reopened_project["style"],
+            }).encode(),
             {"Content-Type": "application/json"},
             timeout=60,
         ))
@@ -82,6 +136,24 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             "-of", "default=noprint_wrappers=1:nokey=1", str(output),
         ], text=True))
         assert 2.4 <= duration <= 2.6
+        source_frame = _frame(source, 0.75)
+        rendered_frame = _frame(output, 0.75)
+        red_source = sum(
+            source_frame[index] > 100
+            and source_frame[index] > source_frame[index + 1] * 1.5
+            and source_frame[index] > source_frame[index + 2] * 1.5
+            for index in range(0, len(source_frame), 3)
+        )
+        red_rendered = sum(
+            rendered_frame[index] > 100
+            and rendered_frame[index] > rendered_frame[index + 1] * 1.5
+            and rendered_frame[index] > rendered_frame[index + 2] * 1.5
+            for index in range(0, len(rendered_frame), 3)
+        )
+        assert red_rendered > red_source + 50
+
+        json_request(preset_path, method="DELETE")
+        assert all(item["id"] != saved_preset["id"] for item in json_request("/api/style-presets")["presets"])
     finally:
         server.terminate()
         server.wait(timeout=10)

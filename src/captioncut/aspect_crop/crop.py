@@ -8,12 +8,14 @@ import subprocess
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
-from typing import NamedTuple
+from typing import Mapping, NamedTuple
 
+from ..subtitle_styles import normalize_style
 from ..video.render import (
     VideoError,
     _VideoSize,
     _ass_contents,
+    _styled_ass_contents,
     _binary,
     _filter_path,
     _video_info,
@@ -126,6 +128,7 @@ def export_crop(
     position: int | str = 8,
     burn_subtitles: bool = True,
     crf: int = 18,
+    style: Mapping[str, object] | None = None,
 ) -> Path:
     """裁切视频并可在最终画布上烧录字幕，保留所选时间范围内的音轨。"""
 
@@ -149,6 +152,12 @@ def export_crop(
         raise VideoError("字幕垂直位置必须是 0 到 100 之间的整数。")
     if not isinstance(crf, int) or not 0 <= crf <= 51:
         raise VideoError("CRF 必须是 0 到 51 之间的整数。")
+    normalized_style = None
+    if style is not None:
+        try:
+            normalized_style = normalize_style(style)
+        except ValueError as error:
+            raise VideoError(str(error)) from error
 
     target.parent.mkdir(parents=True, exist_ok=True)
     command = [_binary("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error"]
@@ -176,13 +185,12 @@ def export_crop(
     temporary_output = Path(temporary_name)
     try:
         if burn_subtitles:
-            ass = _ass_contents(
-                () if subtitles is None else subtitles,
-                clip_start,
-                clip_end,
-                _VideoSize(geometry.width, geometry.height),
-                font_size,
-                position,
+            subtitle_items = () if subtitles is None else subtitles
+            output_size = _VideoSize(geometry.width, geometry.height)
+            ass = (
+                _ass_contents(subtitle_items, clip_start, clip_end, output_size, font_size, position)
+                if normalized_style is None
+                else _styled_ass_contents(subtitle_items, clip_start, clip_end, output_size, normalized_style)
             )
             with tempfile.TemporaryDirectory(prefix="captioncut-") as temporary_dir:
                 ass_path = Path(temporary_dir) / "captions.ass"

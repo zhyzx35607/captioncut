@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import mimetypes
 import re
 import secrets
 import tempfile
+import threading
 from email.parser import BytesParser
 from email.policy import default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
+from ..subtitle_styles import DEFAULT_STYLE, normalize_style
 from ..video.render import VideoError, render_video
 from ..aspect_crop import calculate_crop, export_crop, probe_video
 
@@ -82,6 +85,33 @@ def _clip_to_srt(cues, start: float | None, end: float | None):
     return clip_cues(cues, 0.0 if start is None else start, end)
 
 
+def _project_segments(values: object) -> list[dict[str, object]]:
+    if not isinstance(values, list):
+        raise TypeError("字幕列表格式无效")
+    result = []
+    for index, value in enumerate(values, 1):
+        if not isinstance(value, dict):
+            raise TypeError(f"第 {index} 条字幕格式无效")
+        start = _seconds(value.get("start"), f"第 {index} 条字幕起点")
+        end = _seconds(value.get("end"), f"第 {index} 条字幕终点")
+        if start is None or end is None or start < 0 or end <= start:
+            raise ValueError(f"第 {index} 条字幕结束时间必须晚于有效的开始时间")
+        result.append({"start": start, "end": end, "text": str(value.get("text", ""))})
+    return result
+
+
+def _project_title(value: object, fallback: str) -> str:
+    title = re.sub(r"[\x00-\x1f\x7f]", "", str(value or "")).strip()
+    return title[:120] or fallback
+
+
+def _preset_name(value: object) -> str:
+    name = re.sub(r"[\x00-\x1f\x7f]", "", str(value or "")).strip()
+    if not name or len(name) > 48:
+        raise ValueError("预设名称不能为空且不能超过 48 个字符")
+    return name
+
+
 def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | None = None) -> None:
     """启动本地字幕编辑网页，项目文件写入工作区而不改动源素材。"""
     package_dir = Path(__file__).parent
@@ -89,8 +119,53 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
     root = Path(workspace or Path.cwd() / ".captioncut").expanduser().resolve()
     uploads = root / "uploads"
     projects = root / "projects"
+    project_state = root / "project_state"
     uploads.mkdir(parents=True, exist_ok=True)
     projects.mkdir(parents=True, exist_ok=True)
+    project_state.mkdir(parents=True, exist_ok=True)
+    state_lock = threading.Lock()
+
+    def write_json(path: Path, value: object) -> None:
+        temporary = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+        try:
+            temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def read_presets() -> list[dict[str, object]]:
+        path = root / "subtitle-style-presets.json"
+        if not path.is_file():
+            return []
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("presets"), list):
+            raise ValueError("样式预设文件格式无效")
+        return data["presets"]
+
+    def project_path(video_name: str) -> Path:
+        key = hashlib.sha256(video_name.encode("utf-8")).hexdigest()
+        return project_state / f"{key}.json"
+
+    def load_project(video_name: str) -> dict[str, object]:
+        path = project_path(video_name)
+        if not path.is_file():
+            return {
+                "video": video_name,
+                "name": Path(video_name).stem,
+                "segments": [],
+                "offset": 0,
+                "style": dict(DEFAULT_STYLE),
+            }
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("video") != video_name:
+            raise ValueError("项目文件格式无效")
+        return {
+            "video": video_name,
+            "name": _project_title(data.get("name"), Path(video_name).stem),
+            "segments": _project_segments(data.get("segments", [])),
+            "offset": _seconds(data.get("offset"), "字幕偏移", 0) or 0,
+            "style": normalize_style(data.get("style", DEFAULT_STYLE)),
+        }
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "CaptionCut/1.0"
@@ -162,6 +237,41 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)
+                    return
+                if parsed.path == "/api/style-presets":
+                    with state_lock:
+                        presets = read_presets()
+                    self._json({
+                        "presets": [
+                            {"id": str(item["id"]), "name": str(item["name"]), "style": normalize_style(item["style"])}
+                            for item in presets
+                        ]
+                    })
+                    return
+                if parsed.path == "/api/projects":
+                    saved = []
+                    with state_lock:
+                        for path in project_state.glob("*.json"):
+                            data = json.loads(path.read_text(encoding="utf-8"))
+                            if not isinstance(data, dict):
+                                continue
+                            video_name = str(data.get("video", ""))
+                            if not video_name or not (uploads / _safe_filename(video_name)).is_file():
+                                continue
+                            saved.append({
+                                "video": video_name,
+                                "name": _project_title(data.get("name"), Path(video_name).stem),
+                                "url": f"/media/{quote(video_name)}",
+                            })
+                    saved.sort(key=lambda item: str(item["name"]).casefold())
+                    self._json({"projects": saved})
+                    return
+                if parsed.path == "/api/project":
+                    video_name = _safe_filename(parse_qs(parsed.query).get("video", [""])[0])
+                    self._video(video_name)
+                    with state_lock:
+                        project = load_project(video_name)
+                    self._json(project)
                     return
                 if parsed.path.startswith("/media/"):
                     path = self._video(unquote(parsed.path.removeprefix("/media/")))
@@ -262,6 +372,37 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     })
                     return
 
+                if parsed.path == "/api/project":
+                    data = self._body_json()
+                    video_name = _safe_filename(str(data.get("video") or ""))
+                    self._video(video_name)
+                    with state_lock:
+                        previous = load_project(video_name)
+                        project = {
+                            "video": video_name,
+                            "name": _project_title(data.get("name", previous["name"]), Path(video_name).stem),
+                            "segments": _project_segments(data.get("segments", [])),
+                            "offset": _seconds(data.get("offset"), "字幕偏移", 0) or 0,
+                            "style": normalize_style(data.get("style", DEFAULT_STYLE)),
+                        }
+                        write_json(project_path(video_name), project)
+                    self._json(project)
+                    return
+
+                if parsed.path == "/api/style-presets":
+                    data = self._body_json()
+                    name = _preset_name(data.get("name"))
+                    style = normalize_style(data.get("style", DEFAULT_STYLE))
+                    with state_lock:
+                        presets = read_presets()
+                        if any(str(item.get("name", "")).casefold() == name.casefold() for item in presets):
+                            raise ValueError("已存在同名字幕样式预设")
+                        preset = {"id": secrets.token_hex(6), "name": name, "style": style}
+                        presets.append(preset)
+                        write_json(root / "subtitle-style-presets.json", {"presets": presets})
+                    self._json({"preset": preset, "presets": presets}, 201)
+                    return
+
                 if parsed.path == "/api/gif-export":
                     data = self._body_json()
                     from ..gif_export_ui import create_gif_export
@@ -322,6 +463,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         font_size=int(data.get("font_size", 40)),
                         position=int(data.get("position", 8)),
                         burn_subtitles=bool(cues),
+                        style=normalize_style(data["style"]) if "style" in data else None,
                     )
                     result_info = probe_video(output)
                     self._json({
@@ -352,22 +494,72 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         return
 
                     output = _unique_path(projects, f"{video.stem}_字幕成片", ".mp4")
-                    render_video(
-                        video,
-                        cues,
-                        output,
-                        start=start,
-                        end=end,
-                        font_size=int(data.get("font_size", 40)),
-                        position=int(data.get("position", 8)),
-                        burn_subtitles=True,
-                    )
+                    if "style" in data:
+                        render_video(video, cues, output, start=start, end=end, style=normalize_style(data["style"]))
+                    else:
+                        render_video(
+                            video,
+                            cues,
+                            output,
+                            start=start,
+                            end=end,
+                            font_size=int(data.get("font_size", 40)),
+                            position=int(data.get("position", 8)),
+                            burn_subtitles=True,
+                        )
                     self._json({"name": output.name, "url": f"/download/{quote(output.name)}"})
                     return
 
                 self._json({"error": "未找到接口"}, 404)
             except VideoError as error:
                 self._json({"error": str(error)}, 400)
+            except (TypeError, ValueError, KeyError, json.JSONDecodeError, UnicodeDecodeError) as error:
+                self._json({"error": str(error)}, 400)
+            except Exception as error:  # noqa: BLE001
+                self._json({"error": str(error)}, 500)
+
+        def do_PATCH(self) -> None:
+            parsed = urlparse(self.path)
+            prefix = "/api/style-presets/"
+            if not parsed.path.startswith(prefix):
+                self._json({"error": "未找到接口"}, 404)
+                return
+            preset_id = unquote(parsed.path.removeprefix(prefix))
+            try:
+                data = self._body_json()
+                name = _preset_name(data.get("name"))
+                with state_lock:
+                    presets = read_presets()
+                    preset = next((item for item in presets if item.get("id") == preset_id), None)
+                    if preset is None:
+                        self._json({"error": "字幕样式预设不存在"}, 404)
+                        return
+                    if any(item is not preset and str(item.get("name", "")).casefold() == name.casefold() for item in presets):
+                        raise ValueError("已存在同名字幕样式预设")
+                    preset["name"] = name
+                    write_json(root / "subtitle-style-presets.json", {"presets": presets})
+                self._json({"preset": preset, "presets": presets})
+            except (TypeError, ValueError, KeyError, json.JSONDecodeError, UnicodeDecodeError) as error:
+                self._json({"error": str(error)}, 400)
+            except Exception as error:  # noqa: BLE001
+                self._json({"error": str(error)}, 500)
+
+        def do_DELETE(self) -> None:
+            parsed = urlparse(self.path)
+            prefix = "/api/style-presets/"
+            if not parsed.path.startswith(prefix):
+                self._json({"error": "未找到接口"}, 404)
+                return
+            preset_id = unquote(parsed.path.removeprefix(prefix))
+            try:
+                with state_lock:
+                    presets = read_presets()
+                    remaining = [item for item in presets if item.get("id") != preset_id]
+                    if len(remaining) == len(presets):
+                        self._json({"error": "字幕样式预设不存在"}, 404)
+                        return
+                    write_json(root / "subtitle-style-presets.json", {"presets": remaining})
+                self._json({"presets": remaining})
             except (TypeError, ValueError, KeyError, json.JSONDecodeError, UnicodeDecodeError) as error:
                 self._json({"error": str(error)}, 400)
             except Exception as error:  # noqa: BLE001

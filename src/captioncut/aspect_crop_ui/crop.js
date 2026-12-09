@@ -106,11 +106,19 @@ function updateResolution() {
 
 function updateCaption() {
   cropCaption.textContent = state.subtitleCaption();
-  const fontSize = state.fontSize() || 40;
+  const style = state.subtitleStyle();
   const size = outputSize || localOutputSize();
   const scale = size?.height ? finalViewport.clientHeight / size.height : 0;
-  cropCaption.style.fontSize = `${fontSize * scale}px`;
-  cropCaption.style.bottom = `${state.subtitlePosition()}%`;
+  cropCaption.style.fontFamily = `"${style.font_family.replaceAll('"', '')}", sans-serif`;
+  cropCaption.style.fontSize = `${style.font_size * scale}px`;
+  cropCaption.style.left = `${style.position_x}%`;
+  cropCaption.style.top = `${style.position_y}%`;
+  cropCaption.style.color = style.color;
+  cropCaption.style.webkitTextStroke = `${style.outline_width * scale}px ${style.outline_color}`;
+  cropCaption.style.backgroundColor = style.background_opacity
+    ? `color-mix(in srgb, ${style.background_color} ${style.background_opacity}%, transparent)`
+    : 'transparent';
+  cropCaption.style.padding = style.background_opacity ? `${4 * scale}px ${10 * scale}px` : '0';
 }
 
 async function loadOutputSize() {
@@ -189,6 +197,7 @@ async function exportCrop() {
         end: state.clipEnd(),
         segments: state.segments,
         offset: state.offsetValue(),
+        style: state.subtitleStyle(),
         font_size: state.fontSize(),
         position: state.subtitlePosition()
       })
@@ -241,6 +250,7 @@ video.addEventListener('ratechange', () => { cropVideo.playbackRate = video.play
 window.addEventListener('resize', updateFrame);
 document.querySelector('#fontSize').addEventListener('input', updateCaption);
 document.querySelector('#position').addEventListener('input', updateCaption);
+document.addEventListener('captioncut-style-change', updateCaption);
 new MutationObserver(updateCaption).observe(document.querySelector('#captionPreview'), {
   childList: true,
   characterData: true,

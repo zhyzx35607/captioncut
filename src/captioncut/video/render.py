@@ -11,6 +11,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
+from ..subtitle_styles import normalize_style
+
 
 class VideoError(RuntimeError):
     """可直接展示给 CLI 用户的视频处理错误。"""
@@ -144,6 +146,83 @@ def _ass_contents(
     return "\n".join(lines) + "\n"
 
 
+def _ass_color(color: str, transparency: int = 0) -> str:
+    red, green, blue = color[1:3], color[3:5], color[5:7]
+    return f"&H{transparency:02X}{blue}{green}{red}"
+
+
+def _styled_ass_contents(
+    subtitles: Iterable[object],
+    clip_start: float,
+    clip_end: float,
+    size: _VideoSize,
+    style: Mapping[str, str | int | float],
+) -> str:
+    font_family = str(style["font_family"])
+    font_size = int(style["font_size"])
+    outline_width = float(style["outline_width"])
+    has_background = int(style["background_opacity"]) > 0
+    background_color = _ass_color(
+        str(style["background_color"]),
+        round((100 - int(style["background_opacity"])) * 255 / 100),
+    )
+    outline_color = _ass_color(str(style["outline_color"]))
+    primary_color = _ass_color(str(style["color"]))
+    transparent_white = _ass_color("#FFFFFF", 255)
+    x = round(size.width * int(style["position_x"]) / 100)
+    y = round(size.height * int(style["position_y"]) / 100)
+    lines = [
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        f"PlayResX: {size.width}",
+        f"PlayResY: {size.height}",
+        "WrapStyle: 2",
+        "ScaledBorderAndShadow: yes",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    ]
+    if has_background:
+        # ASS BorderStyle 3 uses OutlineColour for its rectangular background.
+        lines.append(
+            f"Style: CaptionBackground,{font_family},{font_size},{transparent_white},&H000000FF,{background_color},{background_color},-1,0,0,0,100,100,0,0,3,6,0,5,24,24,24,1"
+        )
+    lines.extend(
+        [
+            f"Style: Caption,{font_family},{font_size},{primary_color},&H000000FF,{outline_color},&HFF000000,-1,0,0,0,100,100,0,0,1,{outline_width:g},0,5,24,24,24,1",
+            "",
+            "[Events]",
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+        ]
+    )
+    for cue in subtitles:
+        try:
+            cue_start = float(_field(cue, "start"))
+            cue_end = float(_field(cue, "end"))
+            text = str(_field(cue, "text")).strip()
+        except (AttributeError, KeyError, TypeError, ValueError) as error:
+            raise VideoError("字幕条目必须包含有效的 start、end 和 text。") from error
+        if not math.isfinite(cue_start) or not math.isfinite(cue_end) or cue_end <= cue_start:
+            raise VideoError("字幕结束时间必须大于开始时间。")
+        visible_start = max(cue_start, clip_start)
+        visible_end = min(cue_end, clip_end)
+        if visible_end <= visible_start or not text:
+            continue
+        start = _ass_time(visible_start - clip_start)
+        end = _ass_time(visible_end - clip_start)
+        escaped_text = _ass_text(text)
+        positioning = f"{{\\an5\\pos({x},{y})}}"
+        if has_background:
+            lines.append(
+                f"Dialogue: 0,{start},{end},CaptionBackground,,0,0,0,,{positioning}{escaped_text}"
+            )
+        foreground_layer = 1 if has_background else 0
+        lines.append(
+            f"Dialogue: {foreground_layer},{start},{end},Caption,,0,0,0,,{positioning}{escaped_text}"
+        )
+    return "\n".join(lines) + "\n"
+
+
 def _filter_path(path: Path) -> str:
     # Escape filter separators so a custom temporary directory can contain
     # punctuation without changing the FFmpeg filter expression.
@@ -160,6 +239,7 @@ def render_video(
     position: int | str = 8,
     burn_subtitles: bool = True,
     crf: int = 18,
+    style: Mapping[str, object] | None = None,
 ) -> Path:
     """裁剪并导出 H.264/AAC 视频，可按时间范围将字幕烧录进画面。
 
@@ -194,6 +274,12 @@ def render_video(
         raise VideoError("字幕垂直位置必须是 0 到 100 之间的整数。")
     if not isinstance(crf, int) or not 0 <= crf <= 51:
         raise VideoError("CRF 必须是 0 到 51 之间的整数。")
+    normalized_style = None
+    if style is not None:
+        try:
+            normalized_style = normalize_style(style)
+        except ValueError as error:
+            raise VideoError(str(error)) from error
 
     target.parent.mkdir(parents=True, exist_ok=True)
     command = [_binary("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error"]
@@ -218,7 +304,11 @@ def render_video(
     temporary_output = Path(temporary_name)
     try:
         if burn_subtitles:
-            ass = _ass_contents(subtitles, clip_start, clip_end, size, font_size, position)
+            ass = (
+                _ass_contents(subtitles, clip_start, clip_end, size, font_size, position)
+                if normalized_style is None
+                else _styled_ass_contents(subtitles, clip_start, clip_end, size, normalized_style)
+            )
             with tempfile.TemporaryDirectory(prefix="captioncut-") as temporary_dir:
                 ass_path = Path(temporary_dir) / "captions.ass"
                 ass_path.write_text(ass, encoding="utf-8")
