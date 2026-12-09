@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from .subtitles import clip_cues, read_srt, shift_cues, write_srt
+from .aspect_crop import export_crop
 from .video.render import VideoError, render_video
 
 
@@ -20,6 +21,16 @@ def _position(value: str) -> int | str:
         raise argparse.ArgumentTypeError(message) from error
     if not 0 <= percent <= 100:
         raise argparse.ArgumentTypeError("字幕位置百分比必须在 0 到 100 之间")
+    return percent
+
+
+def _crop_position(value: str) -> int:
+    try:
+        percent = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("取景位置请填写 0 到 100 的整数百分比") from error
+    if not 0 <= percent <= 100:
+        raise argparse.ArgumentTypeError("取景位置百分比必须在 0 到 100 之间")
     return percent
 
 
@@ -58,6 +69,36 @@ def _render(args: argparse.Namespace) -> int:
     return 0
 
 
+def _crop(args: argparse.Namespace) -> int:
+    video = Path(args.video).expanduser()
+    output = Path(args.output).expanduser()
+    subtitles_path = Path(args.subtitles).expanduser() if args.subtitles else None
+    if output.resolve() == video.resolve():
+        raise ValueError("视频输出路径不能覆盖输入视频文件。")
+    if subtitles_path is not None and output.resolve() == subtitles_path.resolve():
+        raise ValueError("视频输出路径不能覆盖输入字幕文件。")
+
+    cues = []
+    if subtitles_path is not None:
+        cues = shift_cues(read_srt(subtitles_path), args.offset)
+
+    export_crop(
+        video,
+        output,
+        args.aspect_ratio,
+        horizontal=args.horizontal,
+        vertical=args.vertical,
+        subtitles=cues,
+        start=args.start,
+        end=args.end,
+        font_size=args.font_size,
+        position=args.position,
+        burn_subtitles=subtitles_path is not None,
+    )
+    print(f"视频已按 {args.aspect_ratio} 导出：{output}")
+    return 0
+
+
 def _serve(args: argparse.Namespace) -> int:
     from .web import serve
 
@@ -68,8 +109,8 @@ def _serve(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="captioncut",
-        description="在本机剪辑视频、编辑 SRT 字幕，并导出视频片段 GIF。",
-        epilog="示例：captioncut serve；captioncut render video.mp4 -s captions.srt -o output.mp4 --srt-output output.srt",
+        description="在本机裁剪视频画幅、编辑 SRT 字幕，并导出视频片段 GIF。",
+        epilog="示例：captioncut serve；captioncut render video.mp4 -s captions.srt -o output.mp4；captioncut crop video.mp4 --ratio 9:16 -o vertical.mp4",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -95,6 +136,31 @@ def build_parser() -> argparse.ArgumentParser:
         help="字幕位置：距画面底边百分比（0–100）或 bottom、center、top，默认 8",
     )
     render.set_defaults(run=_render)
+
+    crop = commands.add_parser("crop", help="调整横竖取景并导出视频，可按新画幅烧录字幕")
+    crop.add_argument("video", help="输入视频文件")
+    crop.add_argument("-o", "--output", required=True, help="输出视频文件")
+    crop.add_argument(
+        "--ratio",
+        dest="aspect_ratio",
+        required=True,
+        choices=("9:16", "1:1", "16:9"),
+        help="导出画幅比例：9:16、1:1 或 16:9",
+    )
+    crop.add_argument("--horizontal", type=_crop_position, default=50, help="水平取景位置百分比，0 为最左，100 为最右，默认 50")
+    crop.add_argument("--vertical", type=_crop_position, default=50, help="垂直取景位置百分比，0 为最上，100 为最下，默认 50")
+    crop.add_argument("-s", "--subtitles", help="可选，输入 SRT 字幕并烧录到最终画幅")
+    crop.add_argument("--start", type=float, help="可选，裁剪起点，单位为秒")
+    crop.add_argument("--end", type=float, help="可选，裁剪终点，单位为秒")
+    crop.add_argument("--offset", type=float, default=0, help="字幕整体偏移秒数，正数延后，负数提前，默认 0")
+    crop.add_argument("--font-size", type=int, default=40, help="字幕字号，默认 40")
+    crop.add_argument(
+        "--position",
+        type=_position,
+        default=8,
+        help="字幕位置：距画面底边百分比（0–100）或 bottom、center、top，默认 8",
+    )
+    crop.set_defaults(run=_crop)
     return parser
 
 

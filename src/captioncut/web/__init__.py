@@ -16,6 +16,7 @@ from urllib.parse import quote, unquote, urlparse
 
 from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
 from ..video.render import VideoError, render_video
+from ..aspect_crop import calculate_crop, export_crop, probe_video
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 _SRT_SUFFIXES = {".srt"}
@@ -41,6 +42,18 @@ def _seconds(value: object, label: str, default: float | None = None) -> float |
         raise ValueError(f"{label}必须是数字") from error
     if not math.isfinite(number):
         raise ValueError(f"{label}必须是有限数值")
+    return number
+
+
+def _percent(value: object, label: str, default: float) -> float:
+    if value in (None, ""):
+        return default
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"{label}必须是 0 到 100 之间的数字") from error
+    if not math.isfinite(number) or not 0 <= number <= 100:
+        raise ValueError(f"{label}必须是 0 到 100 之间的数字")
     return number
 
 
@@ -132,6 +145,16 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             try:
+                if parsed.path == "/aspect-crop.js":
+                    module_path = package_dir.parent / "aspect_crop_ui" / "crop.js"
+                    body = module_path.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 if parsed.path in ("/", "/index.html"):
                     body = (static_dir / "index.html").read_bytes()
                     self.send_response(200)
@@ -245,6 +268,62 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
 
                     result = create_gif_export(self._video(data.get("video")), projects, root, data)
                     self._json(result)
+                    return
+
+                if parsed.path == "/api/crop/info":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    ratio = data.get("aspect_ratio")
+                    info = probe_video(video)
+                    crop = calculate_crop(
+                        info.width,
+                        info.height,
+                        ratio,
+                        _percent(data.get("horizontal"), "水平位置", 50),
+                        _percent(data.get("vertical"), "垂直位置", 50),
+                    )
+                    self._json({
+                        "source_width": info.width,
+                        "source_height": info.height,
+                        "duration": info.duration,
+                        "x": crop.x,
+                        "y": crop.y,
+                        "crop_width": crop.width,
+                        "crop_height": crop.height,
+                        "output_width": crop.width,
+                        "output_height": crop.height,
+                    })
+                    return
+
+                if parsed.path == "/api/crop/export":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    ratio = data.get("aspect_ratio")
+                    cues = _shifted(
+                        _segments(data.get("segments", [])),
+                        _seconds(data.get("offset"), "字幕偏移", 0) or 0,
+                    )
+                    start = _seconds(data.get("start"), "裁剪起点")
+                    end = _seconds(data.get("end"), "裁剪终点")
+                    if start is not None and start < 0:
+                        raise ValueError("裁剪起点不能小于 0")
+                    if end is not None and end <= (start or 0):
+                        raise ValueError("裁剪终点必须晚于起点")
+                    output = _unique_path(projects, f"{video.stem}_裁切成片", ".mp4")
+                    export_crop(
+                        video,
+                        output,
+                        ratio,
+                        horizontal=_percent(data.get("horizontal"), "水平位置", 50),
+                        vertical=_percent(data.get("vertical"), "垂直位置", 50),
+                        subtitles=cues,
+                        start=start,
+                        end=end,
+                        font_size=int(data.get("font_size", 40)),
+                        position=int(data.get("position", 8)),
+                        burn_subtitles=bool(cues),
+                    )
+                    self._json({"name": output.name, "url": f"/download/{quote(output.name)}"})
                     return
 
                 data = self._body_json()

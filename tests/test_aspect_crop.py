@@ -1,0 +1,224 @@
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from captioncut.aspect_crop import export_crop
+
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "tests" / "fixtures" / "sample.mp4"
+
+
+def _probe(path: Path) -> dict[str, object]:
+    result = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,width,height",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "json",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(result.stdout)
+
+
+def _frame(path: Path, seconds: float = 0.4, crop: str | None = None) -> bytes:
+    command = ["ffmpeg", "-v", "error", "-ss", str(seconds), "-i", str(path)]
+    if crop is not None:
+        command.extend(["-vf", f"crop={crop}"])
+    command.extend(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+    result = subprocess.run(
+        command,
+        check=True,
+        capture_output=True,
+    )
+    return result.stdout
+
+
+def _post_json(url: str, data: dict[str, object]) -> dict[str, object]:
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(data).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read())
+
+
+def test_serve_uploads_previews_and_downloads_vertical_crop(tmp_path: Path) -> None:
+    with socket.socket() as server_socket:
+        server_socket.bind(("127.0.0.1", 0))
+        port = server_socket.getsockname()[1]
+
+    environment = os.environ.copy()
+    source_path = str(ROOT / "src")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        item for item in (source_path, environment.get("PYTHONPATH", "")) if item
+    )
+    server = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "captioncut",
+            "serve",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--workspace",
+            str(tmp_path / "workspace"),
+        ],
+        cwd=ROOT,
+        env=environment,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + 10
+        while True:
+            if server.poll() is not None:
+                pytest.fail("captioncut serve 未能启动")
+            try:
+                with urllib.request.urlopen(base_url, timeout=0.5) as response:
+                    page = response.read().decode("utf-8")
+                break
+            except (OSError, urllib.error.URLError):
+                if time.monotonic() >= deadline:
+                    pytest.fail("captioncut serve 启动超时")
+                time.sleep(0.1)
+
+        assert "拖动取景框调整画面构图" in page
+        with urllib.request.urlopen(f"{base_url}/aspect-crop.js", timeout=5) as response:
+            assert "9:16" in response.read().decode("utf-8")
+
+        boundary = "----CaptionCutCropSmokeBoundary"
+        body = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="file"; filename="sample.mp4"\r\n'
+            "Content-Type: video/mp4\r\n\r\n"
+        ).encode() + FIXTURE.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+        upload_request = urllib.request.Request(
+            f"{base_url}/api/upload",
+            data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            method="POST",
+        )
+        with urllib.request.urlopen(upload_request, timeout=15) as response:
+            uploaded = json.loads(response.read())
+
+        video = uploaded["video"]
+        geometry = _post_json(
+            f"{base_url}/api/crop/info",
+            {
+                "video": video,
+                "aspect_ratio": "9:16",
+                "horizontal": 100,
+                "vertical": 50,
+            },
+        )
+        assert geometry["x"] > 0
+        assert geometry["x"] + geometry["crop_width"] >= geometry["source_width"] - 1
+
+        exported = _post_json(
+            f"{base_url}/api/crop/export",
+            {
+                "video": video,
+                "aspect_ratio": "9:16",
+                "horizontal": 100,
+                "vertical": 50,
+                "start": 0.2,
+                "end": 1.7,
+            },
+        )
+        with urllib.request.urlopen(f"{base_url}{exported['url']}", timeout=30) as response:
+            downloaded = tmp_path / "vertical.mp4"
+            downloaded.write_bytes(response.read())
+
+        metadata = _probe(downloaded)
+        video_stream = next(stream for stream in metadata["streams"] if stream["codec_type"] == "video")
+        assert (video_stream["width"], video_stream["height"]) == (
+            geometry["output_width"],
+            geometry["output_height"],
+        )
+        assert float(metadata["format"]["duration"]) == pytest.approx(1.5, abs=0.15)
+        assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
+
+        crop = ":".join(
+            str(geometry[key]) for key in ("crop_width", "crop_height", "x", "y")
+        )
+        preview_frame = _frame(FIXTURE, 0.8, crop)
+        exported_frame = _frame(downloaded, 0.6)
+        assert len(preview_frame) == len(exported_frame) == (
+            geometry["output_width"] * geometry["output_height"] * 3
+        )
+        average_pixel_error = sum(
+            abs(source - result) for source, result in zip(preview_frame, exported_frame)
+        ) / len(preview_frame)
+        assert average_pixel_error < 25
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=5)
+
+
+def test_real_crop_preserves_audio_time_range_and_burns_subtitles(tmp_path: Path) -> None:
+    captioned = tmp_path / "square.mp4"
+    clean = tmp_path / "square-clean.mp4"
+    subtitles = [{"start": 0.3, "end": 1.1, "text": "测试字幕"}]
+    export_crop(
+        FIXTURE,
+        captioned,
+        "1:1",
+        subtitles=subtitles,
+        start=0.3,
+        end=1.5,
+        font_size=24,
+    )
+    export_crop(
+        FIXTURE,
+        clean,
+        "1:1",
+        start=0.3,
+        end=1.5,
+        burn_subtitles=False,
+    )
+
+    metadata = _probe(captioned)
+    video = next(stream for stream in metadata["streams"] if stream["codec_type"] == "video")
+    assert (video["width"], video["height"]) == (180, 180)
+    assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
+    assert float(metadata["format"]["duration"]) == pytest.approx(1.2, abs=0.15)
+
+    rendered, plain = _frame(captioned), _frame(clean)
+    assert len(rendered) == len(plain) == 180 * 180 * 3
+    changed_pixels = sum(
+        max(abs(red - clean_red), abs(green - clean_green), abs(blue - clean_blue)) > 25
+        for red, green, blue, clean_red, clean_green, clean_blue in zip(
+            rendered[0::3], rendered[1::3], rendered[2::3],
+            plain[0::3], plain[1::3], plain[2::3],
+        )
+    )
+    assert changed_pixels > 100

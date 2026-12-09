@@ -8,6 +8,8 @@ CaptionCut 是一款在本机运行的视频字幕剪辑工具。选择视频并
 - 通过播放、时间定位和字幕列表跳转到对应画面。
 - 调整字幕整体偏移、视频片段起止时间、字号和画面位置。
 - 单独导出字幕文件，或生成裁剪后带中文字幕的新视频。
+- 将横屏画面裁成 9:16、1:1 或 16:9，可拖动取景框调整水平与垂直位置，并在网页中预览最终构图和输出分辨率。
+- 用 `captioncut crop` 按相同比例和取景位置导出视频，保留时间范围与音轨，并将字幕绘制到裁切后的画布。
 - 提供 `captioncut render` 命令行入口，使用与网页相同的字幕时间换算和 FFmpeg 导出实现。
 - 附带原创短视频生成脚本和中文字幕样例，无需下载素材。
 
@@ -50,6 +52,33 @@ captioncut serve
 
 在浏览器打开终端显示的本地地址，选择 `/tmp/captioncut-demo.mp4` 和 `examples/sample.srt`。播放视频或点击字幕定位，修改字幕文本和时间，设置片段范围、字幕字号及位置，然后分别导出 SRT 和带字幕视频。按 `Ctrl-C` 停止服务。
 
+## 裁切为竖屏或方形
+
+生成带有左右色块标记、音轨和中文字幕的横屏示例，然后启动网页工作台：
+
+```bash
+python3 examples/aspect_crop/generate_sample.py --output /tmp/captioncut-aspect-demo.mp4
+captioncut serve
+```
+
+在网页中打开示例视频并导入 `examples/aspect_crop/sample.srt`，选择 9:16、1:1 或 16:9。拖动取景框，或调整水平和垂直位置，检查最终画面、字幕和输出分辨率后导出。取景框的位置会决定源画面保留区域，时间范围和音轨继续用于成片。
+
+也可以用命令行裁出竖屏视频。下面的示例保留靠右区域，将字幕烧录在 9:16 输出画布上，并导出第 1 至 7 秒：
+
+```bash
+captioncut crop /tmp/captioncut-aspect-demo.mp4 \
+  --ratio 9:16 --horizontal 78 --vertical 50 \
+  --subtitles examples/aspect_crop/sample.srt \
+  --output /tmp/captioncut-aspect-portrait.mp4 \
+  --start 1 --end 7 --font-size 32 --position 8
+```
+
+水平和垂直位置的取值范围均为 0 到 100，分别从左至右、从上至下移动取景框。输出画面按所选比例从源视频中居中裁出相应位置，像素尺寸以输入画面可用区域为准。查看全部参数：
+
+```bash
+captioncut crop --help
+```
+
 ## 命令行导出
 
 以下命令把示例视频裁剪为第 1 至 6 秒，字幕整体延后 0.2 秒，导出裁剪后的 SRT 和带字幕视频：
@@ -69,6 +98,7 @@ captioncut render /tmp/captioncut-demo.mp4 \
 ```bash
 captioncut --help
 captioncut render --help
+captioncut crop --help
 ```
 
 ## 开发检查

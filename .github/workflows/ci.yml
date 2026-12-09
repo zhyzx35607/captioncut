@@ -30,7 +30,16 @@ jobs:
           uv run captioncut --help
           uv run captioncut serve --help
           uv run captioncut render --help
+          uv run captioncut crop --help
           uv run python -m captioncut.gif_export --help
+      - name: 使用原创样例运行 README 裁切命令
+        run: |
+          uv run python examples/aspect_crop/generate_sample.py --output /tmp/captioncut-aspect-demo.mp4
+          uv run captioncut crop /tmp/captioncut-aspect-demo.mp4 \
+            --ratio 9:16 --horizontal 78 --vertical 50 \
+            --subtitles examples/aspect_crop/sample.srt \
+            --output /tmp/captioncut-aspect-portrait.mp4 \
+            --start 1 --end 7 --font-size 32 --position 8
       - name: 使用原创样例导出 GIF
         run: uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 --output /tmp/captioncut-sample.gif --start 1 --end 5 --width 320 --fps 10
       - name: 运行真实媒体与浏览器冒烟测试
