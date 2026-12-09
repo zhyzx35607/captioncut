@@ -275,7 +275,7 @@
       const cue = segments[currentIndex];
       captionPreview.textContent = cue ? cue.text : '';
       captionPreview.style.fontSize = `${Number(document.querySelector('#fontSize').value) || 40}px`;
-      captionPreview.style.bottom = `${Number(document.querySelector('#position').value) || 8}%`;
+      captionPreview.style.bottom = `${Number(document.querySelector('#position').value)}%`;
       list.querySelectorAll('.segment').forEach((row, index) => row.classList.toggle('is-current', index === currentIndex));
     }
 

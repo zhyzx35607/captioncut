@@ -92,7 +92,7 @@ function updateCaption() {
   const size = outputSize || localOutputSize();
   const scale = size?.height ? finalViewport.clientHeight / size.height : 0;
   cropCaption.style.fontSize = `${fontSize * scale}px`;
-  cropCaption.style.bottom = `${state.subtitlePosition() || 8}%`;
+  cropCaption.style.bottom = `${state.subtitlePosition()}%`;
 }
 
 async function loadOutputSize() {

@@ -19,6 +19,7 @@ def main() -> int:
 
     output = Path(args.output).expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
+    subtitles = Path(__file__).with_name("sample.srt")
     filters = (
         "drawbox=x=0:y=0:w=200:h=720:color=0xe85d68:t=fill,"
         "drawbox=x=195:y=0:w=12:h=720:color=white:t=fill,"
@@ -42,8 +43,16 @@ def main() -> int:
             "lavfi",
             "-i",
             "sine=frequency=440:sample_rate=48000:duration=8",
+            "-i",
+            str(subtitles),
             "-vf",
             filters,
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-map",
+            "2:s:0",
             "-c:v",
             "libx264",
             "-preset",
@@ -52,7 +61,12 @@ def main() -> int:
             "yuv420p",
             "-c:a",
             "aac",
-            "-shortest",
+            "-c:s",
+            "mov_text",
+            "-metadata:s:s:0",
+            "language=zho",
+            "-metadata:s:s:0",
+            "title=中文字幕",
             "-movflags",
             "+faststart",
             str(output),
