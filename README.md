@@ -111,6 +111,8 @@ captioncut crop /tmp/captioncut-aspect-demo.mp4 \
 
 水平和垂直位置的取值范围均为 0 到 100，分别从左至右、从上至下移动取景框。输出画面按所选比例从源视频中居中裁出相应位置，像素尺寸以输入画面可用区域为准。查看全部参数：
 
+可直接预览[原创 9:16 示例成片](examples/aspect_crop/portrait-9x16.mp4)；生成命令和 ffprobe 验证结果记录在[裁切示例说明](examples/aspect_crop/README.md#实际导出与验证记录)中。
+
 ```bash
 captioncut crop --help
 ```

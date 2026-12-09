@@ -39,3 +39,21 @@ captioncut crop /tmp/captioncut-aspect-demo.mp4 \
 ```
 
 `--horizontal` 和 `--vertical` 的范围为 0 到 100。水平位置从左到右，垂直位置从上到下。可将 `--ratio` 改为 `1:1` 或 `16:9` 导出方形或横屏画面。运行 `captioncut crop --help` 查看完整参数。
+
+## 实际导出与验证记录
+
+仓库附有本示例生成的[竖屏成片](portrait-9x16.mp4)。验证时使用上面的原创视频生成器创建 1280×720、8 秒的横屏源片，再按 9:16、水平位置 78%、垂直位置 50%、第 1 至 7 秒导出；此命令未指定字幕文件：
+
+```bash
+python3 examples/aspect_crop/generate_sample.py --output /tmp/captioncut-aspect-source.mp4
+PYTHONPATH=src python3 -m captioncut crop /tmp/captioncut-aspect-source.mp4 \
+  --ratio 9:16 --horizontal 78 --vertical 50 \
+  --output examples/aspect_crop/portrait-9x16.mp4 --start 1 --end 7
+ffprobe -v error \
+  -show_entries stream=codec_type,codec_name,width,height,duration \
+  -show_entries format=duration,size -of json \
+  examples/aspect_crop/portrait-9x16.mp4
+ffmpeg -v error -i examples/aspect_crop/portrait-9x16.mp4 -f null -
+```
+
+`ffprobe` 实测输出为 H.264 视频流 396×704（严格 9:16），AAC 音频流，容器时长 6.000 秒、大小 62,468 字节；FFmpeg 完整解码检查通过。
