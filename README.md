@@ -131,10 +131,10 @@ captioncut audio-export examples/audio_export/sample.mp4 \
   --output /tmp/captioncut-audio-demo.m4a --format aac
 ```
 
-批量处理时，将多个输入文件传给命令，并把输出目录传给 `-o`；每个音频文件会按源视频文件名生成：
+批量处理时，可把视频目录传给命令，并把输出目录传给 `-o`。命令会扫描输入目录的第一层，每个音频文件按源视频文件名生成：
 
 ```bash
-captioncut audio-export clips/*.mp4 clips/*.mov \
+captioncut audio-export clips/ \
   --output exported-audio/ --format mp3
 ```
 
