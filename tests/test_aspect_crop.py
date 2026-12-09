@@ -17,6 +17,8 @@ from captioncut.aspect_crop import export_crop
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "sample.mp4"
+SAMPLE_GENERATOR = ROOT / "examples" / "aspect_crop" / "generate_sample.py"
+SAMPLE_SUBTITLES = ROOT / "examples" / "aspect_crop" / "sample.srt"
 
 
 def _probe(path: Path) -> dict[str, object]:
@@ -227,6 +229,12 @@ def test_real_crop_preserves_audio_time_range_and_burns_subtitles(tmp_path: Path
 def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
     from playwright.sync_api import sync_playwright
 
+    source_video = tmp_path / "original-wide.mp4"
+    subprocess.run(
+        [sys.executable, str(SAMPLE_GENERATOR), "--output", str(source_video)],
+        check=True,
+    )
+
     with socket.socket() as server_socket:
         server_socket.bind(("127.0.0.1", 0))
         port = server_socket.getsockname()[1]
@@ -272,15 +280,47 @@ def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
             page = browser.new_page(accept_downloads=True)
             try:
                 page.goto(base_url, wait_until="domcontentloaded")
-                page.locator("#videoFile").set_input_files(str(FIXTURE))
+                page.locator("#videoFile").set_input_files(str(source_video))
                 page.wait_for_function(
                     "() => !document.querySelector('#cropRatio').disabled "
                     "&& document.querySelector('#cropResolution').textContent.includes('导出分辨率')",
                     timeout=15_000,
                 )
+                page.locator("#subtitleFile").set_input_files(str(SAMPLE_SUBTITLES))
+                page.wait_for_function(
+                    "() => document.querySelectorAll('#segments .segment').length === 3",
+                    timeout=15_000,
+                )
                 page.locator("#cropRatio").select_option("9:16")
-                page.locator("#cropHorizontal").evaluate(
-                    "input => { input.value = '100'; input.dispatchEvent(new Event('input', { bubbles: true })); }"
+                page.wait_for_function(
+                    "() => document.querySelector('#cropResolution').textContent.includes('396 × 704')",
+                    timeout=15_000,
+                )
+
+                frame = page.locator("#cropFrame").bounding_box()
+                video_box = page.locator("#video").bounding_box()
+                assert frame is not None and video_box is not None
+                drag_x = frame["x"] + frame["width"] / 2
+                drag_y = frame["y"] + frame["height"] / 2
+                page.mouse.move(drag_x, drag_y)
+                page.mouse.down()
+                page.mouse.move(
+                    drag_x + (video_box["width"] - frame["width"]) * 0.32,
+                    drag_y,
+                    steps=8,
+                )
+                page.mouse.up()
+                page.wait_for_function(
+                    "() => Number(document.querySelector('#cropHorizontal').value) >= 75",
+                    timeout=5_000,
+                )
+                horizontal = int(page.locator("#cropHorizontal").input_value())
+                assert horizontal >= 75
+
+                page.locator("#video").evaluate("video => { video.currentTime = 1; }")
+                page.wait_for_function(
+                    "() => document.querySelector('#cropCaption').textContent.includes('这是带有左右色块标记的横屏视频')",
+                    timeout=5_000,
                 )
                 page.locator("#clipStart").fill("0.2")
                 page.locator("#clipEnd").fill("1.7")
@@ -294,7 +334,11 @@ def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
                         page.locator("#cropExport").click()
                 request_data = json.loads(export_response.value.request.post_data or "{}")
                 assert request_data["aspect_ratio"] == "9:16"
-                assert request_data["horizontal"] == 100
+                assert request_data["horizontal"] == horizontal
+                assert any(
+                    segment["text"] == "这是带有左右色块标记的横屏视频"
+                    for segment in request_data["segments"]
+                )
                 assert (request_data["start"], request_data["end"]) == ("0.2", "1.7")
                 result = export_response.value.json()
                 assert result["url"].startswith("/download/")
@@ -308,6 +352,64 @@ def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
                 assert video_stream["width"] * 16 == video_stream["height"] * 9
                 assert float(metadata["format"]["duration"]) == pytest.approx(1.5, abs=0.15)
                 assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
+
+                video_name = page.evaluate("() => window.captionCutCropState.videoName")
+                geometry = _post_json(
+                    f"{base_url}/api/crop/info",
+                    {
+                        "video": video_name,
+                        "aspect_ratio": "9:16",
+                        "horizontal": horizontal,
+                        "vertical": int(page.locator("#cropVertical").input_value()),
+                    },
+                )
+                crop = ":".join(
+                    str(geometry[key])
+                    for key in ("crop_width", "crop_height", "x", "y")
+                )
+                preview_frame = _frame(source_video, 0.8, crop)
+                exported_frame = _frame(downloaded, 0.6)
+                frame_width = int(video_stream["width"])
+                frame_height = int(video_stream["height"])
+                assert len(preview_frame) == len(exported_frame) == frame_width * frame_height * 3
+                # 字幕位于画面底部；比较上方 80% 可核对实际取景与导出画面。
+                rows_to_compare = int(frame_height * 0.8)
+                bytes_to_compare = rows_to_compare * frame_width * 3
+                average_pixel_error = sum(
+                    abs(source - result)
+                    for source, result in zip(
+                        preview_frame[:bytes_to_compare],
+                        exported_frame[:bytes_to_compare],
+                    )
+                ) / bytes_to_compare
+                assert average_pixel_error < 25
+                # 浏览器裁切预览和成片都显示导入的中文字幕。
+                plain_video = tmp_path / "original-crop.mp4"
+                export_crop(
+                    source_video,
+                    plain_video,
+                    "9:16",
+                    horizontal=horizontal,
+                    vertical=int(page.locator("#cropVertical").input_value()),
+                    start=0.2,
+                    end=1.7,
+                    burn_subtitles=False,
+                )
+                clean_frame = _frame(plain_video, 0.6)
+                changed_subtitle_pixels = sum(
+                    max(
+                        abs(exported_frame[index] - clean_frame[index]),
+                        abs(exported_frame[index + 1] - clean_frame[index + 1]),
+                        abs(exported_frame[index + 2] - clean_frame[index + 2]),
+                    )
+                    > 25
+                    for index in range(
+                        int(frame_height * 0.65) * frame_width * 3,
+                        len(exported_frame) - 2,
+                        3,
+                    )
+                )
+                assert changed_subtitle_pixels > 100
 
                 player_url = f"{base_url}{result['url']}"
                 playback = page.evaluate(

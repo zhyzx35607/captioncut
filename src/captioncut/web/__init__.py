@@ -323,7 +323,13 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         position=int(data.get("position", 8)),
                         burn_subtitles=bool(cues),
                     )
-                    self._json({"name": output.name, "url": f"/download/{quote(output.name)}"})
+                    result_info = probe_video(output)
+                    self._json({
+                        "name": output.name,
+                        "url": f"/download/{quote(output.name)}",
+                        "width": result_info.width,
+                        "height": result_info.height,
+                    })
                     return
 
                 data = self._body_json()

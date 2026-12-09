@@ -34,6 +34,19 @@ function position() {
   };
 }
 
+function roundTiesToEven(value) {
+  const lower = Math.floor(value);
+  const fraction = value - lower;
+  if (fraction < 0.5) return lower;
+  if (fraction > 0.5) return lower + 1;
+  return lower % 2 === 0 ? lower : lower + 1;
+}
+
+function evenOffset(available, percentage) {
+  const rounded = roundTiesToEven(available * percentage / 100);
+  return rounded - rounded % 2;
+}
+
 function calculateGeometry() {
   if (!video.videoWidth || !video.videoHeight) return null;
   const [numerator, denominator] = ratioSelect.value.split(':').map(Number);
@@ -42,9 +55,12 @@ function calculateGeometry() {
   if (!scale) return null;
   const cropWidth = numerator * scale;
   const cropHeight = denominator * scale;
+  const { horizontal: xPercent, vertical: yPercent } = position();
   return {
-    width: cropWidth / video.videoWidth,
-    height: cropHeight / video.videoHeight,
+    x: evenOffset(video.videoWidth - cropWidth, xPercent),
+    y: evenOffset(video.videoHeight - cropHeight, yPercent),
+    sourceWidth: video.videoWidth,
+    sourceHeight: video.videoHeight,
     cropWidth,
     cropHeight
   };
@@ -59,19 +75,21 @@ function updateFrame() {
   geometry = calculateGeometry();
   if (!geometry) return;
   const { horizontal: x, vertical: y } = position();
-  const left = (1 - geometry.width) * x / 100;
-  const top = (1 - geometry.height) * y / 100;
-  cropFrame.style.left = `${left * 100}%`;
-  cropFrame.style.top = `${top * 100}%`;
-  cropFrame.style.width = `${geometry.width * 100}%`;
-  cropFrame.style.height = `${geometry.height * 100}%`;
-  horizontal.disabled = geometry.width >= 1;
-  vertical.disabled = geometry.height >= 1;
+  const horizontalSpace = geometry.sourceWidth - geometry.cropWidth;
+  const verticalSpace = geometry.sourceHeight - geometry.cropHeight;
+  cropFrame.style.left = `${geometry.x / geometry.sourceWidth * 100}%`;
+  cropFrame.style.top = `${geometry.y / geometry.sourceHeight * 100}%`;
+  cropFrame.style.width = `${geometry.cropWidth / geometry.sourceWidth * 100}%`;
+  cropFrame.style.height = `${geometry.cropHeight / geometry.sourceHeight * 100}%`;
+  horizontal.disabled = horizontalSpace === 0;
+  vertical.disabled = verticalSpace === 0;
   horizontalValue.value = `${x}%`;
   verticalValue.value = `${y}%`;
   horizontalValue.textContent = `${x}%`;
   verticalValue.textContent = `${y}%`;
-  cropVideo.style.objectPosition = `${x}% ${y}%`;
+  const previewX = horizontalSpace ? geometry.x / horizontalSpace * 100 : 50;
+  const previewY = verticalSpace ? geometry.y / verticalSpace * 100 : 50;
+  cropVideo.style.objectPosition = `${previewX}% ${previewY}%`;
   finalViewport.style.setProperty('--crop-ratio', String(ratio()));
   updateResolution();
   updateCaption();
@@ -144,8 +162,8 @@ function setPosition(x, y) {
 function dragTo(event) {
   if (!dragStart || !geometry) return;
   const bounds = video.getBoundingClientRect();
-  const frameWidth = bounds.width * geometry.width;
-  const frameHeight = bounds.height * geometry.height;
+  const frameWidth = bounds.width * geometry.cropWidth / geometry.sourceWidth;
+  const frameHeight = bounds.height * geometry.cropHeight / geometry.sourceHeight;
   const horizontalTravel = bounds.width - frameWidth;
   const verticalTravel = bounds.height - frameHeight;
   const left = event.clientX - bounds.left - dragStart.offsetX;

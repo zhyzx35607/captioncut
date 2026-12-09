@@ -109,15 +109,18 @@ captioncut crop --help
 
 ## 开发检查
 
-安装开发依赖后可运行代码检查和功能测试：
+需要 `uv`、FFmpeg 和中文字幕字体。按 CI 工作流安装依赖后，可运行相同的命令行检查与真实媒体、浏览器冒烟测试：
 
 ```bash
-python -m pip install . pytest
-python -m compileall -q src/captioncut
-captioncut --help
-captioncut serve --help
-captioncut render --help
-pytest -q tests/test_subtitles.py tests/test_render.py tests/test_web.py
+uv sync --locked --group dev
+uv run playwright install --with-deps chromium
+uv run python -m compileall -q src/captioncut
+uv run captioncut --help
+uv run captioncut serve --help
+uv run captioncut render --help
+uv run captioncut crop --help
+uv run python -m captioncut.gif_export --help
+uv run pytest -q
 ```
 
-测试会执行真实 FFmpeg 导出，并检查裁剪后的 SRT 时间和烧录画面。项目不依赖语音识别模型、API 密钥或外部素材。
+测试会生成并导出真实视频，检查画幅、时长、音轨、字幕烧录、网页构图预览与下载。项目不依赖语音识别模型、API 密钥或外部素材。
