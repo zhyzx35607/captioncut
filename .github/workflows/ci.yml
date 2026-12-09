@@ -11,7 +11,7 @@ jobs:
   install-and-export:
     runs-on: ubuntu-latest
     env:
-      UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/venv
+      UV_PROJECT_ENVIRONMENT: .venv
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
