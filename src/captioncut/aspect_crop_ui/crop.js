@@ -19,6 +19,7 @@ const ratios = {
   '1:1': 1,
   '16:9': 16 / 9
 };
+const verticalRatios = new Set(['9:16', '4:5', '3:4']);
 
 let geometry = null;
 let outputSize = null;
@@ -27,6 +28,11 @@ let infoRequest = 0;
 
 function ratio() {
   return ratios[ratioSelect.value];
+}
+
+function cropApiPath(action) {
+  const api = verticalRatios.has(ratioSelect.value) ? 'reframe' : 'crop';
+  return `/api/${api}/${action}`;
 }
 
 function position() {
@@ -129,7 +135,7 @@ async function loadOutputSize() {
   outputSize = null;
   updateResolution();
   try {
-    const result = await state.request('/api/crop/info', {
+    const result = await state.request(cropApiPath('info'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ video: state.videoName, aspect_ratio: ratioSelect.value })
@@ -185,9 +191,9 @@ function dragTo(event) {
 
 async function exportCrop() {
   exportButton.disabled = true;
-  state.report('正在按预览构图裁切视频并烧录字幕…');
+  state.report('正在按预览构图导出视频…');
   try {
-    const result = await state.request('/api/crop/export', {
+    const result = await state.request(cropApiPath('export'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -206,7 +212,7 @@ async function exportCrop() {
     });
     state.download(result.url);
     const size = result.width && result.height ? `（${result.width} × ${result.height}）` : '';
-    state.report(`裁切视频已导出：${result.name}${size}`);
+    state.report(`视频已导出：${result.name}${size}`);
   } catch (error) {
     state.report(error.message, true);
   } finally {

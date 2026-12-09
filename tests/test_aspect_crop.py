@@ -349,7 +349,7 @@ def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
                 page.locator("#clipEnd").fill("1.7")
 
                 with page.expect_response(
-                    lambda response: response.url.endswith("/api/crop/export")
+                    lambda response: response.url.endswith("/api/reframe/export")
                     and response.request.method == "POST",
                     timeout=60_000,
                 ) as export_response, page.expect_download(timeout=60_000) as download_info:
@@ -377,7 +377,7 @@ def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
 
                 video_name = page.evaluate("() => window.captionCutCropState.videoName")
                 geometry = _post_json(
-                    f"{base_url}/api/crop/info",
+                    f"{base_url}/api/reframe/info",
                     {
                         "video": video_name,
                         "aspect_ratio": "9:16",

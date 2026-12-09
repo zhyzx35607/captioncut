@@ -29,7 +29,14 @@ from ..subtitle_chapters import (
 )
 from ..subtitle_styles import DEFAULT_STYLE, normalize_style
 from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
-from ..vertical_reframe import calculate_crop, export_crop, probe_video
+from ..vertical_reframe import (
+    ASPECT_RATIOS,
+    calculate_crop,
+    calculate_reframe,
+    export_crop,
+    export_reframe,
+    probe_video,
+)
 from ..video.render import VideoError, ffprobe_duration, render_video
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
@@ -528,12 +535,19 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self._json(result)
                     return
 
-                if parsed.path == "/api/crop/info":
+                if parsed.path in ("/api/crop/info", "/api/reframe/info"):
                     data = self._body_json()
                     video = self._video(data.get("video"))
                     ratio = data.get("aspect_ratio")
+                    if parsed.path == "/api/reframe/info" and ratio not in ASPECT_RATIOS:
+                        raise ValueError("竖屏比例请选择 9:16、4:5 或 3:4")
                     info = probe_video(video)
-                    crop = calculate_crop(
+                    calculate_geometry = (
+                        calculate_reframe
+                        if parsed.path == "/api/reframe/info"
+                        else calculate_crop
+                    )
+                    crop = calculate_geometry(
                         info.width,
                         info.height,
                         ratio,
@@ -553,10 +567,12 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     })
                     return
 
-                if parsed.path == "/api/crop/export":
+                if parsed.path in ("/api/crop/export", "/api/reframe/export"):
                     data = self._body_json()
                     video = self._video(data.get("video"))
                     ratio = data.get("aspect_ratio")
+                    if parsed.path == "/api/reframe/export" and ratio not in ASPECT_RATIOS:
+                        raise ValueError("竖屏比例请选择 9:16、4:5 或 3:4")
                     cues = _shifted(
                         _segments(data.get("segments", [])),
                         _seconds(data.get("offset"), "字幕偏移", 0) or 0,
@@ -567,8 +583,18 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         raise ValueError("裁剪起点不能小于 0")
                     if end is not None and end <= (start or 0):
                         raise ValueError("裁剪终点必须晚于起点")
-                    output = _unique_path(projects, f"{video.stem}_裁切成片", ".mp4")
-                    export_crop(
+                    output_stem = (
+                        f"{video.stem}_竖屏短视频"
+                        if parsed.path == "/api/reframe/export"
+                        else f"{video.stem}_裁切成片"
+                    )
+                    output = _unique_path(projects, output_stem, ".mp4")
+                    export_operation = (
+                        export_reframe
+                        if parsed.path == "/api/reframe/export"
+                        else export_crop
+                    )
+                    export_operation(
                         video,
                         output,
                         ratio,
@@ -588,6 +614,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         "url": f"/download/{quote(output.name)}",
                         "width": result_info.width,
                         "height": result_info.height,
+                        "duration": result_info.duration,
                     })
                     return
 

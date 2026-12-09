@@ -11,6 +11,8 @@
     body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.45 "Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif; }
     header { min-height:62px; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px max(22px,calc((100vw - 1280px)/2)); background:white; border-bottom:1px solid var(--line); }
     .brand { font-weight:750; letter-spacing:-.04em; font-size:21px; }.brand span { color:var(--accent); }
+    .feature-link { padding:7px 10px; border:1px solid var(--line); border-radius:7px; color:var(--accent); font-size:13px; font-weight:650; text-decoration:none; }
+    .feature-link:hover { background:#edf7f2; }
     main { max-width:1280px; margin:auto; padding:22px; }
     .toolbar,.settings { display:flex; flex-wrap:wrap; align-items:end; gap:12px; padding:15px; background:white; border:1px solid var(--line); border-radius:12px; }
     .toolbar label,.settings label,.clip label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
@@ -37,6 +39,9 @@
     .crop-frame::after { background:linear-gradient(to bottom,transparent 33.1%,rgb(255 255 255 / 70%) 33.3%,transparent 33.6%,transparent 66.4%,rgb(255 255 255 / 70%) 66.7%,transparent 66.9%); }
     .crop-frame span { position:absolute; top:5px; left:5px; z-index:1; padding:2px 5px; border-radius:4px; background:rgb(0 0 0 / 65%); color:white; font-size:11px; white-space:nowrap; }
     .crop-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(170px,.55fr); gap:12px 16px; padding:13px 15px; border-bottom:1px solid var(--line); }
+    .crop-heading { grid-column:1 / -1; }
+    .crop-heading h3 { margin:0 0 3px; font-size:16px; }
+    .crop-heading p { margin:0; color:var(--muted); font-size:13px; }
     .crop-controls { display:grid; align-content:start; gap:11px; }
     .crop-controls label { display:grid; grid-template-columns:84px minmax(70px,1fr) 42px; gap:8px; align-items:center; color:var(--muted); font-size:13px; }
     .crop-controls select { min-height:38px; border:1px solid var(--line); border-radius:7px; padding:6px 9px; color:var(--ink); background:white; }
@@ -117,7 +122,7 @@
   </style>
 </head>
 <body>
-  <header><div class="brand">Caption<span>Cut</span></div><div style="color:#64716a;font-size:13px">本地视频剪辑工作台</div></header>
+  <header><div class="brand">Caption<span>Cut</span></div><a class="feature-link" href="#verticalReframe">横屏转竖屏</a><div style="color:#64716a;font-size:13px">本地视频剪辑工作台</div></header>
   <main>
     <section class="toolbar" aria-label="导入素材">
       <label>选择本地视频<input id="videoFile" type="file" accept="video/*"></label>
@@ -166,7 +171,11 @@
           <div class="caption-preview" id="captionPreview" aria-live="polite"></div>
           <div id="cropFrame" class="crop-frame" aria-label="拖动取景框调整画面构图" hidden><span>拖动调整取景</span></div>
         </div>
-        <section class="crop-workspace" aria-label="画面比例与取景">
+        <section class="crop-workspace" id="verticalReframe" aria-labelledby="verticalReframeHeading">
+          <div class="crop-heading">
+            <h3 id="verticalReframeHeading">横屏视频转竖屏短视频</h3>
+            <p>选择常用竖屏比例，拖动预览中的取景框或调整位置滑块，确认成片画面后导出新视频。</p>
+          </div>
           <div class="crop-controls">
             <label for="cropRatio">输出比例
               <select id="cropRatio" disabled>
