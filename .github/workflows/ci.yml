@@ -10,15 +10,23 @@ permissions:
 jobs:
   install-and-export:
     runs-on: ubuntu-latest
+    env:
+      UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/venv
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
       - name: 安装 FFmpeg 与中文字幕字体
         run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
       - name: 创建干净环境并安装软件包
+        run: uv sync --locked --group dev
+      - name: 安装浏览器冒烟测试依赖
+        run: uv run playwright install --with-deps chromium
+      - name: 检查命令行入口
         run: |
+          uv run python -m compileall -q src/captioncut
           uv run captioncut --help
           uv run captioncut serve --help
           uv run captioncut render --help
@@ -26,12 +34,32 @@ jobs:
           uv run python -m captioncut.gif_export --help
       - name: 使用原创样例运行 README 裁切命令
         run: |
-          uv run python examples/aspect_crop/generate_sample.py --output /tmp/captioncut-aspect-demo.mp4
-          uv run captioncut crop /tmp/captioncut-aspect-demo.mp4 \
+          uv run python examples/aspect_crop/generate_sample.py --output "$RUNNER_TEMP/captioncut-aspect-demo.mp4"
+          uv run captioncut crop "$RUNNER_TEMP/captioncut-aspect-demo.mp4" \
             --ratio 9:16 --horizontal 78 --vertical 50 \
             --subtitles examples/aspect_crop/sample.srt \
-            --output /tmp/captioncut-aspect-portrait.mp4 \
+            --output "$RUNNER_TEMP/captioncut-aspect-portrait.mp4" \
             --start 1 --end 7 --font-size 32 --position 8
+          uv run python - "$RUNNER_TEMP/captioncut-aspect-portrait.mp4" <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          output = sys.argv[1]
+          result = subprocess.run(
+              ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height",
+               "-show_entries", "format=duration", "-of", "json", output],
+              check=True, capture_output=True, text=True,
+          )
+          metadata = json.loads(result.stdout)
+          video = next(stream for stream in metadata["streams"] if stream["codec_type"] == "video")
+          duration = float(metadata["format"]["duration"])
+          assert video["width"] * 16 == video["height"] * 9, f"输出不是 9:16：{video}"
+          assert abs(duration - 6) < 0.2, f"导出时长错误：{duration:.3f} 秒"
+          assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
+          subprocess.run(["ffmpeg", "-v", "error", "-i", output, "-f", "null", "-"], check=True)
+          print(f"CLI 成片可完整解码：{video['width']}×{video['height']}，{duration:.3f} 秒，含音轨")
+          PY
       - name: 使用原创样例导出 GIF
         run: uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 --output /tmp/captioncut-sample.gif --start 1 --end 5 --width 320 --fps 10
       - name: 运行真实媒体与浏览器冒烟测试

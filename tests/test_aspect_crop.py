@@ -222,3 +222,126 @@ def test_real_crop_preserves_audio_time_range_and_burns_subtitles(tmp_path: Path
         )
     )
     assert changed_pixels > 100
+
+
+def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
+    from playwright.sync_api import sync_playwright
+
+    with socket.socket() as server_socket:
+        server_socket.bind(("127.0.0.1", 0))
+        port = server_socket.getsockname()[1]
+
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = os.pathsep.join(
+        item for item in (str(ROOT / "src"), environment.get("PYTHONPATH", "")) if item
+    )
+    server = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "captioncut",
+            "serve",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--workspace",
+            str(tmp_path / "workspace"),
+        ],
+        cwd=ROOT,
+        env=environment,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + 10
+        while True:
+            if server.poll() is not None:
+                pytest.fail("captioncut serve 未能启动")
+            try:
+                with urllib.request.urlopen(base_url, timeout=0.5):
+                    break
+            except (OSError, urllib.error.URLError):
+                if time.monotonic() >= deadline:
+                    pytest.fail("captioncut serve 启动超时")
+                time.sleep(0.1)
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page(accept_downloads=True)
+            try:
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.locator("#videoFile").set_input_files(str(FIXTURE))
+                page.wait_for_function(
+                    "() => !document.querySelector('#cropRatio').disabled "
+                    "&& document.querySelector('#cropResolution').textContent.includes('导出分辨率')",
+                    timeout=15_000,
+                )
+                page.locator("#cropRatio").select_option("9:16")
+                page.locator("#cropHorizontal").evaluate(
+                    "input => { input.value = '100'; input.dispatchEvent(new Event('input', { bubbles: true })); }"
+                )
+                page.locator("#clipStart").fill("0.2")
+                page.locator("#clipEnd").fill("1.7")
+
+                with page.expect_response(
+                    lambda response: response.url.endswith("/api/crop/export")
+                    and response.request.method == "POST",
+                    timeout=60_000,
+                ) as export_response:
+                    with page.expect_download(timeout=60_000) as download_info:
+                        page.locator("#cropExport").click()
+                request_data = json.loads(export_response.value.request.post_data or "{}")
+                assert request_data["aspect_ratio"] == "9:16"
+                assert request_data["horizontal"] == 100
+                assert (request_data["start"], request_data["end"]) == ("0.2", "1.7")
+                result = export_response.value.json()
+                assert result["url"].startswith("/download/")
+
+                downloaded = tmp_path / "browser-vertical.mp4"
+                download_info.value.save_as(downloaded)
+                metadata = _probe(downloaded)
+                video_stream = next(
+                    stream for stream in metadata["streams"] if stream["codec_type"] == "video"
+                )
+                assert video_stream["width"] * 16 == video_stream["height"] * 9
+                assert float(metadata["format"]["duration"]) == pytest.approx(1.5, abs=0.15)
+                assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
+
+                player_url = f"{base_url}{result['url']}"
+                playback = page.evaluate(
+                    """async url => {
+                      const player = document.createElement('video');
+                      player.id = 'exportedCropPlayback';
+                      player.muted = true;
+                      player.playsInline = true;
+                      player.src = url;
+                      document.body.append(player);
+                      await new Promise((resolve, reject) => {
+                        player.addEventListener('loadedmetadata', resolve, { once: true });
+                        player.addEventListener('error', () => reject(new Error('exported video did not load')), { once: true });
+                      });
+                      await player.play();
+                      return { width: player.videoWidth, height: player.videoHeight, duration: player.duration };
+                    }""",
+                    player_url,
+                )
+                assert (playback["width"], playback["height"]) == (
+                    video_stream["width"],
+                    video_stream["height"],
+                )
+                page.wait_for_function(
+                    "() => { const player = document.querySelector('#exportedCropPlayback'); "
+                    "return player && !player.paused && player.currentTime > 0.2; }",
+                    timeout=15_000,
+                )
+            finally:
+                browser.close()
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=5)
