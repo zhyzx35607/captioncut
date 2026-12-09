@@ -78,7 +78,10 @@ captioncut render --help
 ```bash
 python -m pip install . pytest
 python -m compileall -q src/captioncut
-pytest -q
+captioncut --help
+captioncut serve --help
+captioncut render --help
+pytest -q tests/test_subtitles.py tests/test_render.py tests/test_web.py
 ```
 
-测试和真实导出需要系统安装 FFmpeg。项目不依赖语音识别模型、API 密钥或外部素材。
+测试会执行真实 FFmpeg 导出，并检查裁剪后的 SRT 时间和烧录画面。项目不依赖语音识别模型、API 密钥或外部素材。

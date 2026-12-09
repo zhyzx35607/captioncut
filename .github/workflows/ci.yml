@@ -1,37 +1,60 @@
-name: CaptionCut 简体中文 CI
+name: CaptionCut 安装与导出 CI
 
 on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  install-and-test:
+  install-and-export:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    env:
-      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
-      - name: 安装 FFmpeg 和中文字幕字体
+      - name: 安装 FFmpeg 与中文字幕字体
         run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
-      - name: 安装项目与测试依赖
-        run: uv sync --group dev
-      - name: 安装浏览器冒烟测试依赖
-        run: uv run playwright install --with-deps chromium
-      - name: 检查 Python 语法
-        run: uv run python -m compileall -q src/captioncut
-      - name: 检查命令行入口
+      - name: 创建干净环境并安装软件包
         run: |
-          uv run captioncut --help
-          uv run captioncut serve --help
-          uv run captioncut render --help
-          uv run python -m captioncut.gif_export --help
-      - name: 使用原创样例导出 GIF
-        run: uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 --output /tmp/captioncut-sample.gif --start 1 --end 5 --width 320 --fps 10
-      - name: 运行真实媒体与浏览器冒烟测试
-        run: uv run pytest -q
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/venv/bin/python" -m pip install . pytest
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: 检查语法与命令帮助
+        run: |
+          python -m compileall -q src/captioncut
+          captioncut --help
+          captioncut serve --help
+          captioncut render --help
+      - name: 生成原创短片并真实导出中文字幕视频
+        run: |
+          python examples/generate_sample.py --output "$RUNNER_TEMP/captioncut-source.mp4"
+          captioncut render "$RUNNER_TEMP/captioncut-source.mp4" \
+            --subtitles examples/sample.srt \
+            --output "$RUNNER_TEMP/captioncut-rendered.mp4" \
+            --srt-output "$RUNNER_TEMP/captioncut-clipped.srt" \
+            --start 1 --end 6 --offset 0.2 --font-size 36 --position bottom
+          ffmpeg -hide_banner -loglevel error -ss 1 -i "$RUNNER_TEMP/captioncut-rendered.mp4" \
+            -frames:v 1 -y "$RUNNER_TEMP/captioncut-frame.png"
+          test -s "$RUNNER_TEMP/captioncut-frame.png"
+          python - "$RUNNER_TEMP/captioncut-rendered.mp4" "$RUNNER_TEMP/captioncut-clipped.srt" <<'PY'
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          video = sys.argv[1]
+          subtitles = Path(sys.argv[2]).read_text(encoding="utf-8")
+          duration = float(subprocess.check_output([
+              "ffprobe", "-v", "error", "-show_entries", "format=duration",
+              "-of", "default=noprint_wrappers=1:nokey=1", video,
+          ], text=True))
+          assert abs(duration - 5) < 0.15, f"导出时长不正确：{duration} 秒"
+          assert "光线缓缓铺开" in subtitles and "自己的故事" in subtitles
+          assert "00:00:00,000 -->" in subtitles, "裁剪后字幕应换算到新视频起点"
+          print(f"导出时长：{duration:.3f} 秒；已生成字幕帧和裁剪后 SRT")
+          PY
+      - name: 运行字幕、真实渲染与本地网页冒烟
+        run: pytest -q tests/test_subtitles.py tests/test_render.py tests/test_web.py

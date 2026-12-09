@@ -256,7 +256,7 @@
           return row;
         }));
       }
-      const enabled = Boolean(videoName && segments.length);
+      const enabled = Boolean(videoName && segments.some(item => String(item.text).trim()));
       exportSrtButton.disabled = !enabled;
       exportVideoButton.disabled = !enabled;
       updatePreview();
