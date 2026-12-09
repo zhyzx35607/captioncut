@@ -53,7 +53,7 @@ def _duration_value(duration: float) -> float:
 
 def _cue_title(cues: Iterable[SubtitleCue], start: float, fallback: str) -> str:
     for cue in cues:
-        if cue.end > start and cue.text.strip():
+        if cue.start >= start and cue.text.strip():
             return cue.text.strip().splitlines()[0].strip()[:80] or fallback
     return fallback
 
@@ -193,7 +193,7 @@ def _marker_segments(
             start_value = float(start)
         except (TypeError, ValueError) as error:
             raise ValueError(f"第 {index} 个章节时间点必须是数字。") from error
-        if not math.isfinite(start_value) or start_value < 0 or start_value >= duration:
+        if not math.isfinite(start_value) or start_value < 0 or start_value > duration:
             raise ValueError("章节时间点必须在视频时长范围内。")
         marker_title = str(title).strip() or _cue_title(cue_list, start_value, f"片段 {index:02d}")
         marker_by_start[start_value] = marker_title[:80]

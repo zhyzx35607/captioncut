@@ -9,6 +9,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
+from captioncut.subtitles import parse_srt
+
 
 def _frame(video: Path, second: float) -> bytes:
     return subprocess.run(
@@ -22,6 +24,8 @@ def _frame(video: Path, second: float) -> bytes:
 
 
 def test_local_editor_uploads_imports_and_exports_video(tmp_path):
+    from playwright.sync_api import sync_playwright
+
     source = Path(__file__).parent / "fixtures" / "sample.mp4"
     port_socket = socket.socket()
     port_socket.bind(("127.0.0.1", 0))
@@ -151,6 +155,118 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             for index in range(0, len(rendered_frame), 3)
         )
         assert red_rendered > red_source + 50
+
+        chapter_source = tmp_path / "原创章节短片.mp4"
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=0x14273b:s=320x180:r=12:d=3",
+                "-vf", "drawbox=x=40:y=40:w=120:h=90:color=0xf0b54a:t=fill",
+                "-an", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                str(chapter_source),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        chapter_subtitles = tmp_path / "原创章节字幕.srt"
+        chapter_subtitles.write_text(
+            "1\n00:00:00,000 --> 00:00:00,500\n第1章 开场\n\n"
+            "2\n00:00:01,000 --> 00:00:01,750\n跨越切分点\n\n"
+            "3\n00:00:01,500 --> 00:00:02,000\n第2章 正文\n\n"
+            "4\n00:00:02,250 --> 00:00:02,750\n结束字幕\n",
+            encoding="utf-8",
+        )
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page(accept_downloads=True)
+            page.goto(base, wait_until="domcontentloaded")
+            page.locator("#videoFile").set_input_files(str(chapter_source))
+            page.wait_for_function("() => document.querySelector('#video').readyState >= 2")
+            page.locator("#subtitleFile").set_input_files(str(chapter_subtitles))
+            page.wait_for_function("() => document.querySelectorAll('#segments .segment').length === 4")
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/subtitle-chapters/generate")
+            ) as generated_response:
+                page.locator("#generateChapters").click()
+            generated = generated_response.value.json()
+            assert generated["duration"] == 3
+            assert generated["chapters"] == [
+                {"name": "第1章 开场", "start": 0, "end": 1.5},
+                {"name": "第2章 正文", "start": 1.5, "end": 3},
+            ]
+            chapter_data = json.loads(generated_response.value.request.post_data)
+            points_generated = json_request(
+                "/api/subtitle-chapters/generate",
+                {**chapter_data, "markers": [{"start": 0}, {"start": 1.5}, {"start": 3}]},
+            )
+            assert points_generated["chapters"] == generated["chapters"]
+
+            clips = [("开场复核", 0.25, 1.25), ("正文复核", 1.25, 2.75)]
+            for index, (name, start, end) in enumerate(clips):
+                row = page.locator(".chapter-row").nth(index)
+                row.get_by_role("textbox").fill(name)
+                row.get_by_role("spinbutton").nth(0).fill(str(start))
+                row.get_by_role("spinbutton").nth(1).fill(str(end))
+                row.get_by_role("button", name="预览片段").click()
+                page.wait_for_function(
+                    "start => { const video = document.querySelector('#video'); "
+                    "return !video.paused && video.currentTime >= start - 0.02 && video.currentTime < start + 0.5; }",
+                    arg=start,
+                )
+                page.wait_for_function(
+                    "end => { const video = document.querySelector('#video'); "
+                    "return video.paused && Math.abs(video.currentTime - end) < 0.02; }",
+                    arg=end,
+                )
+            assert page.locator("#video").evaluate("video => video.getVideoPlaybackQuality().totalVideoFrames") > 0
+            page.get_by_role("button", name="第 2 个片段上移", exact=True).click()
+            with page.expect_response(lambda response: response.url.endswith("/api/subtitle-chapters/export"), timeout=60_000) as export_response:
+                page.locator("#exportChapters").click()
+            assert export_response.value.status == 200
+            exported = export_response.value.json()["files"]
+            assert [(item["start"], item["end"]) for item in exported] == [(1.25, 2.75), (0.25, 1.25)]
+            expected_subtitles = [
+                [(0, 0.5, "跨越切分点"), (0.25, 0.75, "第2章 正文"), (1, 1.5, "结束字幕")],
+                [(0, 0.25, "第1章 开场"), (0.75, 1, "跨越切分点")],
+            ]
+            expected_durations = [1.5, 1]
+            export_expectations = zip(
+                exported,
+                ["正文复核", "开场复核"],
+                expected_subtitles,
+                expected_durations,
+                strict=True,
+            )
+            for index, (item, name, expected_cues, expected_duration) in enumerate(export_expectations):
+                assert name in item["name"]
+                assert Path(item["name"]).with_suffix(".srt").name == item["subtitle_name"]
+                row = page.locator(".chapter-export-item").nth(index)
+                for label, filename in [("下载视频", item["name"]), ("下载对应字幕", item["subtitle_name"])]:
+                    with page.expect_download() as downloaded:
+                        row.get_by_role("link", name=label, exact=True).click()
+                    assert downloaded.value.suggested_filename == filename
+                    downloaded.value.save_as(tmp_path / filename)
+                clip = tmp_path / item["name"]
+                actual_duration = float(
+                    subprocess.check_output(
+                        [
+                            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                            "-of", "default=noprint_wrappers=1:nokey=1", str(clip),
+                        ],
+                        text=True,
+                    )
+                )
+                assert abs(actual_duration - expected_duration) < 0.12
+                subprocess.run(
+                    ["ffmpeg", "-v", "error", "-i", str(clip), "-f", "null", "-"],
+                    check=True,
+                    capture_output=True,
+                )
+                cues = parse_srt((tmp_path / item["subtitle_name"]).read_text(encoding="utf-8"))
+                assert [(cue.start, cue.end, cue.text) for cue in cues] == expected_cues
+            assert "已导出 2 个视频片段及对应字幕" in page.locator("#status").text_content()
+            browser.close()
+            print("原创 3 秒短片已完成逐段预览、重排和批量导出，2 个 MP4 均可解码，2 个 SRT 时间轴与内容匹配。")
 
         json_request(preset_path, method="DELETE")
         assert all(item["id"] != saved_preset["id"] for item in json_request("/api/style-presets")["presets"])

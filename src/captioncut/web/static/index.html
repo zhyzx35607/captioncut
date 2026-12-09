@@ -264,7 +264,7 @@
               <input id="chapterPoints" type="text" placeholder="例如 30, 65.5, 120">
             </label>
             <button id="generateChapters" disabled>生成片段</button>
-            <button id="addChapter" disabled>新增片段</button>
+            <button id="addChapter" disabled>在播放位置新增</button>
             <button id="exportChapters" class="primary" disabled>批量导出视频和字幕</button>
           </div>
           <div id="chapterList" class="chapter-list"><div class="empty">导入字幕后，可按章节标题或指定时间生成分段。</div></div>
@@ -283,22 +283,7 @@
         </section>
       </div>
       <div class="panel">
-        <h2>字幕与章节片段</h2>
-        <section class="chapter-workspace" aria-label="章节片段编辑与导出">
-          <div class="chapter-toolbar">
-            <button id="generateChapters" disabled>按字幕标题生成</button>
-            <label class="chapter-marker-control">切分时间点（秒，逗号分隔）
-              <input id="chapterMarkers" type="text" inputmode="decimal" placeholder="例如 30, 65.5" aria-label="切分时间点，多个时间用逗号分隔">
-            </label>
-            <button id="generateByMarkers" disabled>按时间点生成</button>
-            <button id="addChapter" disabled>在播放位置添加片段</button>
-            <button id="exportChapters" class="primary" disabled>批量导出视频与字幕</button>
-          </div>
-          <p class="hint" style="margin:0;padding:0 12px 10px">可按字幕标题或指定秒数生成片段，也可在播放位置添加自定义片段。编辑名称和起止时间、调整顺序后，点击“预览”可播放该段。</p>
-          <div id="chapters" class="chapter-list"><div class="empty">导入字幕后按标题生成，或在播放位置手动添加片段。</div></div>
-          <div id="chapterExports" class="chapter-exports" hidden></div>
-        </section>
-        <h2 style="border-top:1px solid var(--line)">字幕条目 <span id="count" style="color:#64716a;font-weight:400"></span></h2>
+        <h2>字幕条目 <span id="count" style="color:#64716a;font-weight:400"></span></h2>
         <div id="segments" class="segment-list"><div class="empty">导入 SRT 或定位播放位置后新增字幕。</div></div>
       </div>
     </section>
@@ -330,8 +315,6 @@
     const chapterPointsLabel = document.querySelector('#chapterPointsLabel');
     const chapterPoints = document.querySelector('#chapterPoints');
     const generateChaptersButton = document.querySelector('#generateChapters');
-    const chapterMarkersInput = document.querySelector('#chapterMarkers');
-    const generateByMarkersButton = document.querySelector('#generateByMarkers');
     const addChapterButton = document.querySelector('#addChapter');
     const exportChaptersButton = document.querySelector('#exportChapters');
     const chapterList = document.querySelector('#chapterList');
@@ -352,7 +335,7 @@
     const projectSelect = document.querySelector('#projectSelect');
     let videoName = '';
     let segments = [];
-    let chapterSegments = [];
+    let chapters = [];
     let chapterPreviewEnd = 0;
     let chapterBusy = false;
     let chapterRequestToken = 0;
@@ -524,139 +507,11 @@
       list.querySelectorAll('.segment').forEach((row, index) => row.classList.toggle('is-current', index === currentIndex));
     }
 
-    function clearChapterExports() {
-      chapterExports.replaceChildren();
-      chapterExports.hidden = true;
-    }
-
-    function renderChapters() {
-      if (!chapters.length) {
-        chapterList.innerHTML = '<div class="empty">尚无片段。可按字幕标题或指定时间点生成，也可在播放位置添加。</div>';
-      } else {
-        chapterList.replaceChildren(...chapters.map((chapter, index) => {
-          const row = document.createElement('article');
-          row.className = 'chapter-row';
-          const heading = document.createElement('div');
-          heading.className = 'chapter-heading';
-          const ordinal = document.createElement('span');
-          ordinal.className = 'chapter-index';
-          ordinal.textContent = String(index + 1).padStart(2, '0');
-          const name = document.createElement('input');
-          name.type = 'text';
-          name.maxLength = 80;
-          name.value = chapter.name || `片段 ${index + 1}`;
-          name.setAttribute('aria-label', `第 ${index + 1} 段名称`);
-          name.addEventListener('input', () => {
-            chapter.name = name.value;
-            clearChapterExports();
-            scheduleProjectSave();
-          });
-          heading.append(ordinal, name);
-
-          const times = document.createElement('div');
-          times.className = 'chapter-times';
-          for (const [key, label] of [['start', '起点（秒）'], ['end', '终点（秒）']]) {
-            const field = document.createElement('label');
-            field.textContent = label;
-            const input = document.createElement('input');
-            input.type = 'number'; input.min = '0'; input.step = '0.01';
-            input.value = Number(chapter[key]).toFixed(2);
-            input.setAttribute('aria-label', `第 ${index + 1} 段${label}`);
-            input.addEventListener('input', () => {
-              chapter[key] = input.value === '' ? 0 : Number(input.value);
-              clearChapterExports();
-              scheduleProjectSave();
-            });
-            field.append(input);
-            times.append(field);
-          }
-
-          const actions = document.createElement('div');
-          actions.className = 'chapter-actions';
-          const preview = document.createElement('button');
-          preview.textContent = '预览';
-          preview.addEventListener('click', () => previewChapter(index));
-          const up = document.createElement('button');
-          up.textContent = '上移'; up.disabled = index === 0;
-          up.addEventListener('click', () => moveChapter(index, -1));
-          const down = document.createElement('button');
-          down.textContent = '下移'; down.disabled = index === chapters.length - 1;
-          down.addEventListener('click', () => moveChapter(index, 1));
-          const remove = document.createElement('button');
-          remove.textContent = '删除';
-          remove.addEventListener('click', () => {
-            chapters.splice(index, 1);
-            clearChapterExports();
-            renderChapters();
-            scheduleProjectSave();
-          });
-          actions.append(preview, up, down, remove);
-          row.append(heading, times, actions);
-          return row;
-        }));
-      }
-      generateChaptersButton.disabled = !videoName || !segments.some(item => String(item.text).trim());
-      generateByMarkersButton.disabled = !videoName;
-      addChapterButton.disabled = !videoName;
-      exportChaptersButton.disabled = !videoName || !chapters.length;
-    }
-
-    function moveChapter(index, direction) {
-      const destination = index + direction;
-      if (destination < 0 || destination >= chapters.length) return;
-      [chapters[index], chapters[destination]] = [chapters[destination], chapters[index]];
-      clearChapterExports();
-      renderChapters();
-      scheduleProjectSave();
-    }
-
-    function previewChapter(index) {
-      const chapter = chapters[index];
-      if (!chapter) return;
-      const start = Number(chapter.start);
-      const end = Number(chapter.end);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-        report(`“${chapter.name || `片段 ${index + 1}`}”的结束时间必须晚于开始时间。`, true);
-        return;
-      }
-      chapterPreviewEnd = end;
-      video.currentTime = start;
-      video.play().catch(() => report('无法播放所选片段，请检查浏览器媒体解码支持。', true));
-    }
-
-    function addChapterAtPlayhead() {
-      const start = Number(video.currentTime.toFixed(2));
-      const duration = Number(video.duration);
-      if (Number.isFinite(duration) && duration <= start) {
-        report('当前播放位置已到视频末尾，无法添加片段。', true);
-        return false;
-      }
-      const fallbackEnd = start + 10;
-      const end = Number.isFinite(duration) ? Math.min(duration, fallbackEnd) : fallbackEnd;
-      chapters.push({ name: `片段 ${chapters.length + 1}`, start, end: Number(end.toFixed(2)) });
-      clearChapterExports();
-      renderChapters();
-      scheduleProjectSave();
-      chapterList.lastElementChild?.querySelector('input[type="text"]')?.focus();
-      return true;
-    }
-
-    function validateChapters() {
-      for (const [index, chapter] of chapters.entries()) {
-        const start = Number(chapter.start);
-        const end = Number(chapter.end);
-        if (!String(chapter.name || '').trim()) throw new Error(`第 ${index + 1} 段请填写名称。`);
-        if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
-          throw new Error(`第 ${index + 1} 段的时间范围无效，请检查起止时间。`);
-        }
-      }
-    }
-
     function renderChapterExports(files) {
       chapterExports.replaceChildren();
       for (const file of files) {
         const row = document.createElement('div');
-        row.className = 'chapter-export-row';
+        row.className = 'chapter-export-item';
         const title = document.createElement('strong');
         title.textContent = `${file.name} · ${Number(file.duration).toFixed(2)} 秒`;
         const videoLink = document.createElement('a');
@@ -760,18 +615,19 @@
 
     function clearChapterExports() {
       chapterExports.replaceChildren();
+      chapterExports.hidden = true;
     }
 
     function resetChapters() {
       chapterRequestToken += 1;
-      chapterSegments = [];
+      chapters = [];
       chapterPreviewEnd = 0;
       clearChapterExports();
       renderChapterList();
     }
 
     function parsedChapterPoints() {
-      const entries = chapterPoints.value.split(',').map(value => value.trim());
+      const entries = chapterPoints.value.trim().split(/[,，\s]+/);
       if (!entries.length || entries.some(value => !value)) return [];
       return entries.map(Number);
     }
@@ -781,23 +637,23 @@
       const start = Number(segment.start);
       const end = Number(segment.end);
       const duration = Number(video.duration);
-      return Boolean(String(segment.title || '').trim())
+      return Boolean(String(segment.name || '').trim())
         && Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start
         && (!Number.isFinite(duration) || duration <= 0 || end <= duration);
     }
 
     function updateChapterSummary() {
-      const total = chapterSegments.reduce((sum, segment) => {
+      const total = chapters.reduce((sum, segment) => {
         const start = Number(segment.start);
         const end = Number(segment.end);
         return sum + (Number.isFinite(start) && Number.isFinite(end) && end > start ? end - start : 0);
       }, 0);
-      chapterDuration.textContent = chapterSegments.length
-        ? `${chapterSegments.length} 个片段 · 总时长 ${total.toFixed(2)} 秒`
+      chapterDuration.textContent = chapters.length
+        ? `${chapters.length} 个片段 · 总时长 ${total.toFixed(2)} 秒`
         : (videoName ? '生成或新增片段以开始预览' : '选择视频和字幕后生成片段');
 
       chapterList.querySelectorAll('.chapter-row-meta').forEach((meta, index) => {
-        const segment = chapterSegments[index];
+        const segment = chapters[index];
         if (!segment) return;
         const duration = Number(segment.end) - Number(segment.start);
         const valid = validChapterSegment(segment);
@@ -812,7 +668,7 @@
     function updateChapterControls() {
       const points = parsedChapterPoints();
       const pointsValid = points.length > 0 && points.every(point => Number.isFinite(point) && point > 0
-        && (!Number.isFinite(video.duration) || video.duration <= 0 || point < video.duration));
+        && (!Number.isFinite(video.duration) || video.duration <= 0 || point <= video.duration));
       chapterMode.disabled = !videoName || chapterBusy;
       chapterPointsLabel.hidden = chapterMode.value !== 'points';
       chapterPoints.disabled = !videoName || chapterMode.value !== 'points' || chapterBusy;
@@ -820,19 +676,19 @@
         || (chapterMode.value === 'chapters' ? segments.length === 0 : !pointsValid);
       const durationReady = Number.isFinite(video.duration) && video.duration > 0;
       addChapterButton.disabled = !videoName || !durationReady || chapterBusy;
-      exportChaptersButton.disabled = !videoName || chapterBusy || chapterSegments.length === 0
-        || !chapterSegments.every(validChapterSegment);
+      exportChaptersButton.disabled = !videoName || chapterBusy || chapters.length === 0
+        || !chapters.every(validChapterSegment);
       updateChapterSummary();
     }
 
     function renderChapterList() {
-      if (!chapterSegments.length) {
+      if (!chapters.length) {
         chapterList.innerHTML = '<div class="empty">导入字幕后，可按章节标题或指定时间生成分段。</div>';
         updateChapterControls();
         return;
       }
 
-      chapterList.replaceChildren(...chapterSegments.map((segment, index) => {
+      chapterList.replaceChildren(...chapters.map((segment, index) => {
         const row = document.createElement('div');
         row.className = 'chapter-row';
 
@@ -841,14 +697,15 @@
         const title = document.createElement('input');
         title.type = 'text';
         title.maxLength = 120;
-        title.value = segment.title || '';
+        title.value = segment.name || '';
         title.setAttribute('aria-label', `第 ${index + 1} 个片段名称`);
         title.disabled = chapterBusy;
         title.addEventListener('input', () => {
-          segment.title = title.value;
+          segment.name = title.value;
           chapterPreviewEnd = 0;
           clearChapterExports();
           updateChapterControls();
+          scheduleProjectSave();
         });
         titleLabel.append(title);
 
@@ -867,6 +724,7 @@
           chapterPreviewEnd = 0;
           clearChapterExports();
           updateChapterControls();
+          scheduleProjectSave();
         });
         startLabel.append(start);
 
@@ -885,6 +743,7 @@
           chapterPreviewEnd = 0;
           clearChapterExports();
           updateChapterControls();
+          scheduleProjectSave();
         });
         endLabel.append(end);
 
@@ -911,16 +770,17 @@
         moveDown.textContent = '↓';
         moveDown.title = '下移';
         moveDown.setAttribute('aria-label', `第 ${index + 1} 个片段下移`);
-        moveDown.disabled = chapterBusy || index === chapterSegments.length - 1;
+        moveDown.disabled = chapterBusy || index === chapters.length - 1;
         moveDown.addEventListener('click', () => moveChapter(index, 1));
         const remove = document.createElement('button');
         remove.textContent = '删除';
         remove.setAttribute('aria-label', `删除第 ${index + 1} 个片段`);
         remove.disabled = chapterBusy;
         remove.addEventListener('click', () => {
-          chapterSegments.splice(index, 1);
+          chapters.splice(index, 1);
           clearChapterExports();
           renderChapterList();
+          scheduleProjectSave();
         });
         actions.append(preview, moveUp, moveDown, remove);
 
@@ -934,10 +794,11 @@
 
     function moveChapter(index, direction) {
       const target = index + direction;
-      if (target < 0 || target >= chapterSegments.length) return;
-      [chapterSegments[index], chapterSegments[target]] = [chapterSegments[target], chapterSegments[index]];
+      if (target < 0 || target >= chapters.length) return;
+      [chapters[index], chapters[target]] = [chapters[target], chapters[index]];
       clearChapterExports();
       renderChapterList();
+      scheduleProjectSave();
     }
 
     async function generateChapters() {
@@ -960,17 +821,21 @@
       try {
         const result = await request('/api/subtitle-chapters/generate', {
           method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ video: videoName, subtitles: segments, mode, offset: offsetValue(), ...(mode === 'points' ? { points } : {}) })
+          body: JSON.stringify({
+            video: videoName, segments, offset: offsetValue(),
+            ...(mode === 'points' ? { markers: points.map(start => ({ start })) } : {})
+          })
         });
         if (requestToken !== chapterRequestToken || requestedVideo !== videoName) return;
-        chapterSegments = result.segments.map(segment => ({
-          title: String(segment.title || ''),
+        chapters = result.chapters.map(segment => ({
+          name: String(segment.name || ''),
           start: Number(segment.start),
           end: Number(segment.end)
         }));
         clearChapterExports();
         renderChapterList();
-        report(`已生成 ${chapterSegments.length} 个片段，可调整时间和名称后预览。`);
+        scheduleProjectSave();
+        report(`已生成 ${chapters.length} 个片段，可调整时间和名称后预览。`);
       } catch (error) {
         if (requestToken === chapterRequestToken) report(error.message, true);
       } finally {
@@ -1011,7 +876,7 @@
       const enabled = Boolean(videoName && segments.some(item => String(item.text).trim()));
       exportSrtButton.disabled = !enabled;
       exportVideoButton.disabled = !enabled;
-      renderChapters();
+      renderChapterList();
       updatePreview();
       updateChapterControls();
     }
@@ -1074,60 +939,6 @@
       list.lastElementChild.querySelector('textarea').focus();
     });
 
-    async function generateChapters(markers = null) {
-      generateChaptersButton.disabled = true;
-      generateByMarkersButton.disabled = true;
-      report(markers ? '正在根据指定时间点生成片段…' : '正在根据字幕标题生成章节片段…');
-      try {
-        const body = { video: videoName, segments, offset: offsetValue() };
-        if (markers) body.markers = markers;
-        const result = await request('/api/subtitle-chapters/generate', {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify(body)
-        });
-        chapters = result.chapters || [];
-        clearChapterExports();
-        renderChapters();
-        scheduleProjectSave();
-        report(`已生成 ${chapters.length} 个章节片段，可继续调整名称、时间和顺序。`);
-      } catch (error) { report(error.message, true); }
-      finally { renderChapters(); }
-    }
-
-    generateChaptersButton.addEventListener('click', () => generateChapters());
-
-    generateByMarkersButton.addEventListener('click', () => {
-      const values = chapterMarkersInput.value.trim().split(/[,，\s]+/).filter(Boolean);
-      if (!values.length || values.some(value => !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value))) {
-        report('请输入一个或多个有效的切分秒数，例如 30, 65.5。', true);
-        return;
-      }
-      const markers = values.map(Number).sort((left, right) => left - right)
-        .map((start, index) => ({ start, name: `片段 ${index + 1}` }));
-      generateChapters(markers);
-    });
-
-    addChapterButton.addEventListener('click', () => {
-      if (addChapterAtPlayhead()) report('已在当前播放位置添加片段，可编辑名称和结束时间。');
-    });
-
-    exportChaptersButton.addEventListener('click', async () => {
-      try { validateChapters(); }
-      catch (error) { report(error.message, true); return; }
-      exportChaptersButton.disabled = true;
-      clearChapterExports();
-      report(`正在使用 FFmpeg 批量导出 ${chapters.length} 个视频片段及对应 SRT…`);
-      try {
-        const result = await request('/api/subtitle-chapters/export', {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ video: videoName, chapters, segments, offset: offsetValue(), style: currentStyle() })
-        });
-        renderChapterExports(result.files || []);
-        report(`已导出 ${result.files?.length || 0} 个视频片段及对应字幕，使用下方链接下载。`);
-      } catch (error) { report(error.message, true); }
-      finally { renderChapters(); }
-    });
-
     document.querySelector('#startAtPlayhead').addEventListener('click', () => {
       document.querySelector('#clipStart').value = video.currentTime.toFixed(2);
     });
@@ -1148,6 +959,7 @@
       }
       if (chapterPreviewEnd && video.currentTime >= chapterPreviewEnd) {
         video.pause();
+        video.currentTime = chapterPreviewEnd;
         chapterPreviewEnd = 0;
       }
     });
@@ -1158,17 +970,18 @@
       const duration = Number(video.duration);
       if (!videoName || !Number.isFinite(duration) || duration <= 0) return;
       const start = Math.min(video.currentTime, Math.max(0, duration - 0.01));
-      chapterSegments.push({
-        title: `片段 ${String(chapterSegments.length + 1).padStart(2, '0')}`,
+      chapters.push({
+        name: `片段 ${String(chapters.length + 1).padStart(2, '0')}`,
         start,
         end: duration
       });
       clearChapterExports();
       renderChapterList();
       chapterList.lastElementChild?.querySelector('input')?.focus();
+      scheduleProjectSave();
     });
     exportChaptersButton.addEventListener('click', async () => {
-      if (!chapterSegments.length || !chapterSegments.every(validChapterSegment)) return;
+      if (!chapters.length || !chapters.every(validChapterSegment)) return;
       chapterBusy = true;
       const requestToken = ++chapterRequestToken;
       const requestedVideo = videoName;
@@ -1179,24 +992,15 @@
           method: 'POST', headers: {'Content-Type':'application/json'},
           body: JSON.stringify({
             video: videoName,
-            subtitles: segments,
-            segments: chapterSegments,
+            segments,
+            chapters,
             offset: offsetValue(),
             style: currentStyle()
           })
         });
         if (requestToken !== chapterRequestToken || requestedVideo !== videoName) return;
-        download(result.url);
-        chapterExports.replaceChildren();
-        const item = document.createElement('div');
-        item.className = 'chapter-export-item';
-        const link = document.createElement('a');
-        link.href = result.url;
-        link.download = result.name;
-        link.textContent = `下载 ${result.name}`;
-        item.append(link);
-        chapterExports.append(item);
-        report(`已导出 ${chapterSegments.length} 个视频片段及对应字幕：${result.name}`);
+        renderChapterExports(result.files);
+        report(`已导出 ${result.files.length} 个视频片段及对应字幕，使用下方链接下载。`);
       } catch (error) {
         if (requestToken === chapterRequestToken) report(error.message, true);
       } finally {

@@ -58,21 +58,37 @@ captioncut serve
 
 ## 按字幕章节切分短片
 
-网页工作台右侧的视频编辑面板新增“按字幕拆分短片”。导入视频和 SRT 后，在“生成方式”中选择“识别章节标题”或“指定分割时间”。章节模式会识别以“第X章/节/篇/部”、“Chapter N”或“【章节】”开头的字幕，也可使用指定时间点模式并输入逗号分隔的秒数。点击“生成片段”后，可修改每段标题和起止时间、上下调整顺序或删除片段，并用“预览片段”逐段检查。确认后点击“批量导出视频和字幕”，下载的 ZIP 中包含每段视频及其对应 SRT，字幕时间会从片段起点重新计时。
-
-命令行也可以预览切分计划并批量导出。下面用仓库中的原创 8 秒示例视频按 2.5 秒和 5 秒切分，输出目录中每段各有一个 MP4 和匹配的 SRT：
+生成原创 8 秒几何动画并启动网页，选择生成的视频和 [章节字幕样例](examples/chapters.srt)：
 
 ```bash
 python examples/generate_sample.py --output /tmp/captioncut-demo.mp4
+captioncut serve
+```
+
+在“按字幕拆分短片”区域，将“生成方式”设为“识别章节标题”，点击“生成片段”；也可选择“指定分割时间”并输入逗号分隔的秒数。样例的章节标题位于 0 秒和 4 秒，会生成两个各 4 秒的片段。可逐段修改名称与起止时间，通过 ↑/↓ 调整导出顺序，或点击“在播放位置新增”添加片段。用每段的“预览片段”检查播放范围，确认后点击“批量导出视频和字幕”，再通过结果列表中的“下载视频”和“下载对应字幕”分别保存 MP4 和 SRT。
+
+导出的文件以顺序号和片段名称命名，视频使用当前字幕样式烧录文字。对应 SRT 从片段起点重新计时，跨越切分点的字幕会分别保留在两段中。样例中的“一个想法，从这里延续到下一章。”会分别出现在第一段的 3.5–4 秒和第二段的 0–0.5 秒。
+
+命令行可先预览切分计划，再批量导出。以下命令使用同一个章节样例，在输出目录生成两组 MP4 和 SRT：
+
+```bash
 captioncut chapters /tmp/captioncut-demo.mp4 \
-  --subtitles examples/sample.srt --output /tmp/captioncut-clips/ \
-  --points 2.5,5 --dry-run
+  --subtitles examples/chapters.srt --output /tmp/captioncut-chapters/ \
+  --chapters --dry-run
+captioncut chapters /tmp/captioncut-demo.mp4 \
+  --subtitles examples/chapters.srt --output /tmp/captioncut-chapters/ \
+  --chapters
+```
+
+指定时间点时，用 `--points` 替代 `--chapters`。例如按 2.5 秒和 5 秒切成三段：
+
+```bash
 captioncut chapters /tmp/captioncut-demo.mp4 \
   --subtitles examples/sample.srt --output /tmp/captioncut-clips/ \
   --points 2.5,5
 ```
 
-如果 SRT 中的章节标题以“第X章/节/篇/部”、“Chapter N”或“【章节】”开头，可以改用 `--chapters`；时间点由字幕标题位置确定，视频起点和结尾会自动补齐。需要匹配其他标题格式时，可传入 `--chapter-pattern` 正则表达式；正则包含命名捕获组 `(?P<title>...)` 时会用该组作为片段名称，否则使用整行字幕文本。命令会按切分时间输出计划，真实导出的 SRT 时间轴会从各片段的 0 秒开始。运行 `captioncut chapters --help` 查看完整参数。
+章节模式识别以“第X章/节/篇/部”、“Chapter N”或“【章节】”开头的字幕，视频起点和结尾会自动补齐。需要匹配其他标题格式时，命令行可传入 `--chapter-pattern` 正则表达式；包含命名捕获组 `(?P<title>...)` 时会用该组作为片段名称，否则使用整行字幕文本。运行 `captioncut chapters --help` 查看完整参数。
 
 ## 字幕样式预设
 
@@ -176,12 +192,14 @@ captioncut audio-export --help
 需要 `uv`、FFmpeg 和中文字幕字体。按 CI 工作流安装依赖后，可运行相同的命令行检查与真实媒体、浏览器冒烟测试：
 
 ```bash
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --locked --group dev
-uv run playwright install --with-deps chromium
+uv run python -m playwright install --with-deps chromium
 uv run python -m compileall -q src/captioncut
 uv run captioncut --help
 uv run captioncut serve --help
 uv run captioncut render --help
+uv run captioncut chapters --help
 uv run captioncut crop --help
 uv run captioncut audio-export --help
 uv run python -m captioncut.gif_export --help
