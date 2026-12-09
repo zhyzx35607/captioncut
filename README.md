@@ -7,6 +7,7 @@ CaptionCut 是一款在本机运行的视频字幕剪辑工具。选择视频并
 - 本地网页预览视频，导入并逐条编辑 SRT 字幕。
 - 通过播放、时间定位和字幕列表跳转到对应画面。
 - 调整字幕整体偏移和视频片段起止时间，并编辑字体、字号、文字颜色、描边、背景与屏幕位置。
+- 按 SRT 中的章节标题或指定时间点生成片段，可编辑名称和起止时间、调整顺序、逐段预览，再批量导出视频与匹配字幕。
 - 保存、重命名、删除字幕样式预设，并将预设快速应用到其他视频项目。
 - 项目会保存字幕内容与当前样式，重启网页后可重新打开；样式预览与烧录视频使用相同设置。
 - 单独导出字幕文件，或生成裁剪后带中文字幕的新视频。
@@ -54,6 +55,24 @@ captioncut serve
 ```
 
 在浏览器打开终端显示的本地地址，选择 `/tmp/captioncut-demo.mp4` 和 `examples/sample.srt`。播放视频或点击字幕定位，修改字幕文本和时间，设置片段范围、字幕字号及位置，然后分别导出 SRT 和带字幕视频。按 `Ctrl-C` 停止服务。
+
+## 按字幕章节切分短片
+
+网页工作台右侧的视频编辑面板新增“按字幕拆分短片”。导入视频和 SRT 后，在“生成方式”中选择“识别章节标题”或“指定分割时间”。章节模式会识别以“第X章/节/篇/部”、“Chapter N”或“【章节】”开头的字幕，也可使用指定时间点模式并输入逗号分隔的秒数。点击“生成片段”后，可修改每段标题和起止时间、上下调整顺序或删除片段，并用“预览片段”逐段检查。确认后点击“批量导出视频和字幕”，下载的 ZIP 中包含每段视频及其对应 SRT，字幕时间会从片段起点重新计时。
+
+命令行也可以预览切分计划并批量导出。下面用仓库中的原创 8 秒示例视频按 2.5 秒和 5 秒切分，输出目录中每段各有一个 MP4 和匹配的 SRT：
+
+```bash
+python examples/generate_sample.py --output /tmp/captioncut-demo.mp4
+captioncut chapters /tmp/captioncut-demo.mp4 \
+  --subtitles examples/sample.srt --output /tmp/captioncut-clips/ \
+  --points 2.5,5 --dry-run
+captioncut chapters /tmp/captioncut-demo.mp4 \
+  --subtitles examples/sample.srt --output /tmp/captioncut-clips/ \
+  --points 2.5,5
+```
+
+如果 SRT 中的章节标题以“第X章/节/篇/部”、“Chapter N”或“【章节】”开头，可以改用 `--chapters`；时间点由字幕标题位置确定，视频起点和结尾会自动补齐。需要匹配其他标题格式时，可传入 `--chapter-pattern` 正则表达式；正则包含命名捕获组 `(?P<title>...)` 时会用该组作为片段名称，否则使用整行字幕文本。命令会按切分时间输出计划，真实导出的 SRT 时间轴会从各片段的 0 秒开始。运行 `captioncut chapters --help` 查看完整参数。
 
 ## 字幕样式预设
 
@@ -145,6 +164,7 @@ captioncut render /tmp/captioncut-demo.mp4 \
 ```bash
 captioncut --help
 captioncut render --help
+captioncut chapters --help
 captioncut crop --help
 captioncut audio-export --help
 ```

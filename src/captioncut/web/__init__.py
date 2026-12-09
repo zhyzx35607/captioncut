@@ -10,6 +10,7 @@ import re
 import secrets
 import tempfile
 import threading
+import zipfile
 from email.parser import BytesParser
 from email.policy import default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,7 +20,8 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
 from ..subtitle_styles import DEFAULT_STYLE, normalize_style
 from ..audio_export import AudioExportError, audio_duration, export_audio
-from ..video.render import VideoError, render_video
+from ..subtitle_chapters import Segment, clip_segment_cues, segments_from_chapters, segments_from_points
+from ..video.render import VideoError, ffprobe_duration, render_video
 from ..aspect_crop import calculate_crop, export_crop, probe_video
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
@@ -30,6 +32,7 @@ def _safe_filename(value: str, fallback: str = "文件") -> str:
     """只保留用户可见的文件名部分，去掉路径和不安全字符。"""
     name = Path(value.replace("\\", "/")).name
     name = re.sub(r"[^\w.()\-\u4e00-\u9fff]+", "_", name, flags=re.UNICODE).strip("._")
+    name = name.encode("utf-8")[:180].decode("utf-8", errors="ignore").strip("._")
     return name or fallback
 
 
@@ -497,6 +500,95 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         "width": result_info.width,
                         "height": result_info.height,
                     })
+                    return
+
+                if parsed.path == "/api/subtitle-chapters/generate":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    cues = _shifted(
+                        _segments(data.get("subtitles", [])),
+                        _seconds(data.get("offset"), "字幕偏移", 0) or 0,
+                    )
+                    duration = ffprobe_duration(video)
+                    mode = data.get("mode")
+                    if mode == "chapters":
+                        pattern = data.get("pattern")
+                        if pattern is not None and not isinstance(pattern, str):
+                            raise ValueError("章节正则必须是文本")
+                        generated = segments_from_chapters(cues, duration, pattern=pattern or None)
+                    elif mode == "points":
+                        points = data.get("points")
+                        if not isinstance(points, list):
+                            raise TypeError("切分时间点必须是列表")
+                        generated = segments_from_points(cues, duration, points)
+                    else:
+                        raise ValueError("片段生成方式请选择 chapters 或 points")
+                    self._json({
+                        "segments": [
+                            {"title": segment.title, "start": segment.start, "end": segment.end}
+                            for segment in generated
+                        ]
+                    })
+                    return
+
+                if parsed.path == "/api/subtitle-chapters/export":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    cues = _shifted(
+                        _segments(data.get("subtitles", [])),
+                        _seconds(data.get("offset"), "字幕偏移", 0) or 0,
+                    )
+                    values = data.get("segments")
+                    if not isinstance(values, list) or not values:
+                        raise ValueError("至少需要一个待导出的片段")
+                    duration = ffprobe_duration(video)
+                    export_segments = []
+                    for index, value in enumerate(values, 1):
+                        if not isinstance(value, dict):
+                            raise TypeError(f"第 {index} 个片段格式无效")
+                        title = _project_title(value.get("title"), "")
+                        if not title or not _safe_filename(title, ""):
+                            raise ValueError(f"第 {index} 个片段名称不能为空")
+                        start = _seconds(value.get("start"), f"第 {index} 个片段起点")
+                        end = _seconds(value.get("end"), f"第 {index} 个片段终点")
+                        if start is None or end is None:
+                            raise ValueError(f"第 {index} 个片段缺少起止时间")
+                        segment = Segment(title, start, end)
+                        if segment.end > duration + 0.001:
+                            raise ValueError(f"第 {index} 个片段终点超过视频时长 {duration:.3f} 秒")
+                        export_segments.append(segment)
+
+                    style = normalize_style(data.get("style", DEFAULT_STYLE))
+                    archive = _unique_path(projects, f"{video.stem}_字幕片段", ".zip")
+                    with tempfile.TemporaryDirectory(prefix="subtitle-chapters-", dir=projects) as temporary:
+                        temporary_dir = Path(temporary)
+                        archive_staging = temporary_dir / "片段导出.zip"
+                        used_names: set[str] = set()
+                        with zipfile.ZipFile(archive_staging, "w", compression=zipfile.ZIP_STORED) as bundle:
+                            for index, segment in enumerate(export_segments, 1):
+                                base_stem = _safe_filename(segment.title, f"片段_{index:02d}")
+                                stem = base_stem
+                                occurrence = 2
+                                while stem in used_names:
+                                    stem = f"{base_stem}_{occurrence}"
+                                    occurrence += 1
+                                used_names.add(stem)
+                                video_output = temporary_dir / f"{stem}.mp4"
+                                subtitle_output = temporary_dir / f"{stem}.srt"
+                                render_video(
+                                    video,
+                                    cues,
+                                    video_output,
+                                    start=segment.start,
+                                    end=segment.end,
+                                    style=style,
+                                )
+                                write_srt(clip_segment_cues(cues, segment), subtitle_output)
+                                bundle.write(video_output, arcname=video_output.name)
+                                bundle.write(subtitle_output, arcname=subtitle_output.name)
+                        archive_staging.replace(archive)
+
+                    self._json({"name": archive.name, "url": f"/download/{quote(archive.name)}"})
                     return
 
                 data = self._body_json()

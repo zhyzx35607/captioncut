@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -11,6 +12,12 @@ from .subtitles import clip_cues, read_srt, shift_cues, write_srt
 from .aspect_crop import export_crop
 from .audio_export import AudioExportError, audio_duration, export_audio
 from .video.render import VideoError, render_video
+from .subtitle_chapters import (
+    Segment,
+    clip_segment_cues,
+    segments_from_chapters,
+    segments_from_points,
+)
 
 
 def _position(value: str) -> int | str:
@@ -161,10 +168,82 @@ def _audio_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def _segment_filename(title: str) -> str:
+    name = re.sub(r"[^\w.-]+", "_", title, flags=re.UNICODE).strip("._")
+    name = name.encode("utf-8")[:180].decode("utf-8", errors="ignore").strip("._")
+    return name or "片段"
+
+
+def _chapters(args: argparse.Namespace) -> int:
+    video = Path(args.video).expanduser()
+    subtitles = Path(args.subtitles).expanduser()
+    output_dir = Path(args.output).expanduser()
+    duration = args.duration
+    if duration is None:
+        from .video.render import ffprobe_duration
+
+        duration = ffprobe_duration(video)
+    cues = read_srt(subtitles)
+    if args.points is not None:
+        segments = segments_from_points(cues, duration, args.points)
+    else:
+        segments = segments_from_chapters(cues, duration, pattern=args.chapter_pattern)
+
+    if not segments:
+        raise ValueError("没有生成片段，请检查字幕章节标题或指定时间点。")
+    if args.dry_run:
+        print(f"共 {len(segments)} 个片段，输出目录：{output_dir}")
+    elif not output_dir.exists():
+        output_dir.mkdir(parents=True)
+    elif not output_dir.is_dir():
+        raise ValueError(f"输出路径不是目录：{output_dir}")
+
+    source_paths = {video.resolve(), subtitles.resolve()}
+    seen_targets: set[Path] = set()
+    targets: list[tuple[Segment, Path, Path]] = []
+    for index, segment in enumerate(segments, 1):
+        base = f"{index:02d}_{_segment_filename(segment.title)}"
+        video_target = output_dir / f"{base}.mp4"
+        srt_target = output_dir / f"{base}.srt"
+        resolved = {video_target.resolve(), srt_target.resolve()}
+        if resolved & source_paths:
+            raise ValueError("输出文件不能覆盖输入视频或输入字幕。")
+        if resolved & seen_targets:
+            raise ValueError("片段名称产生了重复输出文件，请修改字幕章节标题。")
+        seen_targets.update(resolved)
+        targets.append((segment, video_target, srt_target))
+        print(
+            f"{index:02d}. {segment.title}  "
+            f"{segment.start:.3f}–{segment.end:.3f} 秒 "
+            f"({segment.end - segment.start:.3f} 秒)"
+        )
+        print(f"    视频：{video_target}")
+        print(f"    字幕：{srt_target}")
+
+    if args.dry_run:
+        return 0
+
+    for segment, video_target, srt_target in targets:
+        render_video(
+            video,
+            cues,
+            video_target,
+            start=segment.start,
+            end=segment.end,
+            font_size=args.font_size,
+            position=args.position,
+            burn_subtitles=True,
+        )
+        write_srt(clip_segment_cues(cues, segment), srt_target)
+        print(f"已导出：{video_target}")
+        print(f"已导出：{srt_target}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="captioncut",
-        description="在本机编辑字幕、调整视频画幅、导出 GIF 与视频音轨。",
+        description="在本机编辑字幕、按章节切分视频并批量导出。",
         epilog="示例：captioncut serve；captioncut render video.mp4 -s captions.srt -o output.mp4；captioncut audio-export video.mp4 -o audio.mp3 -f mp3",
     )
     commands = parser.add_subparsers(dest="command", required=True)
@@ -191,6 +270,32 @@ def build_parser() -> argparse.ArgumentParser:
         help="字幕位置：距画面底边百分比（0–100）或 bottom、center、top，默认 8",
     )
     render.set_defaults(run=_render)
+
+    chapters = commands.add_parser("chapters", help="按字幕章节或时间点切分视频并批量导出")
+    chapters.add_argument("video", help="输入视频文件")
+    chapters.add_argument("-s", "--subtitles", required=True, help="输入 SRT 字幕文件")
+    chapters.add_argument("-o", "--output", required=True, help="片段视频与字幕的输出目录")
+    chapter_source = chapters.add_mutually_exclusive_group(required=True)
+    chapter_source.add_argument(
+        "--chapters",
+        action="store_true",
+        help="根据 SRT 中的章节标题切分，默认识别“第X章/节”和 Chapter N",
+    )
+    chapter_source.add_argument(
+        "--points",
+        type=lambda value: [float(point.strip()) for point in value.split(",") if point.strip()],
+        metavar="秒数列表",
+        help="按逗号分隔的内部切分时间点，例如 30,60；起点和视频结尾会自动补齐",
+    )
+    chapters.add_argument(
+        "--chapter-pattern",
+        help="自定义章节标题正则表达式，仅与 --chapters 一起使用",
+    )
+    chapters.add_argument("--duration", type=float, help="视频时长（秒），默认由 ffprobe 读取")
+    chapters.add_argument("--dry-run", action="store_true", help="只显示切分计划，不导出文件")
+    chapters.add_argument("--font-size", type=int, default=40, help="视频烧录字幕字号，默认 40")
+    chapters.add_argument("--position", type=_position, default=8, help="字幕位置，默认距底边 8%%")
+    chapters.set_defaults(run=_chapters)
 
     crop = commands.add_parser("crop", help="调整横竖取景并导出视频，可按新画幅烧录字幕")
     crop.add_argument("video", help="输入视频文件")

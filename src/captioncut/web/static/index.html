@@ -75,6 +75,23 @@
     .segment input { width:100%; min-width:0; min-height:36px; border:1px solid var(--line); border-radius:7px; padding:6px; font-size:13px; }
     .segment textarea { min-height:56px; resize:vertical; border:1px solid var(--line); border-radius:7px; padding:7px; font:inherit; }
     .segment button { min-height:34px; padding:5px 7px; font-size:13px; }
+    .chapter-workspace { margin:14px; padding:14px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
+    .chapter-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
+    .chapter-heading h3 { margin:0; font-size:15px; }
+    .chapter-controls { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+    .chapter-controls label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .chapter-controls input,.chapter-controls select { min-height:38px; border:1px solid var(--line); border-radius:7px; padding:7px 9px; color:var(--ink); background:white; }
+    .chapter-controls input { width:min(280px,65vw); }
+    .chapter-list { display:grid; gap:8px; margin-top:12px; }
+    .chapter-row { display:grid; grid-template-columns:minmax(130px,1fr) 100px 100px auto; gap:8px; align-items:end; padding:9px; border:1px solid var(--line); border-radius:8px; background:white; }
+    .chapter-row label { display:grid; gap:4px; color:var(--muted); font-size:12px; }
+    .chapter-row input { width:100%; min-width:0; min-height:36px; border:1px solid var(--line); border-radius:6px; padding:6px; color:var(--ink); }
+    .chapter-row-actions { display:flex; gap:4px; }
+    .chapter-row-actions button { min-height:34px; padding:5px 7px; font-size:12px; }
+    .chapter-row-meta { grid-column:1 / -1; color:var(--muted); font-size:12px; }
+    .chapter-exports { display:grid; gap:7px; margin-top:12px; }
+    .chapter-export-item { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 10px; border-radius:7px; background:white; font-size:13px; }
+    .chapter-export-item a { color:var(--accent); }
     .empty { padding:36px 20px; text-align:center; color:var(--muted); }
     .hint { font-size:12px; color:var(--muted); }
     .gif-workspace { margin:14px 0; }
@@ -96,6 +113,7 @@
     @media(max-width:560px) { .crop-workspace { grid-template-columns:1fr; }.crop-final-viewport { width:min(100%,calc(360px * var(--crop-ratio, .5625))); }.crop-actions button { flex:1; } }
     @media(max-width:900px) { main { padding:15px; }.work { grid-template-columns:1fr; }.segment-list { max-height:none; } }
     @media(max-width:560px) { header { padding-inline:15px; }.toolbar { align-items:stretch; }.toolbar label { width:100%; }.segment { grid-template-columns:1fr 1fr 58px; }.cue-time { grid-template-columns:1fr; }.segment textarea { grid-column:span 2; grid-row:2; }.segment button { grid-column:3; grid-row:2; }.settings { align-items:stretch; }.clip-actions button { flex:1; }.style-heading { align-items:flex-start; flex-direction:column; }.preset-actions,.project-actions { width:100%; }.preset-actions label,.project-actions label,.preset-actions select,.project-actions select { width:100%; } }
+    @media(max-width:560px) { .chapter-row { grid-template-columns:1fr 1fr; }.chapter-row label:first-child,.chapter-row-meta { grid-column:1 / -1; }.chapter-row-actions { grid-column:1 / -1; }.chapter-controls label,.chapter-controls input,.chapter-controls select { width:100%; }.chapter-controls { align-items:stretch; } }
   </style>
 </head>
 <body>
@@ -219,6 +237,28 @@
           <button id="exportSrt" disabled>导出裁剪后 SRT</button>
           <button id="exportVideo" class="primary" disabled>导出带字幕视频</button>
         </div>
+        <section class="chapter-workspace" aria-labelledby="chapterHeading">
+          <div class="chapter-heading">
+            <h3 id="chapterHeading">按字幕拆分短片</h3>
+            <span id="chapterDuration" class="hint">选择视频和字幕后生成片段</span>
+          </div>
+          <div class="chapter-controls">
+            <label>生成方式
+              <select id="chapterMode" disabled>
+                <option value="chapters">识别章节标题</option>
+                <option value="points">指定分割时间</option>
+              </select>
+            </label>
+            <label id="chapterPointsLabel" hidden>分割时间（秒，以逗号分隔）
+              <input id="chapterPoints" type="text" placeholder="例如 30, 65.5, 120">
+            </label>
+            <button id="generateChapters" disabled>生成片段</button>
+            <button id="addChapter" disabled>新增片段</button>
+            <button id="exportChapters" class="primary" disabled>批量导出视频和字幕</button>
+          </div>
+          <div id="chapterList" class="chapter-list"><div class="empty">导入字幕后，可按章节标题或指定时间生成分段。</div></div>
+          <div id="chapterExports" class="chapter-exports" aria-live="polite"></div>
+        </section>
         <section class="audio-export" aria-label="导出完整音轨">
           <label for="audioFormat">音频格式
             <select id="audioFormat" disabled>
@@ -260,6 +300,15 @@
     const gifMeta = document.querySelector('#gifMeta');
     const gifDownload = document.querySelector('#gifDownload');
     const list = document.querySelector('#segments');
+    const chapterMode = document.querySelector('#chapterMode');
+    const chapterPointsLabel = document.querySelector('#chapterPointsLabel');
+    const chapterPoints = document.querySelector('#chapterPoints');
+    const generateChaptersButton = document.querySelector('#generateChapters');
+    const addChapterButton = document.querySelector('#addChapter');
+    const exportChaptersButton = document.querySelector('#exportChapters');
+    const chapterList = document.querySelector('#chapterList');
+    const chapterDuration = document.querySelector('#chapterDuration');
+    const chapterExports = document.querySelector('#chapterExports');
     const styleControls = {
       font_family: document.querySelector('#styleFontFamily'),
       font_size: document.querySelector('#styleFontSize'),
@@ -275,6 +324,10 @@
     const projectSelect = document.querySelector('#projectSelect');
     let videoName = '';
     let segments = [];
+    let chapterSegments = [];
+    let chapterPreviewEnd = 0;
+    let chapterBusy = false;
+    let chapterRequestToken = 0;
     let gifPreviewEnd = 0;
     let audioDurationSeconds = null;
     let audioInfoError = '';
@@ -507,6 +560,8 @@
       const project = await request(`/api/project?video=${encodeURIComponent(videoKey)}`);
       if (token !== projectLoadToken) return;
       videoName = project.video;
+      segments = [];
+      resetChapters();
       video.src = mediaUrl;
       video.load();
       loadAudioInfo(videoName);
@@ -522,6 +577,227 @@
       await refreshProjects(videoName);
       scheduleProjectSave();
       report(`已打开项目“${project.name}”，共 ${segments.length} 条字幕。`);
+    }
+
+    function clearChapterExports() {
+      chapterExports.replaceChildren();
+    }
+
+    function resetChapters() {
+      chapterRequestToken += 1;
+      chapterSegments = [];
+      chapterPreviewEnd = 0;
+      clearChapterExports();
+      renderChapterList();
+    }
+
+    function parsedChapterPoints() {
+      const entries = chapterPoints.value.split(',').map(value => value.trim());
+      if (!entries.length || entries.some(value => !value)) return [];
+      return entries.map(Number);
+    }
+
+    function validChapterSegment(segment) {
+      if (segment.start === null || segment.start === '' || segment.end === null || segment.end === '') return false;
+      const start = Number(segment.start);
+      const end = Number(segment.end);
+      const duration = Number(video.duration);
+      return Boolean(String(segment.title || '').trim())
+        && Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start
+        && (!Number.isFinite(duration) || duration <= 0 || end <= duration);
+    }
+
+    function updateChapterSummary() {
+      const total = chapterSegments.reduce((sum, segment) => {
+        const start = Number(segment.start);
+        const end = Number(segment.end);
+        return sum + (Number.isFinite(start) && Number.isFinite(end) && end > start ? end - start : 0);
+      }, 0);
+      chapterDuration.textContent = chapterSegments.length
+        ? `${chapterSegments.length} 个片段 · 总时长 ${total.toFixed(2)} 秒`
+        : (videoName ? '生成或新增片段以开始预览' : '选择视频和字幕后生成片段');
+
+      chapterList.querySelectorAll('.chapter-row-meta').forEach((meta, index) => {
+        const segment = chapterSegments[index];
+        if (!segment) return;
+        const duration = Number(segment.end) - Number(segment.start);
+        const valid = validChapterSegment(segment);
+        meta.parentElement.querySelector('.chapter-preview').disabled = chapterBusy || !valid;
+        meta.textContent = valid
+          ? `第 ${index + 1} 段 · ${duration.toFixed(2)} 秒`
+          : `第 ${index + 1} 段 · 请检查名称和起止时间`;
+        meta.style.color = valid ? '' : '#b42318';
+      });
+    }
+
+    function updateChapterControls() {
+      const points = parsedChapterPoints();
+      const pointsValid = points.length > 0 && points.every(point => Number.isFinite(point) && point > 0
+        && (!Number.isFinite(video.duration) || video.duration <= 0 || point < video.duration));
+      chapterMode.disabled = !videoName || chapterBusy;
+      chapterPointsLabel.hidden = chapterMode.value !== 'points';
+      chapterPoints.disabled = !videoName || chapterMode.value !== 'points' || chapterBusy;
+      generateChaptersButton.disabled = !videoName || chapterBusy
+        || (chapterMode.value === 'chapters' ? segments.length === 0 : !pointsValid);
+      const durationReady = Number.isFinite(video.duration) && video.duration > 0;
+      addChapterButton.disabled = !videoName || !durationReady || chapterBusy;
+      exportChaptersButton.disabled = !videoName || chapterBusy || chapterSegments.length === 0
+        || !chapterSegments.every(validChapterSegment);
+      updateChapterSummary();
+    }
+
+    function renderChapterList() {
+      if (!chapterSegments.length) {
+        chapterList.innerHTML = '<div class="empty">导入字幕后，可按章节标题或指定时间生成分段。</div>';
+        updateChapterControls();
+        return;
+      }
+
+      chapterList.replaceChildren(...chapterSegments.map((segment, index) => {
+        const row = document.createElement('div');
+        row.className = 'chapter-row';
+
+        const titleLabel = document.createElement('label');
+        titleLabel.textContent = '片段名称';
+        const title = document.createElement('input');
+        title.type = 'text';
+        title.maxLength = 120;
+        title.value = segment.title || '';
+        title.setAttribute('aria-label', `第 ${index + 1} 个片段名称`);
+        title.disabled = chapterBusy;
+        title.addEventListener('input', () => {
+          segment.title = title.value;
+          chapterPreviewEnd = 0;
+          clearChapterExports();
+          updateChapterControls();
+        });
+        titleLabel.append(title);
+
+        const startLabel = document.createElement('label');
+        startLabel.textContent = '开始（秒）';
+        const start = document.createElement('input');
+        start.type = 'number';
+        start.min = '0';
+        start.step = '0.01';
+        start.value = segment.start !== null && segment.start !== '' && Number.isFinite(Number(segment.start))
+          ? Number(segment.start).toFixed(2) : '';
+        start.setAttribute('aria-label', `第 ${index + 1} 个片段开始时间（秒）`);
+        start.disabled = chapterBusy;
+        start.addEventListener('input', () => {
+          segment.start = start.value === '' ? null : Number(start.value);
+          chapterPreviewEnd = 0;
+          clearChapterExports();
+          updateChapterControls();
+        });
+        startLabel.append(start);
+
+        const endLabel = document.createElement('label');
+        endLabel.textContent = '结束（秒）';
+        const end = document.createElement('input');
+        end.type = 'number';
+        end.min = '0';
+        end.step = '0.01';
+        end.value = segment.end !== null && segment.end !== '' && Number.isFinite(Number(segment.end))
+          ? Number(segment.end).toFixed(2) : '';
+        end.setAttribute('aria-label', `第 ${index + 1} 个片段结束时间（秒）`);
+        end.disabled = chapterBusy;
+        end.addEventListener('input', () => {
+          segment.end = end.value === '' ? null : Number(end.value);
+          chapterPreviewEnd = 0;
+          clearChapterExports();
+          updateChapterControls();
+        });
+        endLabel.append(end);
+
+        const actions = document.createElement('div');
+        actions.className = 'chapter-row-actions';
+        const preview = document.createElement('button');
+        preview.className = 'chapter-preview';
+        preview.textContent = '预览片段';
+        preview.disabled = chapterBusy || !validChapterSegment(segment);
+        preview.addEventListener('click', () => {
+          if (chapterBusy || !validChapterSegment(segment)) return;
+          gifPreviewEnd = 0;
+          chapterPreviewEnd = Number(segment.end);
+          video.currentTime = Number(segment.start);
+          video.play().catch(() => report('无法播放所选片段，请检查浏览器媒体解码支持。', true));
+        });
+        const moveUp = document.createElement('button');
+        moveUp.textContent = '↑';
+        moveUp.title = '上移';
+        moveUp.setAttribute('aria-label', `第 ${index + 1} 个片段上移`);
+        moveUp.disabled = chapterBusy || index === 0;
+        moveUp.addEventListener('click', () => moveChapter(index, -1));
+        const moveDown = document.createElement('button');
+        moveDown.textContent = '↓';
+        moveDown.title = '下移';
+        moveDown.setAttribute('aria-label', `第 ${index + 1} 个片段下移`);
+        moveDown.disabled = chapterBusy || index === chapterSegments.length - 1;
+        moveDown.addEventListener('click', () => moveChapter(index, 1));
+        const remove = document.createElement('button');
+        remove.textContent = '删除';
+        remove.setAttribute('aria-label', `删除第 ${index + 1} 个片段`);
+        remove.disabled = chapterBusy;
+        remove.addEventListener('click', () => {
+          chapterSegments.splice(index, 1);
+          clearChapterExports();
+          renderChapterList();
+        });
+        actions.append(preview, moveUp, moveDown, remove);
+
+        const meta = document.createElement('div');
+        meta.className = 'chapter-row-meta';
+        row.append(titleLabel, startLabel, endLabel, actions, meta);
+        return row;
+      }));
+      updateChapterControls();
+    }
+
+    function moveChapter(index, direction) {
+      const target = index + direction;
+      if (target < 0 || target >= chapterSegments.length) return;
+      [chapterSegments[index], chapterSegments[target]] = [chapterSegments[target], chapterSegments[index]];
+      clearChapterExports();
+      renderChapterList();
+    }
+
+    async function generateChapters() {
+      const mode = chapterMode.value;
+      const points = mode === 'points' ? parsedChapterPoints() : [];
+      const requestedVideo = videoName;
+      if (mode === 'chapters' && !segments.length) {
+        report('请先导入包含章节标题的 SRT 字幕。', true);
+        return;
+      }
+      if (mode === 'points' && (!points.length || points.some(point => !Number.isFinite(point) || point <= 0))) {
+        report('请输入有效的分割时间，多个时间点以逗号分隔。', true);
+        return;
+      }
+
+      chapterBusy = true;
+      const requestToken = ++chapterRequestToken;
+      renderChapterList();
+      report('正在根据字幕时间生成片段…');
+      try {
+        const result = await request('/api/subtitle-chapters/generate', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ video: videoName, subtitles: segments, mode, offset: offsetValue(), ...(mode === 'points' ? { points } : {}) })
+        });
+        if (requestToken !== chapterRequestToken || requestedVideo !== videoName) return;
+        chapterSegments = result.segments.map(segment => ({
+          title: String(segment.title || ''),
+          start: Number(segment.start),
+          end: Number(segment.end)
+        }));
+        clearChapterExports();
+        renderChapterList();
+        report(`已生成 ${chapterSegments.length} 个片段，可调整时间和名称后预览。`);
+      } catch (error) {
+        if (requestToken === chapterRequestToken) report(error.message, true);
+      } finally {
+        chapterBusy = false;
+        renderChapterList();
+      }
     }
 
     function render() {
@@ -557,6 +833,7 @@
       exportSrtButton.disabled = !enabled;
       exportVideoButton.disabled = !enabled;
       updatePreview();
+      updateChapterControls();
     }
 
     videoInput.addEventListener('change', async () => {
@@ -569,6 +846,8 @@
           window.clearTimeout(projectSaveTimer);
           await saveProject();
         videoName = result.video;
+        segments = [];
+        resetChapters();
         video.src = result.url;
         video.load();
         loadAudioInfo(videoName);
@@ -598,6 +877,7 @@
         const form = new FormData(); form.append('file', file);
         const result = await request('/api/subtitles/import', { method: 'POST', body: form });
         segments = result.segments;
+        resetChapters();
         render();
         scheduleProjectSave();
         report(`已导入 ${result.name}，共 ${segments.length} 条字幕。`);
@@ -624,16 +904,75 @@
     video.addEventListener('loadedmetadata', () => {
       updateGifControls();
       updatePreview();
+      updateChapterControls();
     });
     video.addEventListener('timeupdate', () => {
       if (gifPreviewEnd && video.currentTime >= gifPreviewEnd) {
         video.pause();
         gifPreviewEnd = 0;
       }
+      if (chapterPreviewEnd && video.currentTime >= chapterPreviewEnd) {
+        video.pause();
+        chapterPreviewEnd = 0;
+      }
+    });
+    chapterMode.addEventListener('change', updateChapterControls);
+    chapterPoints.addEventListener('input', updateChapterControls);
+    generateChaptersButton.addEventListener('click', generateChapters);
+    addChapterButton.addEventListener('click', () => {
+      const duration = Number(video.duration);
+      if (!videoName || !Number.isFinite(duration) || duration <= 0) return;
+      const start = Math.min(video.currentTime, Math.max(0, duration - 0.01));
+      chapterSegments.push({
+        title: `片段 ${String(chapterSegments.length + 1).padStart(2, '0')}`,
+        start,
+        end: duration
+      });
+      clearChapterExports();
+      renderChapterList();
+      chapterList.lastElementChild?.querySelector('input')?.focus();
+    });
+    exportChaptersButton.addEventListener('click', async () => {
+      if (!chapterSegments.length || !chapterSegments.every(validChapterSegment)) return;
+      chapterBusy = true;
+      const requestToken = ++chapterRequestToken;
+      const requestedVideo = videoName;
+      renderChapterList();
+      report('正在批量切分视频并导出匹配字幕…');
+      try {
+        const result = await request('/api/subtitle-chapters/export', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            video: videoName,
+            subtitles: segments,
+            segments: chapterSegments,
+            offset: offsetValue(),
+            style: currentStyle()
+          })
+        });
+        if (requestToken !== chapterRequestToken || requestedVideo !== videoName) return;
+        download(result.url);
+        chapterExports.replaceChildren();
+        const item = document.createElement('div');
+        item.className = 'chapter-export-item';
+        const link = document.createElement('a');
+        link.href = result.url;
+        link.download = result.name;
+        link.textContent = `下载 ${result.name}`;
+        item.append(link);
+        chapterExports.append(item);
+        report(`已导出 ${chapterSegments.length} 个视频片段及对应字幕：${result.name}`);
+      } catch (error) {
+        if (requestToken === chapterRequestToken) report(error.message, true);
+      } finally {
+        chapterBusy = false;
+        renderChapterList();
+      }
     });
     gifStartRange.addEventListener('input', () => syncGifRange('start'));
     gifEndRange.addEventListener('input', () => syncGifRange('end'));
     gifPreviewButton.addEventListener('click', () => {
+      chapterPreviewEnd = 0;
       gifPreviewEnd = Number(gifEndRange.value);
       video.currentTime = Number(gifStartRange.value);
       video.play().catch(() => report('无法播放所选片段，请检查浏览器媒体解码支持。', true));
