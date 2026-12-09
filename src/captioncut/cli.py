@@ -114,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    serve = commands.add_parser("serve", help="启动本地视频与字幕工作台（含 GIF 导出）")
+    serve = commands.add_parser("serve", help="启动本地视频字幕剪辑台")
     serve.add_argument("--host", default="127.0.0.1", help="网页监听地址，默认 127.0.0.1")
     serve.add_argument("--port", type=int, default=8765, help="网页监听端口，默认 8765")
     serve.add_argument("--workspace", help="项目文件目录，默认当前目录下的 .captioncut")

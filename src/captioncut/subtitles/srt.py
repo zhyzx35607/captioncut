@@ -51,12 +51,16 @@ def _time_to_seconds(value: str) -> float:
     )
 
 
-def _seconds_to_time(value: float) -> str:
-    total_millis = max(0, round(float(value) * 1000))
+def _milliseconds_to_time(total_millis: int) -> str:
+    total_millis = max(0, total_millis)
     hours, remainder = divmod(total_millis, 3_600_000)
     minutes, remainder = divmod(remainder, 60_000)
     seconds, millis = divmod(remainder, 1000)
     return f"{hours:02d}:{minutes:02d}:{seconds:02d},{millis:03d}"
+
+
+def _seconds_to_milliseconds(value: float) -> int:
+    return max(0, round(float(value) * 1000))
 
 
 def parse_srt(content: str) -> list[SubtitleCue]:
@@ -97,8 +101,10 @@ def serialize_srt(cues: Iterable[SubtitleCue]) -> str:
 
     blocks = []
     for index, cue in enumerate(cues, 1):
+        start = _seconds_to_milliseconds(cue.start)
+        end = max(start + 1, _seconds_to_milliseconds(cue.end))
         blocks.append(
-            f"{index}\n{_seconds_to_time(cue.start)} --> {_seconds_to_time(cue.end)}\n{cue.text.strip()}"
+            f"{index}\n{_milliseconds_to_time(start)} --> {_milliseconds_to_time(end)}\n{cue.text.strip()}"
         )
     return "\n\n".join(blocks) + ("\n" if blocks else "")
 

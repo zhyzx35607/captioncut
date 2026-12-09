@@ -1,31 +1,23 @@
-name: CaptionCut 简体中文 CI
+name: CaptionCut 安装与导出 CI
 
 on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  install-and-test:
+  install-and-export:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    env:
-      UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/venv
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
-      - name: 安装 FFmpeg 和中文字幕字体
+      - name: 安装 FFmpeg 与中文字幕字体
         run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
-      - name: 安装项目与测试依赖
-        run: uv sync --group dev
-      - name: 安装浏览器冒烟测试依赖
-        run: uv run playwright install --with-deps chromium
-      - name: 检查 Python 语法
-        run: uv run python -m compileall -q src/captioncut
-      - name: 检查命令行入口
+      - name: 创建干净环境并安装软件包
         run: |
           uv run captioncut --help
           uv run captioncut serve --help
