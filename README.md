@@ -6,6 +6,7 @@ CaptionCut 是一款在本机运行的视频字幕剪辑工具。选择视频并
 
 - 本地网页预览视频，导入并逐条编辑 SRT 字幕。
 - 通过播放、时间定位和字幕列表跳转到对应画面。
+- 按字幕章节标题或播放位置创建短片段，编辑名称、起止时间和顺序，逐段预览后批量导出视频及对应 SRT。
 - 调整字幕整体偏移和视频片段起止时间，并编辑字体、字号、文字颜色、描边、背景与屏幕位置。
 - 按 SRT 中的章节标题或指定时间点生成片段，可编辑名称和起止时间、调整顺序、逐段预览，再批量导出视频与匹配字幕。
 - 保存、重命名、删除字幕样式预设，并将预设快速应用到其他视频项目。
@@ -136,10 +137,10 @@ captioncut audio-export examples/audio_export/sample.mp4 \
   --output /tmp/captioncut-audio-demo.m4a --format aac
 ```
 
-批量处理时，将多个输入文件传给命令，并把输出目录传给 `-o`；每个音频文件会按源视频文件名生成：
+批量处理时，可把视频目录传给命令，并把输出目录传给 `-o`。命令会扫描输入目录的第一层，每个音频文件按源视频文件名生成：
 
 ```bash
-captioncut audio-export clips/*.mp4 clips/*.mov \
+captioncut audio-export clips/ \
   --output exported-audio/ --format mp3
 ```
 
