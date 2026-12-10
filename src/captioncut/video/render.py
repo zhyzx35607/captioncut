@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from ..audio_fade import AudioFadeError, audio_fade_filter
+from ..audio_ducking import AudioDuckingError, audio_ducking_graph, probe_audio_streams
 from ..subtitle_styles import normalize_style
 
 
@@ -268,6 +269,9 @@ def render_video(
     style: Mapping[str, object] | None = None,
     audio_fade_in: float = 0,
     audio_fade_out: float = 0,
+    duck_voice_track: int | None = None,
+    duck_amount_db: float = 12,
+    duck_recovery_seconds: float = 0.6,
 ) -> Path:
     """裁剪并导出 H.264/AAC 视频，可按时间范围将字幕烧录进画面。
 
@@ -297,6 +301,22 @@ def render_video(
         audio_filter = audio_fade_filter(clip_end - clip_start, audio_fade_in, audio_fade_out)
     except AudioFadeError as error:
         raise VideoError(str(error)) from error
+    duck_graph = None
+    if duck_voice_track is not None:
+        try:
+            audio_streams = probe_audio_streams(source)
+            music_tracks = [stream.index for stream in audio_streams if stream.index != duck_voice_track]
+            duck_graph = audio_ducking_graph(
+                duck_voice_track,
+                music_tracks,
+                duck_amount_db,
+                duck_recovery_seconds,
+                output_label="audio_ducked_base" if audio_filter else "audio_ducked",
+            )
+        except AudioDuckingError as error:
+            raise VideoError(str(error)) from error
+        if audio_filter:
+            duck_graph += f";[audio_ducked_base]{audio_filter}[audio_ducked]"
     if not isinstance(font_size, int) or not 8 <= font_size <= 200:
         raise VideoError("字号必须是 8 到 200 之间的整数。")
     if isinstance(position, str):
@@ -325,11 +345,13 @@ def render_video(
             f"{clip_end - clip_start:.3f}",
             "-map",
             "0:v:0",
-            "-map",
-            "0:a?",
         ]
     )
-    if audio_filter:
+    if duck_graph:
+        command.extend(["-filter_complex", duck_graph, "-map", "[audio_ducked]"])
+    else:
+        command.extend(["-map", "0:a?"])
+    if audio_filter and not duck_graph:
         command.extend(["-af", audio_filter])
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{target.stem}-", suffix=target.suffix or ".mp4", dir=target.parent

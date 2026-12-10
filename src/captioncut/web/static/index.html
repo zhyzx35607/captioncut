@@ -96,6 +96,15 @@
     .audio-fade-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; grid-column:1 / -1; }
     .audio-fade audio { width:min(100%,460px); }
     .audio-fade-status { flex:1 1 100%; margin:0; color:var(--muted); font-size:13px; }
+    .audio-ducking { display:grid; grid-template-columns:repeat(3,minmax(130px,1fr)); gap:10px; margin:0 14px 14px; padding:12px; background:#f7faf8; border:1px solid var(--line); border-radius:9px; }
+    .audio-ducking-heading,.audio-ducking-summary,.audio-ducking-actions { grid-column:1 / -1; }
+    .audio-ducking-heading h3 { margin:0 0 3px; font-size:15px; }
+    .audio-ducking-heading p,.audio-ducking-summary { margin:0; color:var(--muted); font-size:13px; }
+    .audio-ducking label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .audio-ducking input,.audio-ducking select { width:100%; }
+    .audio-ducking-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+    .audio-ducking audio { width:min(100%,460px); }
+    .audio-ducking-status { flex:1 1 100%; margin:0; color:var(--muted); font-size:13px; }
     .settings { margin:14px 0; padding:12px 14px; }
     .audio-export { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin:0 14px 14px; padding:12px; background:#f7faf8; border:1px solid var(--line); border-radius:9px; }
     .audio-export label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
@@ -342,6 +351,27 @@
             <p id="audioFadePreviewStatus" class="audio-fade-status" aria-live="polite">导入视频后，可按当前片段范围生成处理后的音频试听。</p>
           </div>
         </section>
+        <section class="audio-ducking" aria-labelledby="audioDuckingHeading">
+          <div class="audio-ducking-heading">
+            <h3 id="audioDuckingHeading">旁白出现时压低背景音乐</h3>
+            <p>选择旁白所在音轨；旁白保持原音量，其余音轨在说话时降低并平滑恢复。压低强度通过侧链压缩控制，实际衰减会随旁白响度变化。</p>
+          </div>
+          <label for="duckVoiceTrack">旁白/主音轨
+            <select id="duckVoiceTrack" disabled><option value="0">导入视频后读取音轨</option></select>
+          </label>
+          <label for="duckAmountDb">压低强度（dB）
+            <input id="duckAmountDb" type="number" min="0" max="30" step="1" value="12" disabled>
+          </label>
+          <label for="duckRecoverySeconds">恢复速度（秒）
+            <input id="duckRecoverySeconds" type="number" min="0.05" max="9" step="0.05" value="0.6" disabled>
+          </label>
+          <p id="audioDuckingSummary" class="audio-ducking-summary" aria-live="polite">导入含有独立旁白和背景音乐音轨的视频后可设置自动压低。</p>
+          <div class="audio-ducking-actions">
+            <button id="audioDuckingPreviewButton" disabled>试听自动压低</button>
+            <audio id="audioDuckingPreviewPlayer" controls preload="none" aria-label="自动压低后的片段音频试听" hidden></audio>
+            <p id="audioDuckingPreviewStatus" class="audio-ducking-status" role="status" aria-live="polite">试听会使用当前片段范围和所示参数。</p>
+          </div>
+        </section>
         <div class="settings" aria-label="字幕样式与时间">
           <label>整体偏移（秒）<input id="offset" type="number" step="0.05" value="0"></label>
           <span class="hint">正偏移延后字幕，负偏移提前字幕。</span>
@@ -462,6 +492,13 @@
     const audioFadePreviewButton = document.querySelector('#audioFadePreviewButton');
     const audioFadePreviewPlayer = document.querySelector('#audioFadePreviewPlayer');
     const audioFadePreviewStatus = document.querySelector('#audioFadePreviewStatus');
+    const duckVoiceTrack = document.querySelector('#duckVoiceTrack');
+    const duckAmountDb = document.querySelector('#duckAmountDb');
+    const duckRecoverySeconds = document.querySelector('#duckRecoverySeconds');
+    const audioDuckingSummary = document.querySelector('#audioDuckingSummary');
+    const audioDuckingPreviewButton = document.querySelector('#audioDuckingPreviewButton');
+    const audioDuckingPreviewPlayer = document.querySelector('#audioDuckingPreviewPlayer');
+    const audioDuckingPreviewStatus = document.querySelector('#audioDuckingPreviewStatus');
     const clipStartInput = document.querySelector('#clipStart');
     const clipEndInput = document.querySelector('#clipEnd');
     const gifStartRange = document.querySelector('#gifStartRange');
@@ -535,7 +572,10 @@
     let audioDurationSeconds = null;
     let audioInfoError = '';
     let audioInfoToken = 0;
+    let audioTracks = [];
+    let audioTracksToken = 0;
     let audioFadePreviewToken = 0;
+    let audioDuckingPreviewToken = 0;
     let videoExportBusy = false;
     let presets = [];
     let defaultPresetId = null;
@@ -601,6 +641,119 @@
       }
       if (token === audioInfoToken && videoKey === videoName) updateAudioSummary();
     }
+
+    function audioDuckingOptions() {
+      return {
+        duck_voice_track: Number(duckVoiceTrack.value || 0),
+        duck_amount_db: duckAmountDb.value === '' ? 12 : Number(duckAmountDb.value),
+        duck_recovery_seconds: duckRecoverySeconds.value === '' ? 0.6 : Number(duckRecoverySeconds.value)
+      };
+    }
+
+    function updateAudioDuckingControls() {
+      const available = Boolean(videoName) && audioTracks.length > 1;
+      const values = audioDuckingOptions();
+      const valid = duckVoiceTrack.value !== '' && duckAmountDb.value !== '' && duckRecoverySeconds.value !== ''
+        && Number.isInteger(values.duck_voice_track)
+        && Number.isFinite(values.duck_amount_db) && values.duck_amount_db >= 0 && values.duck_amount_db <= 30
+        && Number.isFinite(values.duck_recovery_seconds) && values.duck_recovery_seconds >= 0.05 && values.duck_recovery_seconds <= 9;
+      duckVoiceTrack.disabled = !available;
+      duckAmountDb.disabled = !available;
+      duckRecoverySeconds.disabled = !available;
+      audioDuckingPreviewButton.disabled = !available || !valid;
+      if (audioTracks.length < 2) {
+        audioDuckingSummary.textContent = videoName
+          ? '需要至少两条独立音轨，才能保留旁白并自动压低其他音轨。'
+          : '导入含有独立旁白和背景音乐音轨的视频后可设置自动压低。';
+        return;
+      }
+      const voice = audioTracks.find(track => Number(track.index) === values.duck_voice_track);
+      const voiceLabel = voice ? voice.label : '未选择音轨';
+      audioDuckingSummary.textContent = `旁白：${voiceLabel} · 压低强度 ${values.duck_amount_db} dB · 结束后 ${values.duck_recovery_seconds} 秒恢复`;
+    }
+
+    function clearAudioDuckingPreview() {
+      audioDuckingPreviewToken++;
+      audioDuckingPreviewPlayer.pause();
+      audioDuckingPreviewPlayer.removeAttribute('src');
+      audioDuckingPreviewPlayer.load();
+      audioDuckingPreviewPlayer.hidden = true;
+      audioDuckingPreviewStatus.textContent = '试听会使用当前片段范围和所示参数。';
+      updateAudioDuckingControls();
+    }
+
+    async function loadAudioTracks(videoKey, preferredIndex = 0) {
+      const token = ++audioTracksToken;
+      audioTracks = [];
+      duckVoiceTrack.replaceChildren(new Option('正在读取音轨…', ''));
+      duckVoiceTrack.disabled = true;
+      duckAmountDb.disabled = true;
+      duckRecoverySeconds.disabled = true;
+      clearAudioDuckingPreview();
+      try {
+        const result = await request(`/api/audio-tracks?video=${encodeURIComponent(videoKey)}`);
+        if (token !== audioTracksToken || videoKey !== videoName) return;
+        audioTracks = (result.tracks || []).map(track => ({ ...track, index: Number(track.index) }));
+        duckVoiceTrack.replaceChildren(...audioTracks.map(track => new Option(track.label, String(track.index))));
+        if (!audioTracks.length) duckVoiceTrack.add(new Option('未检测到音轨', ''));
+        const preferred = Number(preferredIndex);
+        duckVoiceTrack.value = audioTracks.some(track => track.index === preferred)
+          ? String(preferred)
+          : (audioTracks.length ? String(audioTracks[0].index) : '');
+        updateAudioDuckingControls();
+      } catch (error) {
+        if (token !== audioTracksToken || videoKey !== videoName) return;
+        duckVoiceTrack.replaceChildren(new Option('读取音轨失败', ''));
+        audioTracks = [];
+        updateAudioDuckingControls();
+        audioDuckingSummary.textContent = `无法读取音轨：${error.message}`;
+      }
+    }
+
+    audioDuckingPreviewButton.addEventListener('click', async () => {
+      if (!videoName || audioTracks.length < 2) return;
+      const token = ++audioDuckingPreviewToken;
+      audioDuckingPreviewButton.disabled = true;
+      audioDuckingPreviewPlayer.pause();
+      audioDuckingPreviewPlayer.hidden = true;
+      audioDuckingPreviewStatus.textContent = '正在生成自动压低试听…';
+      try {
+        const result = await request('/api/audio-ducking/preview', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            video: videoName,
+            start: clipStartInput.value,
+            end: clipEndInput.value,
+            ...audioDuckingOptions()
+          })
+        });
+        if (token !== audioDuckingPreviewToken) return;
+        audioDuckingPreviewPlayer.src = result.url;
+        audioDuckingPreviewPlayer.hidden = false;
+        audioDuckingPreviewPlayer.load();
+        audioDuckingPreviewStatus.textContent = '试听已就绪，点击播放收听。';
+      } catch (error) {
+        if (token === audioDuckingPreviewToken) {
+          audioDuckingPreviewStatus.textContent = `试听生成失败：${error.message}`;
+          report(error.message, true);
+        }
+      } finally {
+        if (token === audioDuckingPreviewToken) updateAudioDuckingControls();
+      }
+    });
+
+    audioDuckingPreviewPlayer.addEventListener('play', () => video.pause());
+    video.addEventListener('play', () => audioDuckingPreviewPlayer.pause());
+    duckVoiceTrack.addEventListener('change', () => {
+      clearAudioDuckingPreview();
+      updateAudioDuckingControls();
+      scheduleProjectSave();
+    });
+    [duckAmountDb, duckRecoverySeconds].forEach(input => input.addEventListener('input', () => {
+      clearAudioDuckingPreview();
+      scheduleProjectSave();
+    }));
+    [clipStartInput, clipEndInput].forEach(input => input.addEventListener('input', clearAudioDuckingPreview));
 
     async function request(url, options) {
       const response = await fetch(url, options);
@@ -1442,8 +1595,15 @@
         chapters,
         offset: offsetValue(),
         style: currentStyle(),
+        ...audioDuckingOptions(),
         reframe: window.captionCutCropState.getReframe?.() || window.captionCutCropState.pendingReframe
       };
+    }
+
+    async function restoreAudioDuckingSettings(project) {
+      duckAmountDb.value = project.duck_amount_db ?? 12;
+      duckRecoverySeconds.value = project.duck_recovery_seconds ?? 0.6;
+      await loadAudioTracks(videoName, project.duck_voice_track ?? 0);
     }
 
     function restoreProjectReframe(settings) {
@@ -1486,6 +1646,8 @@
       video.load();
       window.dispatchEvent(new Event('captioncut:video-changed'));
       loadAudioInfo(videoName);
+      clearAudioDuckingPreview();
+      await restoreAudioDuckingSettings(project);
       document.querySelector('#projectName').value = project.name;
       document.querySelector('#offset').value = project.offset;
       segments = project.segments;
@@ -1802,6 +1964,7 @@
         updateGifControls();
         clearGifResult();
         const project = await request(`/api/project?video=${encodeURIComponent(result.video)}`);
+        await restoreAudioDuckingSettings(project);
         document.querySelector('#projectName').value = project.name || result.name.replace(/\.[^.]+$/, '');
         document.querySelector('#offset').value = project.offset;
         segments = project.segments;
@@ -2085,7 +2248,7 @@
       try {
         const result = await request('/api/video/export', {
           method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ ...exportOptions(), ...audioFadeOptions() })
+          body: JSON.stringify({ ...exportOptions(), ...audioFadeOptions(), ...audioDuckingOptions() })
         });
         download(result.url);
         report(`${hasSubtitles ? '带字幕视频' : '视频'}已导出：${result.name}`);

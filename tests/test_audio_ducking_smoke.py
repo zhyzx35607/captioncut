@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+import socket
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urljoin
+from urllib.request import Request, urlopen
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _make_two_track_video(path: Path) -> None:
+    """Create a short playable video with a 1 kHz voice cue over continuous music."""
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "color=c=0x203040:s=320x180:r=24:d=3",
+            "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:duration=1",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+            "-filter_complex",
+            "[1:a]volume=0.8,adelay=800|800,apad=whole_dur=3,atrim=duration=3[voice];"
+            "[2:a]volume=0.35[music]",
+            "-map", "0:v:0", "-map", "[voice]", "-map", "[music]",
+            "-t", "3", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def _post_json(base_url: str, endpoint: str, value: dict[str, object], timeout: int = 60) -> dict:
+    request = Request(
+        urljoin(base_url, endpoint),
+        data=json.dumps(value).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read())
+
+
+def _get_json(base_url: str, endpoint: str) -> dict:
+    with urlopen(urljoin(base_url, endpoint), timeout=30) as response:
+        return json.loads(response.read())
+
+
+def _upload(base_url: str, path: Path) -> str:
+    boundary = "----CaptionCutDuckingSmoke"
+    body = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{path.name}"\r\n'
+        "Content-Type: video/mp4\r\n\r\n"
+    ).encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    request = Request(
+        urljoin(base_url, "/api/upload"),
+        data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        method="POST",
+    )
+    with urlopen(request, timeout=30) as response:
+        return json.loads(response.read())["video"]
+
+
+def _download(base_url: str, result: dict, target: Path) -> Path:
+    with urlopen(urljoin(base_url, result["url"]), timeout=30) as response:
+        target.write_bytes(response.read())
+    assert target.is_file() and target.stat().st_size > 0
+    return target
+
+
+def _music_rms(path: Path, start: float, end: float) -> float:
+    audio = subprocess.check_output(
+        [
+            "ffmpeg", "-v", "error", "-i", str(path), "-vn",
+            "-af", "bandpass=f=440:width_type=h:width=100,aresample=48000",
+            "-ac", "1", "-f", "f32le", "pipe:1",
+        ]
+    )
+    samples = [sample for (sample,) in struct.iter_unpack("<f", audio)]
+    window = samples[int(start * 48000):int(end * 48000)]
+    assert window
+    return math.sqrt(sum(sample * sample for sample in window) / len(window))
+
+
+def _assert_ducked_music(path: Path) -> None:
+    # The voice occupies 0.8–1.8s. A band-pass isolates the 440 Hz music under it.
+    before = _music_rms(path, 0.35, 0.65)
+    during = _music_rms(path, 1.15, 1.45)
+    after = _music_rms(path, 2.45, 2.75)
+    assert before > 0.02
+    assert during < before * 0.6
+    assert after > during * 1.8
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "null", "-"],
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_web_previews_and_exports_ducked_background_music(tmp_path: Path) -> None:
+    source = tmp_path / "voice-and-music.mp4"
+    _make_two_track_video(source)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = os.pathsep.join(
+        filter(None, (str(ROOT / "src"), environment.get("PYTHONPATH", "")))
+    )
+    server = subprocess.Popen(
+        [
+            sys.executable, "-m", "captioncut", "serve", "--host", "127.0.0.1",
+            "--port", str(port), "--workspace", str(tmp_path / "workspace"),
+        ],
+        cwd=ROOT,
+        env=environment,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + 20
+        while True:
+            if server.poll() is not None:
+                raise AssertionError("CaptionCut 服务未能启动")
+            try:
+                with urlopen(base_url, timeout=0.5) as response:
+                    response.read(1)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+
+        video = _upload(base_url, source)
+        tracks = _get_json(base_url, f"/api/audio-tracks?video={video}")["tracks"]
+        assert [track["index"] for track in tracks] == [0, 1]
+        options = {
+            "video": video,
+            "start": 0,
+            "end": 3,
+            "duck_voice_track": 0,
+            "duck_amount_db": 18,
+            "duck_recovery_seconds": 0.5,
+        }
+        saved = _post_json(base_url, "/api/project", {
+            "video": video,
+            "duck_voice_track": options["duck_voice_track"],
+            "duck_amount_db": options["duck_amount_db"],
+            "duck_recovery_seconds": options["duck_recovery_seconds"],
+        })
+        restored = _get_json(base_url, f"/api/project?video={video}")
+        for key in ("duck_voice_track", "duck_amount_db", "duck_recovery_seconds"):
+            assert saved[key] == restored[key] == options[key]
+
+        preview = _post_json(base_url, "/api/audio-ducking/preview", options)
+        preview_file = _download(base_url, preview, tmp_path / "ducking-preview.m4a")
+        _assert_ducked_music(preview_file)
+
+        export = _post_json(
+            base_url,
+            "/api/video/export",
+            {**options, "segments": []},
+        )
+        export_file = _download(base_url, export, tmp_path / "ducking-export.mp4")
+        metadata = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
+            "-of", "json", str(export_file),
+        ]))
+        assert {stream["codec_type"] for stream in metadata["streams"]} == {"audio", "video"}
+        _assert_ducked_music(export_file)
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=5)

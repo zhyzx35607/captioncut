@@ -10,6 +10,7 @@ import re
 import secrets
 import tempfile
 import threading
+from collections.abc import Mapping
 from email.parser import BytesParser
 from email.policy import default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +19,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from ..aspect_crop import calculate_crop, export_crop
 from ..audio_fade import AudioFadeError, render_audio_preview
+from ..audio_ducking import AudioDuckingError, probe_audio_streams, render_audio_ducking_preview
 from ..audio_export import AudioExportError, audio_duration, export_audio
 from ..batch_caption_replace import apply_replacements, preview_replacements
 from ..caption_style_presets import PresetStore
@@ -74,6 +76,39 @@ def _seconds(value: object, label: str, default: float | None = None) -> float |
     if not math.isfinite(number):
         raise ValueError(f"{label}必须是有限数值")
     return number
+
+
+def _audio_track_index(value: object, label: str = "旁白轨道") -> int | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{label}序号必须是大于或等于 0 的整数")
+    if isinstance(value, int):
+        index = value
+    elif isinstance(value, str) and value.isdecimal():
+        index = int(value)
+    else:
+        raise ValueError(f"{label}序号必须是大于或等于 0 的整数")
+    if index < 0:
+        raise ValueError(f"{label}序号必须是大于或等于 0 的整数")
+    return index
+
+
+def _project_ducking(value: Mapping[str, object]) -> dict[str, object]:
+    voice_track = _audio_track_index(value.get("duck_voice_track"))
+    amount = _seconds(value.get("duck_amount_db"), "压低幅度", 12)
+    recovery = _seconds(value.get("duck_recovery_seconds"), "恢复时长", 0.6)
+    amount = 12 if amount is None else amount
+    recovery = 0.6 if recovery is None else recovery
+    if not 0 <= amount <= 30:
+        raise ValueError("压低幅度必须在 0 到 30 dB 之间")
+    if not 0.05 <= recovery <= 9:
+        raise ValueError("恢复时长必须在 0.05 到 9 秒之间")
+    return {
+        "duck_voice_track": voice_track,
+        "duck_amount_db": amount,
+        "duck_recovery_seconds": recovery,
+    }
 
 
 def _percent(value: object, label: str, default: float) -> float:
@@ -255,6 +290,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 "offset": 0,
                 "style": dict(default_preset["style"] if default_preset else DEFAULT_STYLE),
                 "reframe": _project_reframe(),
+                **_project_ducking({}),
             }
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or data.get("video") != video_name:
@@ -267,6 +303,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
             "offset": _seconds(data.get("offset"), "字幕偏移", 0) or 0,
             "style": normalize_style(data.get("style", DEFAULT_STYLE)),
             "reframe": _project_reframe(data.get("reframe")),
+            **_project_ducking(data),
         }
 
     class Handler(BaseHTTPRequestHandler):
@@ -357,6 +394,29 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         presets = preset_store.list()
                         default_id = preset_store.default_id()
                     self._json({"presets": presets, "default_id": default_id})
+                    return
+                if parsed.path == "/api/audio-tracks":
+                    video = self._video(parse_qs(parsed.query).get("video", [""])[0])
+                    tracks = probe_audio_streams(video)
+                    self._json({
+                        "tracks": [
+                            {
+                                "index": track.index,
+                                "label": " · ".join(
+                                    value for value in (
+                                        f"音轨 {track.index + 1}",
+                                        track.title,
+                                        "、".join(value for value in (
+                                            track.language,
+                                            track.codec.upper() if track.codec else None,
+                                            f"{track.channels} 声道" if track.channels else None,
+                                        ) if value),
+                                    ) if value
+                                ),
+                            }
+                            for track in tracks
+                        ]
+                    })
                     return
                 if parsed.path == "/api/projects":
                     saved = []
@@ -485,6 +545,8 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self.wfile.write(body)
                     return
                 self._json({"error": "未找到页面"}, 404)
+            except AudioDuckingError as error:
+                self._json({"error": str(error)}, 400)
             except (ValueError, OSError) as error:
                 self._json({"error": str(error)}, 404)
 
@@ -568,6 +630,34 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     fade_out = _seconds(data.get("audio_fade_out"), "淡出时长", 0) or 0
                     output = _unique_path(projects, f"{video.stem}_片段试听", ".m4a")
                     render_audio_preview(video, output, start, end, fade_in, fade_out)
+                    self._json({"name": output.name, "url": f"/audio-preview/{quote(output.name)}"})
+                    return
+
+                if parsed.path == "/api/audio-ducking/preview":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    options = _project_ducking(data)
+                    voice_track = options["duck_voice_track"]
+                    if voice_track is None:
+                        raise ValueError("请选择旁白音轨")
+                    tracks = probe_audio_streams(video)
+                    if len(tracks) < 2:
+                        raise ValueError("至少需要两条独立音轨，才能自动压低背景音乐")
+                    if voice_track >= len(tracks):
+                        raise ValueError("选择的旁白音轨不存在，请重新选择")
+                    start = _seconds(data.get("start"), "试听起点")
+                    end = _seconds(data.get("end"), "试听终点")
+                    output = _unique_path(projects, f"{video.stem}_自动压低试听", ".m4a")
+                    render_audio_ducking_preview(
+                        video,
+                        output,
+                        start=start,
+                        end=end,
+                        voice_track=voice_track,
+                        music_tracks=[track.index for track in tracks if track.index != voice_track],
+                        amount_db=options["duck_amount_db"],
+                        recovery_seconds=options["duck_recovery_seconds"],
+                    )
                     self._json({"name": output.name, "url": f"/audio-preview/{quote(output.name)}"})
                     return
 
@@ -705,6 +795,13 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             "offset": _seconds(data.get("offset"), "字幕偏移", 0) or 0,
                             "style": normalize_style(data.get("style", DEFAULT_STYLE)),
                             "reframe": _project_reframe(data.get("reframe", previous["reframe"])),
+                            **_project_ducking({
+                                "duck_voice_track": data.get("duck_voice_track", previous.get("duck_voice_track")),
+                                "duck_amount_db": data.get("duck_amount_db", previous.get("duck_amount_db")),
+                                "duck_recovery_seconds": data.get(
+                                    "duck_recovery_seconds", previous.get("duck_recovery_seconds")
+                                ),
+                            }),
                         }
                         write_json(project_path(video_name), project)
                     self._json(project)
@@ -903,6 +1000,19 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     end = _seconds(data.get("end"), "裁剪终点")
                     fade_in = _seconds(data.get("audio_fade_in"), "淡入时长", 0) or 0
                     fade_out = _seconds(data.get("audio_fade_out"), "淡出时长", 0) or 0
+                    ducking_options: dict[str, object] = {}
+                    voice_track = _audio_track_index(data.get("duck_voice_track"))
+                    if voice_track is not None:
+                        audio_tracks = probe_audio_streams(video)
+                        if len(audio_tracks) > 1:
+                            if voice_track >= len(audio_tracks):
+                                raise ValueError("选择的旁白音轨不存在，请重新选择")
+                            ducking = _project_ducking(data)
+                            ducking_options = {
+                                "duck_voice_track": voice_track,
+                                "duck_amount_db": ducking["duck_amount_db"],
+                                "duck_recovery_seconds": ducking["duck_recovery_seconds"],
+                            }
                     if start is not None and start < 0:
                         raise ValueError("裁剪起点不能小于 0")
                     if end is not None and end <= (start or 0):
@@ -927,6 +1037,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             style=normalize_style(data["style"]),
                             audio_fade_in=fade_in,
                             audio_fade_out=fade_out,
+                            **ducking_options,
                         )
                     else:
                         render_video(
@@ -940,12 +1051,13 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             burn_subtitles=bool(cues),
                             audio_fade_in=fade_in,
                             audio_fade_out=fade_out,
+                            **ducking_options,
                         )
                     self._json({"name": output.name, "url": f"/download/{quote(output.name)}"})
                     return
 
                 self._json({"error": "未找到接口"}, 404)
-            except (VideoError, AudioExportError, AudioFadeError) as error:
+            except (VideoError, AudioExportError, AudioFadeError, AudioDuckingError) as error:
                 self._json({"error": str(error)}, 400)
             except (TypeError, ValueError, KeyError, json.JSONDecodeError, UnicodeDecodeError) as error:
                 self._json({"error": str(error)}, 400)
