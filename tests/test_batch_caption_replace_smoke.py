@@ -48,8 +48,8 @@ def test_editor_previews_and_applies_partial_batch_replacement_before_export(tmp
     write_srt(misspelled_cues, imported_srt)
     expected_cues = [
         SubtitleCue(0.1, 0.4, "清晨，光线缓缓铺开。剪映"),
-        SubtitleCue(cues[0].start, cues[0].end, "清晨，光线缓缓铺开。剪映"),
-        SubtitleCue(cues[1].start, cues[1].end, "一段想法，值得被认真记录。剪影"),
+        SubtitleCue(cues[0].start, cues[0].end, "清晨，光线缓缓铺开。剪影"),
+        SubtitleCue(cues[1].start, cues[1].end, "一段想法，值得被认真记录。剪映"),
         SubtitleCue(cues[2].start, cues[2].end, "把每个瞬间，剪成自己的故事。剪映"),
     ]
 
@@ -90,16 +90,16 @@ def test_editor_previews_and_applies_partial_batch_replacement_before_export(tmp
                 page.wait_for_function("() => document.querySelector('#video').readyState >= 2")
                 page.locator("#subtitleFile").set_input_files(str(imported_srt))
                 page.wait_for_function("() => document.querySelectorAll('#segments .segment').length === 4")
-                page.wait_for_function("() => !document.querySelector('#replaceFind').disabled")
-
                 page.locator("#replaceOldText").fill("剪影")
                 page.locator("#replaceNewText").fill("剪映")
+                page.wait_for_function("() => !document.querySelector('#replaceFind').disabled")
+
                 page.locator("#replaceFind").click()
                 page.wait_for_function("() => document.querySelectorAll('#replaceHits .replace-hit').length === 4")
                 hits = page.locator("#replaceHits .replace-hit")
                 assert "第 1 条字幕 · 0.10–0.40 秒" in hits.nth(0).locator(".replace-hit-time").text_content()
-                assert "铺开。剪影" in hits.nth(0).locator(".replace-hit-diff > div").nth(0).text_content()
-                assert "铺开。剪映" in hits.nth(0).locator(".replace-hit-diff > div").nth(1).text_content()
+                assert "铺开。剪影" in hits.nth(0).locator(".replace-hit-diff > span").nth(0).text_content()
+                assert "铺开。剪映" in hits.nth(0).locator(".replace-hit-diff > span").nth(1).text_content()
 
                 hits.nth(1).locator("input").uncheck()
                 assert page.locator("#replaceSelectionCount").text_content() == "3 / 4 条已选"
