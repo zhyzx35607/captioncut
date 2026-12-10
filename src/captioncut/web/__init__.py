@@ -21,6 +21,7 @@ from ..audio_fade import AudioFadeError, render_audio_preview
 from ..audio_export import AudioExportError, audio_duration, export_audio
 from ..batch_caption_replace import apply_replacements, preview_replacements
 from ..caption_style_presets import PresetStore
+from ..caption_search import search_captions
 from ..region_blur import (
     BlurRegion,
 )
@@ -645,6 +646,16 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         "name": original_name,
                         "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
                     })
+                    return
+
+                if parsed.path == "/api/captions/search":
+                    data = self._body_json()
+                    query = data.get("query")
+                    if not isinstance(query, str):
+                        raise TypeError("搜索内容格式无效")
+                    segments = _project_segments(data.get("segments", []))
+                    matches = search_captions(segments, query)
+                    self._json({"count": len(matches), "matches": matches})
                     return
 
                 if parsed.path in (
