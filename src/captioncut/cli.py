@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -11,6 +12,7 @@ from pathlib import Path
 
 from .aspect_crop import export_crop
 from .audio_export import AudioExportError, audio_duration, export_audio
+from .silence_trimmer import detect_silence, export_kept_segments
 from .subtitle_chapters import (
     Segment,
     clip_segment_cues,
@@ -21,7 +23,7 @@ from .subtitle_chapters import (
 )
 from .subtitles import clip_cues, read_srt, shift_cues, write_srt
 from .vertical_reframe import export_reframe
-from .video.render import VideoError, render_video
+from .video.render import VideoError, ffprobe_duration, render_video
 
 
 def _position(value: str) -> int | str:
@@ -176,6 +178,111 @@ def _audio_export(args: argparse.Namespace) -> int:
         print(f"正在导出：{source}（音轨时长 {duration:.2f} 秒，目标格式 {audio_format.upper()}）")
         export_audio(source, target, format=audio_format)
         print(f"音轨已导出：{target}")
+    return 0
+
+
+def _silence_plan(args: argparse.Namespace) -> int:
+    """检测静音，或根据可编辑计划剪掉选中的候选区间。"""
+
+    video = Path(args.video).expanduser()
+    output = Path(args.output).expanduser() if args.output else None
+    plan_output = Path(args.plan_output).expanduser() if args.plan_output else None
+    plan_input = Path(args.segments).expanduser() if args.segments else None
+
+    if plan_input is not None and plan_output is not None:
+        raise ValueError("--segments 和 --plan-output 不能同时使用。")
+    if output is not None and output.resolve() == video.resolve():
+        raise ValueError("视频输出路径不能覆盖输入视频文件。")
+    if plan_output is not None and plan_output.resolve() in {
+        video.resolve(), output.resolve() if output is not None else None
+    }:
+        raise ValueError("静音计划文件不能覆盖输入视频或视频输出文件。")
+    if output is None and not args.dry_run and plan_output is None:
+        raise ValueError("请指定 -o 导出成片，或使用 --dry-run/--plan-output 只生成检测计划。")
+
+    try:
+        duration = min(ffprobe_duration(video), audio_duration(video))
+    except AudioExportError as error:
+        raise VideoError(str(error)) from error
+
+    if plan_input is None:
+        detected = detect_silence(
+            video, noise_db=args.noise_db, min_duration=args.min_duration
+        )
+        segments = [
+            {"start": item.start, "end": item.end, "duration": item.duration, "remove": True}
+            for item in detected
+        ]
+    else:
+        try:
+            plan = json.loads(plan_input.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ValueError(f"无法读取静音计划：{plan_input}") from error
+        if not isinstance(plan, dict) or not isinstance(plan.get("segments"), list):
+            raise ValueError("静音计划格式无效：需要包含 segments 数组。")
+        segments = []
+        previous_end = 0.0
+        for index, item in enumerate(plan["segments"], 1):
+            if not isinstance(item, dict):
+                raise ValueError(f"静音计划第 {index} 段必须是对象。")
+            try:
+                start, end = float(item["start"]), float(item["end"])
+            except (KeyError, TypeError, ValueError, OverflowError) as error:
+                raise ValueError(f"静音计划第 {index} 段缺少有效的 start/end。") from error
+            remove = item.get("remove", True)
+            if (
+                not math.isfinite(start) or not math.isfinite(end)
+                or start < previous_end or end <= start or end > duration
+            ):
+                raise ValueError(f"静音计划第 {index} 段时间无效、重叠或超出视频时长。")
+            if not isinstance(remove, bool):
+                raise ValueError(f"静音计划第 {index} 段的 remove 必须是 true 或 false。")
+            segments.append({"start": start, "end": end, "duration": end - start, "remove": remove})
+            previous_end = end
+
+    removals = [(item["start"], item["end"]) for item in segments if item["remove"]]
+    removed_duration = sum(end - start for start, end in removals)
+    kept: list[tuple[float, float]] = []
+    cursor = 0.0
+    for start, end in removals:
+        if start > cursor:
+            kept.append((cursor, start))
+        cursor = end
+    if cursor < duration:
+        kept.append((cursor, duration))
+
+    print(f"视频时长：{duration:.2f} 秒；检测到 {len(segments)} 段静音，建议剪除 {removed_duration:.2f} 秒。")
+    if segments:
+        for index, item in enumerate(segments, 1):
+            action = "剪除" if item["remove"] else "保留"
+            print(f"{index:02d}. {item['start']:.3f}–{item['end']:.3f} 秒（{item['duration']:.3f} 秒，{action}）")
+    else:
+        print("没有符合音量阈值和最短时长的静音区间。")
+
+    if plan_output is not None:
+        plan_output.parent.mkdir(parents=True, exist_ok=True)
+        plan_output.write_text(
+            json.dumps(
+                {
+                    "video": video.name,
+                    "duration": duration,
+                    "noise_db": args.noise_db,
+                    "min_duration": args.min_duration,
+                    "segments": segments,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ) + "\n",
+            encoding="utf-8",
+        )
+        print(f"可编辑的静音计划已保存：{plan_output}")
+
+    if args.dry_run or output is None:
+        return 0
+    if not kept:
+        raise ValueError("计划会剪除全部视频内容，请将至少一段静音设为保留。")
+    export_kept_segments(video, output, kept)
+    print(f"成片已导出：{output}（预计时长 {max(0.0, duration - removed_duration):.2f} 秒）")
     return 0
 
 
@@ -384,6 +491,31 @@ def build_parser() -> argparse.ArgumentParser:
     audio.add_argument("-o", "--output", required=True, help="单文件输出路径；批量处理时为输出目录")
     audio.add_argument("-f", "--format", choices=("wav", "mp3", "aac"), help="音频格式：wav、mp3 或 aac；默认从单文件扩展名推断，否则为 mp3")
     audio.set_defaults(run=_audio_export)
+
+    silence = commands.add_parser(
+        "silence-cut",
+        help="检测长静音、编辑剪除计划并导出紧凑视频",
+        description=(
+            "分析视频真实音轨中的长静音。先用 --plan-output 和 --dry-run 保存可编辑计划，"
+            "将不想剪掉的区间设为 remove=false，再用 --segments 和 -o 导出。"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "示例：\n"
+            "  captioncut silence-cut input.mp4 --min-duration 1.5 --noise-db -35 --plan-output plan.json --dry-run\n"
+            "  # 在 plan.json 中把要保留的区间改为 \"remove\": false\n"
+            "  captioncut silence-cut input.mp4 --segments plan.json -o compact.mp4"
+        ),
+    )
+    silence.add_argument("video", help="含音轨的输入视频文件")
+    silence.add_argument("-o", "--output", help="剪除所选静音后的 MP4 输出路径")
+    plan_source = silence.add_mutually_exclusive_group()
+    plan_source.add_argument("--segments", metavar="JSON文件", help="载入已编辑的静音计划；每段的 remove=false 表示保留")
+    plan_source.add_argument("--plan-output", metavar="JSON文件", help="保存包含 start、end、remove 的可编辑静音计划")
+    silence.add_argument("--noise-db", type=float, default=-35, help="低于此音量阈值即视为静音，范围 -100 到 0 dB，默认 -35")
+    silence.add_argument("--min-duration", type=float, default=1.0, help="静音区间的最短时长（秒），默认 1")
+    silence.add_argument("--dry-run", action="store_true", help="只检测并显示计划，不导出视频")
+    silence.set_defaults(run=_silence_plan)
     return parser
 
 

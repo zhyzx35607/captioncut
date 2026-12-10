@@ -1,5 +1,5 @@
-"""视频静音检测功能。"""
+"""静音检测的向后兼容导入路径。"""
 
-from .detector import SilenceSegment, detect_silence, export_kept_segments
+from ..silence_trimmer import SilenceSegment, detect_silence, export_kept_segments
 
 __all__ = ["SilenceSegment", "detect_silence", "export_kept_segments"]

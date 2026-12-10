@@ -28,7 +28,7 @@ from ..region_blur import (
 from ..region_blur import (
     preview_frame as preview_region_blur,
 )
-from ..silence_cut import detect_silence, export_kept_segments
+from ..silence_trimmer import detect_silence, export_kept_segments
 from ..subject_reframe import analyze_subject
 from ..subtitle_chapters import (
     export_segments,
@@ -520,6 +520,10 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     video = self._video(data.get("video"))
                     noise_db = _seconds(data.get("noise_db"), "音量阈值", -35.0)
                     min_duration = _seconds(data.get("min_duration"), "最短静音时长", 1.0)
+                    if noise_db is not None and not -90 <= noise_db <= 0:
+                        raise ValueError("音量阈值必须在 -90 到 0 dB 之间")
+                    if min_duration is not None and not 0.1 <= min_duration <= 600:
+                        raise ValueError("最短静音时长必须在 0.1 到 600 秒之间")
                     detected = detect_silence(
                         video,
                         noise_db=-35.0 if noise_db is None else noise_db,

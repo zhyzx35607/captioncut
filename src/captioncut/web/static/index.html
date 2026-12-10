@@ -74,6 +74,10 @@
     .silence-track { position:relative; height:20px; overflow:hidden; border-radius:5px; background:linear-gradient(to right,#e8eeea 1px,transparent 1px); background-size:10% 100%; border:1px solid var(--line); }
     .silence-marker { position:absolute; top:1px; bottom:1px; min-width:3px; padding:0; border:0; border-radius:3px; background:#d97706; }
     .silence-marker.is-kept { background:#75b89a; }
+    .silence-legend { display:flex; flex-wrap:wrap; gap:12px; color:var(--muted); font-size:12px; }
+    .silence-legend span { display:inline-flex; align-items:center; gap:5px; }
+    .silence-legend i { width:10px; height:10px; border-radius:3px; background:#d97706; }
+    .silence-legend .is-kept { background:#75b89a; }
     .silence-playhead { position:absolute; z-index:1; top:0; bottom:0; width:2px; background:#19241f; pointer-events:none; }
     .silence-summary,.silence-status { margin:0; color:var(--muted); font-size:13px; }
     .silence-list { display:grid; gap:6px; max-height:230px; overflow:auto; }
@@ -261,7 +265,7 @@
       <section class="silence-workspace" aria-labelledby="silenceHeading">
         <div class="silence-heading">
           <h3 id="silenceHeading">检测静音并压缩视频</h3>
-          <span class="hint">默认建议剪除检测到的区间，可逐段保留。</span>
+          <span class="hint">调整参数后请重新检测；检测到的区间默认建议剪除，可逐段保留。</span>
         </div>
         <div class="silence-controls">
           <label for="silenceNoiseDb">音量阈值（dB）
@@ -277,6 +281,7 @@
           </div>
         </div>
         <p id="silenceStatus" class="silence-status" role="status" aria-live="polite">导入视频后可分析真实音轨。</p>
+        <div class="silence-legend" aria-label="时间轴颜色说明"><span><i aria-hidden="true"></i>建议剪除</span><span><i class="is-kept" aria-hidden="true"></i>已保留</span></div>
         <div class="silence-track-wrap" aria-label="静音区间时间轴">
           <span>0 秒</span>
           <div id="silenceTrack" class="silence-track" role="group" aria-label="静音区间，点击可定位预览"><span id="silencePlayhead" class="silence-playhead" hidden></span></div>
@@ -708,7 +713,7 @@
         marker.className = `silence-marker${segment.remove ? '' : ' is-kept'}`;
         marker.style.left = `${start / duration * 100}%`;
         marker.style.width = `${Math.max(0.4, (end - start) / duration * 100)}%`;
-        marker.title = `第 ${index + 1} 段静音 ${start.toFixed(2)}–${end.toFixed(2)} 秒，点击定位`;
+        marker.title = `第 ${index + 1} 段静音 ${start.toFixed(2)}–${end.toFixed(2)} 秒，${segment.remove ? '建议剪除' : '已保留'}，点击定位`;
         marker.setAttribute('aria-label', marker.title);
         marker.addEventListener('click', () => seekSilenceSegment(index));
         silenceTrack.append(marker);
@@ -1476,6 +1481,11 @@
     silenceDetectButton.addEventListener('click', detectSilence);
     silenceCompactPreviewButton.addEventListener('click', previewCompactSilence);
     silenceExportButton.addEventListener('click', exportCompactSilence);
+    [silenceNoiseDb, silenceMinDuration].forEach(input => {
+      input.addEventListener('change', () => {
+        if (videoName) invalidateSilence('检测参数已修改，请重新检测静音。');
+      });
+    });
     chapterMode.addEventListener('change', updateChapterControls);
     chapterPoints.addEventListener('input', updateChapterControls);
     generateChaptersButton.addEventListener('click', generateChapters);

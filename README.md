@@ -17,6 +17,7 @@ CaptionCut 是一款在本机运行的视频字幕剪辑工具。选择视频并
 - 在视频预览画面上框选手机号、地址等固定敏感区域，设置模糊强度和生效时间，查看处理后的实际预览帧，再导出保留音轨的新视频。
 - 用 `captioncut crop` 以裁切或模糊背景方式导出视频，保留时间范围与音轨，并将字幕绘制到目标画布。
 - 从视频中单独导出完整音轨，可选 WAV、MP3 或 AAC；网页会在导出前显示音轨时长与目标格式，命令行支持批量处理。
+- 根据真实音轨检测长静音，在时间轴逐段预览并选择保留或剪除，随后用 FFmpeg 导出更紧凑的视频。
 - 提供 `captioncut render` 命令行入口，使用与网页相同的字幕时间换算和 FFmpeg 导出实现。
 - 附带原创短视频生成脚本和中文字幕样例，无需下载素材。
 
@@ -63,7 +64,35 @@ captioncut serve
 
 运行 `captioncut serve` 并打开带音轨的视频，在“音频剪辑台”设置音量阈值（dBFS）和最短静音时长，然后开始检测。CaptionCut 会分析视频的真实音轨，并在时间轴上标出符合条件的静音区间；提高阈值会把较轻的声音也纳入静音候选，增大最短时长则会忽略较短的停顿。
 
-逐段检查建议区间，将需要删除的静音设为剪除、其他区间设为保留，再播放预览确认剪辑结果。确认后导出，CaptionCut 会通过 FFmpeg 将保留的视频片段合并成紧凑版成片，源视频保持不变。适合整理课程录屏、口播和会议录像；检测结果应结合实际预览确认，避免剪掉轻声讲话或有用的停顿。
+逐段检查建议区间，将需要删除的静音设为剪除、其他区间设为保留，再播放预览确认剪辑结果。摘要会显示预计缩短时长。确认后导出，CaptionCut 会通过 FFmpeg 将保留的视频片段合并成紧凑版成片，源视频保持不变。适合整理课程录屏、口播和会议录像；检测结果应结合实际预览确认，避免剪掉轻声讲话或有用的停顿。
+
+仓库提供包含三句普通话讲解和多段静音的真实音轨样例。先生成并打开网页：
+
+```bash
+python3 examples/silence_trimmer/generate_sample.py \
+  --output examples/silence_trimmer/sample.mp4
+captioncut serve
+```
+
+导入样例后设置“最短静音”为 1.5 秒、“音量阈值”为 -35 dB，点击“检测静音”。在时间轴试听检测区间，将中间一段设为保留，点击“预览紧凑成片”确认，再点击“导出紧凑视频”。
+
+命令行可先生成可编辑的检测计划：
+
+```bash
+captioncut silence-cut examples/silence_trimmer/sample.mp4 \
+  --min-duration 1.5 --noise-db -35 \
+  --plan-output examples/silence_trimmer/plan.json --dry-run
+```
+
+在 JSON 计划中将要保留的静音段 `remove` 改为 `false`，再按计划导出：
+
+```bash
+captioncut silence-cut examples/silence_trimmer/sample.mp4 \
+  --segments examples/silence_trimmer/plan.json \
+  --output examples/silence_trimmer/compact.mp4
+```
+
+样片生成方式和完整复现步骤见[静音剪辑样例说明](examples/silence_trimmer/README.md)。
 
 ## 为视频片段设置音频淡入淡出
 
@@ -229,6 +258,7 @@ captioncut render --help
 captioncut chapters --help
 captioncut crop --help
 captioncut audio-export --help
+captioncut silence-cut --help
 ```
 
 ## 开发检查
@@ -246,6 +276,7 @@ uv run captioncut render --help
 uv run captioncut chapters --help
 uv run captioncut crop --help
 uv run captioncut audio-export --help
+uv run captioncut silence-cut --help
 uv run python -m captioncut.gif_export --help
 uv run pytest -q
 ```

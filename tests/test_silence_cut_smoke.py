@@ -25,11 +25,12 @@ def _python_env() -> dict[str, str]:
 
 
 def _spoken_video(path: Path) -> None:
-    """Build a short real MP4 with speech before and after a long silent gap."""
+    """Build a short real MP4 with three spoken passages and long gaps."""
     espeak = shutil.which("espeak-ng")
     if espeak:
         first = path.with_name("first.wav")
         second = path.with_name("second.wav")
+        third = path.with_name("third.wav")
         subprocess.run(
             [espeak, "-s", "175", "-w", str(first), "This is the first spoken passage."],
             check=True,
@@ -40,8 +41,16 @@ def _spoken_video(path: Path) -> None:
             check=True,
             capture_output=True,
         )
-        inputs = ["-i", str(first), "-i", str(second)]
-        audio_streams = "[1:a]adelay=400|400[first];[2:a]adelay=5000|5000[second]"
+        subprocess.run(
+            [espeak, "-s", "175", "-w", str(third), "This is the final spoken passage."],
+            check=True,
+            capture_output=True,
+        )
+        inputs = ["-i", str(first), "-i", str(second), "-i", str(third)]
+        audio_streams = (
+            "[1:a]adelay=400|400[first];[2:a]adelay=4500|4500[second];"
+            "[3:a]adelay=8500|8500[third]"
+        )
     else:
         filters = subprocess.run(
             ["ffmpeg", "-hide_banner", "-filters"], check=True, capture_output=True, text=True
@@ -51,17 +60,21 @@ def _spoken_video(path: Path) -> None:
         inputs = [
             "-f", "lavfi", "-i", "flite=text='This is the first spoken passage.'",
             "-f", "lavfi", "-i", "flite=text='This is the second spoken passage.'",
+            "-f", "lavfi", "-i", "flite=text='This is the final spoken passage.'",
         ]
-        audio_streams = "[1:a]adelay=400|400[first];[2:a]adelay=5000|5000[second]"
+        audio_streams = (
+            "[1:a]adelay=400|400[first];[2:a]adelay=4500|4500[second];"
+            "[3:a]adelay=8500|8500[third]"
+        )
 
     subprocess.run(
         [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-f", "lavfi", "-i", "color=c=0x203040:s=320x180:r=24:d=8",
+            "-f", "lavfi", "-i", "color=c=0x203040:s=320x180:r=24:d=12",
             *inputs,
             "-filter_complex",
-            f"{audio_streams};[first][second]amix=inputs=2:duration=longest:normalize=0,"
-            "apad=whole_dur=8,atrim=duration=8[audio]",
+            f"{audio_streams};[first][second][third]amix=inputs=3:duration=longest:normalize=0,"
+            "apad=whole_dur=12,atrim=duration=12[audio]",
             "-map", "0:v:0", "-map", "[audio]", "-c:v", "libx264", "-preset", "ultrafast",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-shortest", str(path),
         ],
@@ -158,26 +171,48 @@ def test_web_detects_and_removes_real_spoken_silence(tmp_path: Path) -> None:
             {"video": video_name, "noise_db": -35, "min_duration": 1.5},
         )
         segments = detected["segments"]
-        gap = next(
+        removable = next(
             (
                 segment for segment in segments
                 if float(segment["start"]) < 4.0 and float(segment["end"]) > 3.0
             ),
             None,
         )
-        assert gap is not None, f"真实讲话间的静音未被检测到：{segments}"
-        assert float(gap["duration"]) >= 1.5
+        assert removable is not None, f"真实讲话间的静音未被检测到：{segments}"
+        assert float(removable["duration"]) >= 1.5
+        preserved = next(
+            (
+                segment for segment in segments
+                if segment is not removable
+            ),
+            None,
+        )
+        assert preserved is not None, f"没有检测到第二段可手动保留的静音：{segments}"
 
         exported = _post_json(
             f"{base_url}/api/silence/export",
-            {"video": video_name, "remove_segments": [{"start": gap["start"], "end": gap["end"]}]},
+            {
+                "video": video_name,
+                # 只选择讲话间的候选区间剪除；另一个检测结果由用户手动保留。
+                "remove_segments": [{"start": removable["start"], "end": removable["end"]}],
+            },
         )
         with urllib.request.urlopen(f"{base_url}{exported['url']}", timeout=60) as response:
             output = tmp_path / str(exported["name"])
             output.write_bytes(response.read())
 
         output_duration = _duration(output)
-        assert output_duration < source_duration - 1.5
+        assert output_duration < source_duration - float(removable["duration"]) + 0.25
+        assert output_duration > source_duration - float(removable["duration"]) - 0.5
+        streams = json.loads(
+            subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "json", str(output)],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+        )["streams"]
+        assert {stream["codec_type"] for stream in streams} >= {"audio", "video"}
         subprocess.run(
             ["ffmpeg", "-v", "error", "-xerror", "-i", str(output), "-f", "null", "-"],
             check=True,
