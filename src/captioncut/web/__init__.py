@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 from ..aspect_crop import calculate_crop, export_crop
 from ..audio_fade import AudioFadeError, render_audio_preview
 from ..audio_export import AudioExportError, audio_duration, export_audio
+from ..batch_caption_replace import apply_replacements, preview_replacements
 from ..caption_style_presets import PresetStore
 from ..region_blur import (
     BlurRegion,
@@ -644,6 +645,39 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         "name": original_name,
                         "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
                     })
+                    return
+
+                if parsed.path in (
+                    "/api/subtitles/replace/preview",
+                    "/api/subtitles/replace/apply",
+                ):
+                    data = self._body_json()
+                    find = data.get("old_text")
+                    replace = data.get("new_text")
+                    if not isinstance(find, str) or not find:
+                        raise ValueError("查找内容不能为空")
+                    if not isinstance(replace, str):
+                        raise TypeError("替换内容格式无效")
+                    segments = _project_segments(data.get("segments", []))
+                    matches = preview_replacements(segments, find, replace)
+                    if parsed.path.endswith("/preview"):
+                        self._json({"matches": matches, "count": len(matches)})
+                        return
+
+                    selected_indices = data.get("selected_indices")
+                    if not isinstance(selected_indices, list):
+                        raise TypeError("请选择要替换的字幕")
+                    if any(
+                        isinstance(index, bool)
+                        or not isinstance(index, int)
+                        or not 0 <= index < len(segments)
+                        for index in selected_indices
+                    ):
+                        raise ValueError("所选字幕已变化，请重新查找后再试")
+                    updated, applied = apply_replacements(
+                        segments, find, replace, selected_indices
+                    )
+                    self._json({"segments": updated, "applied": applied})
                     return
 
                 if parsed.path == "/api/project":

@@ -119,6 +119,26 @@
     .segment input { width:100%; min-width:0; min-height:36px; border:1px solid var(--line); border-radius:7px; padding:6px; font-size:13px; }
     .segment textarea { min-height:56px; resize:vertical; border:1px solid var(--line); border-radius:7px; padding:7px; font:inherit; }
     .segment button { min-height:34px; padding:5px 7px; font-size:13px; }
+    .replace-panel { display:grid; gap:10px; margin:12px; padding:12px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
+    .replace-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px; }
+    .replace-heading h3 { margin:0; font-size:15px; }
+    .replace-fields { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; align-items:end; }
+    .replace-fields label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .replace-fields input { width:100%; min-width:0; }
+    .replace-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    .replace-select-all { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:13px; }
+    .replace-select-all input,.replace-hit input { width:16px; height:16px; accent-color:var(--accent); }
+    .replace-selection-count,.replace-status { margin:0; color:var(--muted); font-size:12px; }
+    .replace-status { min-height:18px; }
+    .replace-hits { display:grid; gap:7px; max-height:300px; overflow:auto; }
+    .replace-empty { padding:10px; border:1px dashed var(--line); border-radius:7px; color:var(--muted); font-size:13px; text-align:center; }
+    .replace-hit { display:grid; grid-template-columns:20px minmax(0,1fr); gap:8px; padding:9px; border:1px solid var(--line); border-radius:7px; background:white; }
+    .replace-hit > input { margin:3px 0 0; }
+    .replace-hit-content { display:grid; gap:5px; min-width:0; }
+    .replace-hit-time { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+    .replace-hit-diff { display:grid; grid-template-columns:1fr 1fr; gap:8px; min-width:0; }
+    .replace-hit-diff > div { min-width:0; overflow-wrap:anywhere; white-space:pre-wrap; font-size:13px; }
+    .replace-hit-diff strong { display:block; margin-bottom:2px; color:var(--muted); font-size:11px; font-weight:600; }
     .chapter-workspace { margin:14px; padding:14px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
     .chapter-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
     .chapter-heading h3 { margin:0; font-size:15px; }
@@ -156,7 +176,7 @@
     @media(max-width:800px) { .gif-layout { grid-template-columns:1fr; } }
     @media(max-width:560px) { .crop-workspace { grid-template-columns:1fr; }.crop-final-viewport { width:min(100%,calc(360px * var(--crop-ratio, .5625))); }.crop-actions button { flex:1; } }
     @media(max-width:900px) { main { padding:15px; }.work { grid-template-columns:1fr; }.segment-list { max-height:none; } }
-    @media(max-width:560px) { header { padding-inline:15px; }.toolbar { align-items:stretch; }.toolbar label { width:100%; }.segment { grid-template-columns:1fr 1fr 58px; }.cue-time { grid-template-columns:1fr; }.segment textarea { grid-column:span 2; grid-row:2; }.segment button { grid-column:3; grid-row:2; }.settings { align-items:stretch; }.clip-actions button { flex:1; }.style-heading { align-items:flex-start; flex-direction:column; }.preset-actions,.project-actions { width:100%; }.preset-actions label,.project-actions label,.preset-actions select,.project-actions select { width:100%; } }
+    @media(max-width:560px) { header { padding-inline:15px; }.toolbar { align-items:stretch; }.toolbar label { width:100%; }.segment { grid-template-columns:1fr 1fr 58px; }.cue-time { grid-template-columns:1fr; }.segment textarea { grid-column:span 2; grid-row:2; }.segment button { grid-column:3; grid-row:2; }.settings { align-items:stretch; }.clip-actions button { flex:1; }.style-heading { align-items:flex-start; flex-direction:column; }.preset-actions,.project-actions { width:100%; }.preset-actions label,.project-actions label,.preset-actions select,.project-actions select { width:100%; }.replace-fields { grid-template-columns:1fr; }.replace-fields button { width:100%; }.replace-hit-diff { grid-template-columns:1fr; } }
     @media(max-width:560px) { .chapter-row { grid-template-columns:1fr 1fr; }.chapter-row label:first-child,.chapter-row-meta { grid-column:1 / -1; }.chapter-row-actions { grid-column:1 / -1; }.chapter-controls label,.chapter-controls input,.chapter-controls select { width:100%; }.chapter-controls { align-items:stretch; } }
   </style>
 </head>
@@ -376,6 +396,24 @@
       </div>
       <div class="panel">
         <h2>字幕条目 <span id="count" style="color:#64716a;font-weight:400"></span></h2>
+        <section class="replace-panel" aria-labelledby="replaceHeading">
+          <div class="replace-heading">
+            <h3 id="replaceHeading">查找并批量替换</h3>
+            <span class="hint">先预览命中字幕，再选择要修改的条目</span>
+          </div>
+          <div class="replace-fields">
+            <label for="replaceOldText">原词<input id="replaceOldText" type="text" autocomplete="off" placeholder="输入要查找的词语"></label>
+            <label for="replaceNewText">新词<input id="replaceNewText" type="text" autocomplete="off" placeholder="输入替换后的词语"></label>
+            <button id="replaceFind" disabled>预览命中</button>
+          </div>
+          <div class="replace-actions">
+            <label class="replace-select-all"><input id="replaceSelectAll" type="checkbox" disabled>全选命中项</label>
+            <span class="replace-selection-count" id="replaceSelectionCount" aria-live="polite">尚未预览</span>
+            <button id="replaceApply" class="primary" disabled>应用所选替换</button>
+          </div>
+          <p id="replaceStatus" class="replace-status" role="status" aria-live="polite">导入视频和字幕后，输入原词并预览所有命中项。</p>
+          <div id="replaceHits" class="replace-hits"><div class="replace-empty">命中字幕将在这里显示。</div></div>
+        </section>
         <div id="segments" class="segment-list"><div class="empty">导入 SRT 或定位播放位置后新增字幕。</div></div>
       </div>
     </section>
@@ -410,6 +448,14 @@
     const gifMeta = document.querySelector('#gifMeta');
     const gifDownload = document.querySelector('#gifDownload');
     const list = document.querySelector('#segments');
+    const replaceOldTextInput = document.querySelector('#replaceOldText');
+    const replaceNewTextInput = document.querySelector('#replaceNewText');
+    const replaceFindButton = document.querySelector('#replaceFind');
+    const replaceSelectAllInput = document.querySelector('#replaceSelectAll');
+    const replaceApplyButton = document.querySelector('#replaceApply');
+    const replaceSelectionCount = document.querySelector('#replaceSelectionCount');
+    const replaceStatus = document.querySelector('#replaceStatus');
+    const replaceHits = document.querySelector('#replaceHits');
     const chapterMode = document.querySelector('#chapterMode');
     const chapterPointsLabel = document.querySelector('#chapterPointsLabel');
     const chapterPoints = document.querySelector('#chapterPoints');
@@ -470,6 +516,12 @@
     let silenceRequestToken = 0;
     let silencePreviewSegments = [];
     let silencePreviewIndex = -1;
+    let replacementMatches = [];
+    let replacementSelection = new Set();
+    let replacementPreviewToken = 0;
+    let replacementPreviewValid = false;
+    let replacementBusy = false;
+    let replacementApplying = false;
 
     const defaultStyle = {
       font_family: 'Noto Sans CJK SC', font_size: 40, color: '#FFFFFF',
@@ -521,6 +573,186 @@
       if (!response.ok) throw new Error(data.error || '请求失败');
       return data;
     }
+
+    function updateReplaceControls() {
+      const selectedCount = replacementMatches.filter(match => replacementSelection.has(match.index)).length;
+      const hasMatches = replacementPreviewValid && replacementMatches.length > 0;
+      replaceFindButton.disabled = !videoName || !replaceOldTextInput.value || replacementBusy;
+      replaceSelectAllInput.disabled = !hasMatches || replacementBusy;
+      replaceSelectAllInput.checked = hasMatches && selectedCount === replacementMatches.length;
+      replaceSelectAllInput.indeterminate = selectedCount > 0 && selectedCount < replacementMatches.length;
+      replaceApplyButton.disabled = !hasMatches || selectedCount === 0 || replacementBusy;
+      replaceSelectionCount.textContent = replacementPreviewValid
+        ? `${selectedCount} / ${replacementMatches.length} 条已选`
+        : '尚未预览';
+    }
+
+    function showReplaceEmpty(message) {
+      const empty = document.createElement('div');
+      empty.className = 'replace-empty';
+      empty.textContent = message;
+      replaceHits.replaceChildren(empty);
+    }
+
+    function clearReplacePreview(message = '字幕内容已更改，请重新预览。') {
+      replacementPreviewToken++;
+      replacementPreviewValid = false;
+      replacementMatches = [];
+      replacementSelection.clear();
+      showReplaceEmpty('命中字幕将在这里显示。');
+      replaceStatus.textContent = message;
+      replacementBusy = replacementApplying;
+      updateReplaceControls();
+    }
+
+    function renderReplaceMatches() {
+      if (!replacementMatches.length) {
+        showReplaceEmpty('没有找到包含该原词的字幕。');
+        return;
+      }
+      replaceHits.replaceChildren(...replacementMatches.map(match => {
+        const row = document.createElement('label');
+        row.className = 'replace-hit';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = replacementSelection.has(match.index);
+        checkbox.setAttribute('aria-label', `选择第 ${match.index + 1} 条字幕`);
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) replacementSelection.add(match.index);
+          else replacementSelection.delete(match.index);
+          updateReplaceControls();
+        });
+
+        const content = document.createElement('span');
+        content.className = 'replace-hit-content';
+        const time = document.createElement('span');
+        time.className = 'replace-hit-time';
+        time.textContent = `第 ${match.index + 1} 条字幕 · ${Number(match.start).toFixed(2)}–${Number(match.end).toFixed(2)} 秒`;
+        const diff = document.createElement('span');
+        diff.className = 'replace-hit-diff';
+        const before = document.createElement('span');
+        const beforeLabel = document.createElement('strong');
+        beforeLabel.textContent = '修改前';
+        before.append(beforeLabel, document.createTextNode(match.before));
+        const after = document.createElement('span');
+        const afterLabel = document.createElement('strong');
+        afterLabel.textContent = '修改后';
+        after.append(afterLabel, document.createTextNode(match.after));
+        diff.append(before, after);
+        content.append(time, diff);
+        row.append(checkbox, content);
+        return row;
+      }));
+    }
+
+    async function previewReplacements(preserveSelection = false, selectedIndices = new Set()) {
+      if (replacementBusy) return;
+      const oldText = replaceOldTextInput.value;
+      if (!videoName || !oldText) {
+        clearReplacePreview(oldText ? '请先导入视频和字幕。' : '请输入原词，再预览命中字幕。');
+        return;
+      }
+      const token = ++replacementPreviewToken;
+      const requestedVideo = videoName;
+      replacementBusy = true;
+      updateReplaceControls();
+      replaceStatus.textContent = '正在查找字幕…';
+      try {
+        const result = await request('/api/subtitles/replace/preview', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            segments,
+            old_text: oldText,
+            new_text: replaceNewTextInput.value
+          })
+        });
+        if (token !== replacementPreviewToken || requestedVideo !== videoName) return;
+        replacementMatches = result.matches;
+        replacementPreviewValid = true;
+        replacementSelection = preserveSelection
+          ? new Set(replacementMatches.filter(match => selectedIndices.has(match.index)).map(match => match.index))
+          : new Set(replacementMatches.map(match => match.index));
+        renderReplaceMatches();
+        replaceStatus.textContent = replacementMatches.length
+          ? `找到 ${result.count} 条命中字幕，请检查修改前后内容并选择要应用的条目。`
+          : '没有找到包含该原词的字幕。';
+      } catch (error) {
+        if (token === replacementPreviewToken) {
+          replacementPreviewValid = false;
+          replacementMatches = [];
+          replacementSelection.clear();
+          showReplaceEmpty('预览失败，请检查字幕后重试。');
+          replaceStatus.textContent = `预览失败：${error.message}`;
+        }
+      } finally {
+        if (token === replacementPreviewToken) {
+          replacementBusy = false;
+          updateReplaceControls();
+        }
+      }
+    }
+
+    replaceFindButton.addEventListener('click', () => previewReplacements());
+    [replaceOldTextInput, replaceNewTextInput].forEach(input => {
+      input.addEventListener('input', () => clearReplacePreview('查找内容已更改，请重新预览。'));
+      input.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          previewReplacements();
+        }
+      });
+    });
+    replaceSelectAllInput.addEventListener('change', () => {
+      replacementSelection = replaceSelectAllInput.checked
+        ? new Set(replacementMatches.map(match => match.index))
+        : new Set();
+      renderReplaceMatches();
+      updateReplaceControls();
+    });
+    replaceApplyButton.addEventListener('click', async () => {
+      if (!replacementPreviewValid || replacementBusy || replacementSelection.size === 0) return;
+      const token = replacementPreviewToken;
+      const selectedIndices = new Set(replacementMatches
+        .filter(match => !replacementSelection.has(match.index))
+        .map(match => match.index));
+      replacementApplying = true;
+      replacementBusy = true;
+      updateReplaceControls();
+      replaceStatus.textContent = '正在应用所选替换…';
+      try {
+        const result = await request('/api/subtitles/replace/apply', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            segments,
+            old_text: replaceOldTextInput.value,
+            new_text: replaceNewTextInput.value,
+            selected_indices: [...replacementSelection]
+          })
+        });
+        if (token !== replacementPreviewToken) return;
+        segments = result.segments;
+        render();
+        scheduleProjectSave();
+        report(`已替换 ${result.applied.length} 条字幕，修改已同步到视频预览和导出。`);
+        replacementApplying = false;
+        replacementBusy = false;
+        await previewReplacements(true, selectedIndices);
+        if (replacementMatches.length) {
+          replaceStatus.textContent += ' 未选中的命中项仍保留，可继续选择应用。';
+        }
+      } catch (error) {
+        if (token !== replacementPreviewToken) return;
+        replacementApplying = false;
+        replacementBusy = false;
+        updateReplaceControls();
+        replaceStatus.textContent = `应用失败：${error.message}`;
+        report(error.message, true);
+      } finally {
+        replacementApplying = false;
+        replacementBusy = false;
+        updateReplaceControls();
+      }
+    });
 
     function audioFadeOptions() {
       return {
@@ -1090,6 +1322,7 @@
 
     async function openProject(videoKey, mediaUrl) {
       const token = ++projectLoadToken;
+      clearReplacePreview('项目切换后，请重新预览批量替换。');
       if (videoName && videoName !== videoKey) {
         window.clearTimeout(projectSaveTimer);
         await saveProject();
@@ -1364,14 +1597,14 @@
           const start = document.createElement('input');
           start.type = 'number'; start.min = '0'; start.step = '0.01'; start.value = Number(segment.start).toFixed(2);
           start.setAttribute('aria-label', `第 ${index + 1} 条字幕开始时间（秒）`);
-          start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); updatePreview(); scheduleProjectSave(); });
+          start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); clearReplacePreview(); updatePreview(); scheduleProjectSave(); });
           const end = document.createElement('input');
           end.type = 'number'; end.min = '0'; end.step = '0.01'; end.value = Number(segment.end).toFixed(2);
           end.setAttribute('aria-label', `第 ${index + 1} 条字幕结束时间（秒）`);
-          end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); updatePreview(); scheduleProjectSave(); });
+          end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); clearReplacePreview(); updatePreview(); scheduleProjectSave(); });
           const text = document.createElement('textarea'); text.value = segment.text;
           text.setAttribute('aria-label', `第 ${index + 1} 条字幕文本`);
-          text.addEventListener('input', () => { segment.text = text.value; updateExportControls(); updatePreview(); scheduleProjectSave(); });
+          text.addEventListener('input', () => { segment.text = text.value; clearReplacePreview(); updateExportControls(); updatePreview(); scheduleProjectSave(); });
           const seek = document.createElement('button'); seek.textContent = '定位预览';
           seek.setAttribute('aria-label', `预览第 ${index + 1} 条字幕对应片段`);
           seek.addEventListener('click', () => {
@@ -1398,6 +1631,7 @@
     videoInput.addEventListener('change', async () => {
       const file = videoInput.files[0];
       if (!file) return;
+      clearReplacePreview('视频切换后，请重新预览批量替换。');
       report('正在导入视频…');
       try {
         const form = new FormData(); form.append('file', file);
@@ -1435,6 +1669,7 @@
       const file = subtitleInput.files[0];
       if (!file) return;
       if (!videoName) { report('请先导入视频。', true); return; }
+      clearReplacePreview('字幕已更改，请重新预览批量替换。');
       report('正在读取 SRT 字幕…');
       try {
         const form = new FormData(); form.append('file', file);
@@ -1450,6 +1685,7 @@
 
     addCueButton.addEventListener('click', () => {
       const start = Math.max(0, video.currentTime - offsetValue());
+      clearReplacePreview();
       segments.push({ start: Number(start.toFixed(2)), end: Number((start + 2).toFixed(2)), text: '' });
       render();
       scheduleProjectSave();
