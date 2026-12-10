@@ -1309,6 +1309,7 @@
         result.className = 'caption-search-result';
         result.dataset.index = String(match.index);
         result.classList.toggle('is-current', position === captionSearchCurrent);
+        result.setAttribute('aria-pressed', String(position === captionSearchCurrent));
         const time = document.createElement('span');
         time.className = 'caption-search-time';
         time.textContent = `第 ${Number(match.index) + 1} 条 · ${Number(match.start).toFixed(2)} 秒`;

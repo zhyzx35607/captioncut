@@ -49,6 +49,10 @@ def test_caption_search_jumps_between_real_subtitle_matches(tmp_path):
             page.locator("#subtitleFile").set_input_files(str(subtitle_path))
             page.wait_for_function("() => document.querySelectorAll('#segments .segment').length === 5")
 
+            page.evaluate("() => { document.querySelector('#video').currentTime = 1; }")
+            page.wait_for_function(
+                "() => Math.abs(document.querySelector('#video').currentTime - 1) < 0.5"
+            )
             page.evaluate(
                 """() => {
                   const video = document.querySelector('#video');
@@ -60,14 +64,18 @@ def test_caption_search_jumps_between_real_subtitle_matches(tmp_path):
             page.wait_for_function("() => document.querySelectorAll('.caption-search-result').length === 3")
             assert "3" in page.locator("#captionSearchStatus").inner_text()
             assert page.locator(".caption-search-result mark").count() == 3
+            match_indices = page.locator(".caption-search-result").evaluate_all(
+                "rows => rows.map(row => Number(row.dataset.index))"
+            )
+            assert match_indices == [0, 2, 3]
             assert page.locator("#segments .segment.is-search-match").count() == 3
 
-            page.locator('.caption-search-result[data-index="3"]').click()
+            page.locator('.caption-search-result[data-index="0"]').click()
             page.wait_for_function("() => window.captionSearchSeeks.length >= 1")
-            assert abs(page.evaluate("window.captionSearchSeeks[0]") - 4.0) < 0.5
-            assert "is-search-current" in page.locator("#segments .segment").nth(3).get_attribute("class")
+            assert abs(page.evaluate("window.captionSearchSeeks[0]") - 0.0) < 0.5
+            assert "is-search-current" in page.locator("#segments .segment").nth(0).get_attribute("class")
 
-            page.locator("#captionSearchPrevious").click()
+            page.locator("#captionSearchNext").click()
             page.wait_for_function("() => window.captionSearchSeeks.length >= 2")
             assert abs(page.evaluate("window.captionSearchSeeks[1]") - 3.5) < 0.5
             assert "is-search-current" in page.locator("#segments .segment").nth(2).get_attribute("class")
@@ -76,6 +84,11 @@ def test_caption_search_jumps_between_real_subtitle_matches(tmp_path):
             page.wait_for_function("() => window.captionSearchSeeks.length >= 3")
             assert abs(page.evaluate("window.captionSearchSeeks[2]") - 4.0) < 0.5
             assert "is-search-current" in page.locator("#segments .segment").nth(3).get_attribute("class")
+
+            page.locator("#captionSearchPrevious").click()
+            page.wait_for_function("() => window.captionSearchSeeks.length >= 4")
+            assert abs(page.evaluate("window.captionSearchSeeks[3]") - 3.5) < 0.5
+            assert "is-search-current" in page.locator("#segments .segment").nth(2).get_attribute("class")
             browser.close()
     finally:
         server.terminate()
