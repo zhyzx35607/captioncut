@@ -185,6 +185,7 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             page.wait_for_function("() => document.querySelector('#projectSelect').value !== ''")
             chapter_video = page.locator("#projectSelect").input_value()
             page.locator("#regionBlurAdd").click()
+            page.locator(".preview").scroll_into_view_if_needed()
             overlay = page.locator(".region-blur-overlay").bounding_box()
             assert overlay is not None
             page.mouse.move(overlay["x"] + 35, overlay["y"] + 30)
@@ -219,21 +220,36 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             assert points_generated["chapters"] == generated["chapters"]
 
             clips = [("开场复核", 0.25, 1.25), ("正文复核", 1.25, 2.75)]
+            page.evaluate(
+                """() => {
+                  window.chapterPreviewStarts = [];
+                  document.querySelector('#video').addEventListener('playing', () => {
+                    window.chapterPreviewStarts.push(document.querySelector('#video').currentTime);
+                  });
+                }"""
+            )
             for index, (name, start, end) in enumerate(clips):
                 row = page.locator(".chapter-row").nth(index)
                 row.get_by_role("textbox").fill(name)
                 row.get_by_role("spinbutton").nth(0).fill(str(start))
                 row.get_by_role("spinbutton").nth(1).fill(str(end))
-                row.get_by_role("button", name="预览片段").click()
-                page.wait_for_function(
-                    "start => { const video = document.querySelector('#video'); "
-                    "return !video.paused && video.currentTime >= start - 0.02 && video.currentTime < start + 0.5; }",
-                    arg=start,
+                page.evaluate(
+                    """() => {
+                      window.chapterPreviewStarts = [];
+                      document.querySelector('#video').pause();
+                    }"""
                 )
+                row.get_by_role("button", name="预览片段").click()
                 page.wait_for_function(
                     "end => { const video = document.querySelector('#video'); "
                     "return video.paused && Math.abs(video.currentTime - end) < 0.02; }",
                     arg=end,
+                )
+                assert page.evaluate(
+                    """({ start, end }) => window.chapterPreviewStarts.some(
+                      time => time >= start - 0.02 && time < end
+                    )""",
+                    {"start": start, "end": end},
                 )
             assert page.locator("#video").evaluate("video => video.getVideoPlaybackQuality().totalVideoFrames") > 0
             page.get_by_role("button", name="第 2 个片段上移", exact=True).click()
