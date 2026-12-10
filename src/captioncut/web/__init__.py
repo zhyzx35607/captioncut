@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from ..aspect_crop import calculate_crop, export_crop
 from ..audio_export import AudioExportError, audio_duration, export_audio
 from ..region_blur import (
     BlurRegion,
@@ -35,9 +36,7 @@ from ..subtitle_styles import DEFAULT_STYLE, normalize_style
 from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
 from ..vertical_reframe import (
     ASPECT_RATIOS,
-    calculate_crop,
     calculate_reframe,
-    export_crop,
     export_reframe,
     probe_video,
 )
@@ -81,6 +80,25 @@ def _percent(value: object, label: str, default: float) -> float:
     if not math.isfinite(number) or not 0 <= number <= 100:
         raise ValueError(f"{label}必须是 0 到 100 之间的数字")
     return number
+
+
+def _project_reframe(value: object = None) -> dict[str, object]:
+    if value is None:
+        value = {}
+    if not isinstance(value, dict):
+        raise TypeError("项目取景设置格式无效")
+    aspect_ratio = value.get("aspect_ratio", "9:16")
+    mode = value.get("mode", "crop")
+    if aspect_ratio not in ASPECT_RATIOS:
+        raise ValueError("输出比例请选择 9:16、1:1 或保留原比例")
+    if mode not in ("crop", "blur"):
+        raise ValueError("取景方式请选择固定位置裁切或完整画面加模糊背景")
+    return {
+        "aspect_ratio": aspect_ratio,
+        "mode": mode,
+        "horizontal": _percent(value.get("horizontal"), "水平位置", 50),
+        "vertical": _percent(value.get("vertical"), "垂直位置", 50),
+    }
 
 
 def _segments(values: object):
@@ -195,6 +213,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 "chapters": [],
                 "offset": 0,
                 "style": dict(DEFAULT_STYLE),
+                "reframe": _project_reframe(),
             }
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or data.get("video") != video_name:
@@ -206,6 +225,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
             "chapters": _project_chapters(data.get("chapters", [])),
             "offset": _seconds(data.get("offset"), "字幕偏移", 0) or 0,
             "style": normalize_style(data.get("style", DEFAULT_STYLE)),
+            "reframe": _project_reframe(data.get("reframe")),
         }
 
     class Handler(BaseHTTPRequestHandler):
@@ -521,6 +541,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             "chapters": _project_chapters(data.get("chapters", previous.get("chapters", []))),
                             "offset": _seconds(data.get("offset"), "字幕偏移", 0) or 0,
                             "style": normalize_style(data.get("style", DEFAULT_STYLE)),
+                            "reframe": _project_reframe(data.get("reframe", previous["reframe"])),
                         }
                         write_json(project_path(video_name), project)
                     self._json(project)
@@ -607,7 +628,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     video = self._video(data.get("video"))
                     ratio = data.get("aspect_ratio")
                     if parsed.path == "/api/reframe/info" and ratio not in ASPECT_RATIOS:
-                        raise ValueError("竖屏比例请选择 9:16、4:5 或 3:4")
+                        raise ValueError("输出比例请选择 9:16、1:1 或保留原比例")
                     info = probe_video(video)
                     calculate_geometry = (
                         calculate_reframe
@@ -639,7 +660,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     video = self._video(data.get("video"))
                     ratio = data.get("aspect_ratio")
                     if parsed.path == "/api/reframe/export" and ratio not in ASPECT_RATIOS:
-                        raise ValueError("竖屏比例请选择 9:16、4:5 或 3:4")
+                        raise ValueError("输出比例请选择 9:16、1:1 或保留原比例")
                     cues = _shifted(
                         _segments(data.get("segments", [])),
                         _seconds(data.get("offset"), "字幕偏移", 0) or 0,
@@ -667,6 +688,8 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         ratio,
                         horizontal=_percent(data.get("horizontal"), "水平位置", 50),
                         vertical=_percent(data.get("vertical"), "垂直位置", 50),
+                        **({"mode": str(data.get("mode", "crop"))}
+                           if parsed.path == "/api/reframe/export" else {}),
                         subtitles=cues,
                         start=start,
                         end=end,

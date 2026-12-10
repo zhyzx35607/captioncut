@@ -8,6 +8,7 @@ import re
 import sys
 from pathlib import Path
 
+from .aspect_crop import export_crop
 from .audio_export import AudioExportError, audio_duration, export_audio
 from .subtitle_chapters import (
     Segment,
@@ -16,7 +17,7 @@ from .subtitle_chapters import (
     segments_from_points,
 )
 from .subtitles import clip_cues, read_srt, shift_cues, write_srt
-from .vertical_reframe import export_crop
+from .vertical_reframe import export_reframe
 from .video.render import VideoError, render_video
 
 
@@ -91,7 +92,12 @@ def _crop(args: argparse.Namespace) -> int:
     if subtitles_path is not None:
         cues = shift_cues(read_srt(subtitles_path), args.offset)
 
-    export_crop(
+    legacy_ratio = args.aspect_ratio in {"4:5", "3:4", "16:9"}
+    if legacy_ratio and args.mode == "blur":
+        raise ValueError("4:5、3:4 和 16:9 仅支持裁切；模糊背景请选择 9:16、1:1 或 original。")
+    exporter = export_crop if legacy_ratio else export_reframe
+    mode_options = {} if legacy_ratio else {"mode": args.mode}
+    exporter(
         video,
         output,
         args.aspect_ratio,
@@ -103,8 +109,10 @@ def _crop(args: argparse.Namespace) -> int:
         font_size=args.font_size,
         position=args.position,
         burn_subtitles=subtitles_path is not None,
+        **mode_options,
     )
-    print(f"视频已按 {args.aspect_ratio} 导出：{output}")
+    mode_name = "完整画面加模糊背景" if args.mode == "blur" else "固定位置裁切"
+    print(f"视频已按 {args.aspect_ratio} 画幅以{mode_name}方式导出：{output}")
     return 0
 
 
@@ -297,15 +305,21 @@ def build_parser() -> argparse.ArgumentParser:
     chapters.add_argument("--position", type=_position, default=8, help="字幕位置，默认距底边 8%%")
     chapters.set_defaults(run=_chapters)
 
-    crop = commands.add_parser("crop", help="调整横竖取景并导出视频，可按新画幅烧录字幕")
+    crop = commands.add_parser("crop", help="选择视频画幅与取景方式并导出，可烧录字幕")
     crop.add_argument("video", help="输入视频文件")
     crop.add_argument("-o", "--output", required=True, help="输出视频文件")
     crop.add_argument(
         "--ratio",
         dest="aspect_ratio",
         required=True,
-        choices=("9:16", "4:5", "3:4", "1:1", "16:9"),
-        help="导出画幅比例：9:16、4:5、3:4、1:1 或 16:9",
+        choices=("9:16", "1:1", "original", "4:5", "3:4", "16:9"),
+        help="导出画幅：9:16 竖屏、1:1 方形、original 保留原比例；兼容 4:5、3:4、16:9 裁切",
+    )
+    crop.add_argument(
+        "--mode",
+        choices=("crop", "blur"),
+        default="crop",
+        help="取景方式：crop 固定位置裁切（默认）；blur 完整画面加模糊背景，支持 9:16、1:1、original",
     )
     crop.add_argument("--horizontal", type=_crop_position, default=50, help="水平取景位置百分比，0 为最左，100 为最右，默认 50")
     crop.add_argument("--vertical", type=_crop_position, default=50, help="垂直取景位置百分比，0 为最上，100 为最下，默认 50")

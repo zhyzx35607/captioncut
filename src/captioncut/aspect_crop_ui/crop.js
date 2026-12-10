@@ -1,8 +1,10 @@
 const state = window.captionCutCropState;
 const video = state.video;
 const cropVideo = document.querySelector('#cropVideo');
+const backgroundVideo = document.querySelector('#cropBackgroundVideo');
 const cropFrame = document.querySelector('#cropFrame');
 const ratioSelect = document.querySelector('#cropRatio');
+const modeSelect = document.querySelector('#cropMode');
 const horizontal = document.querySelector('#cropHorizontal');
 const vertical = document.querySelector('#cropVertical');
 const horizontalValue = document.querySelector('#cropHorizontalValue');
@@ -12,27 +14,17 @@ const finalViewport = document.querySelector('#cropFinalViewport');
 const cropCaption = document.querySelector('#cropCaption');
 const exportButton = document.querySelector('#cropExport');
 
-const ratios = {
-  '9:16': 9 / 16,
-  '4:5': 4 / 5,
-  '3:4': 3 / 4,
-  '1:1': 1,
-  '16:9': 16 / 9
-};
-const verticalRatios = new Set(['9:16', '4:5', '3:4']);
-
+const ratioValues = { '9:16': [9, 16], '1:1': [1, 1] };
 let geometry = null;
-let outputSize = null;
 let dragStart = null;
 let infoRequest = 0;
 
 function ratio() {
-  return ratios[ratioSelect.value];
-}
-
-function cropApiPath(action) {
-  const api = verticalRatios.has(ratioSelect.value) ? 'reframe' : 'crop';
-  return `/api/${api}/${action}`;
+  if (ratioSelect.value === 'original' && video.videoWidth && video.videoHeight) {
+    return video.videoWidth / video.videoHeight;
+  }
+  const [width, height] = ratioValues[ratioSelect.value] || ratioValues['9:16'];
+  return width / height;
 }
 
 function position() {
@@ -56,27 +48,49 @@ function evenOffset(available, percentage) {
 }
 
 function calculateGeometry() {
-  if (!video.videoWidth || !video.videoHeight) return null;
-  const [numerator, denominator] = ratioSelect.value.split(':').map(Number);
-  let scale = Math.floor(Math.min(video.videoWidth / numerator, video.videoHeight / denominator));
-  scale -= scale % 2;
-  if (!scale) return null;
-  const cropWidth = numerator * scale;
-  const cropHeight = denominator * scale;
+  const sourceWidth = video.videoWidth;
+  const sourceHeight = video.videoHeight;
+  if (!sourceWidth || !sourceHeight) return null;
+  let cropWidth = sourceWidth;
+  let cropHeight = sourceHeight;
+  if (ratioSelect.value !== 'original') {
+    const [numerator, denominator] = ratioValues[ratioSelect.value];
+    let scale = Math.floor(Math.min(sourceWidth / numerator, sourceHeight / denominator));
+    scale -= scale % (numerator % 2 || denominator % 2 ? 2 : 1);
+    if (!scale) return null;
+    cropWidth = numerator * scale;
+    cropHeight = denominator * scale;
+  }
   const { horizontal: xPercent, vertical: yPercent } = position();
   return {
-    x: evenOffset(video.videoWidth - cropWidth, xPercent),
-    y: evenOffset(video.videoHeight - cropHeight, yPercent),
-    sourceWidth: video.videoWidth,
-    sourceHeight: video.videoHeight,
+    x: evenOffset(sourceWidth - cropWidth, xPercent),
+    y: evenOffset(sourceHeight - cropHeight, yPercent),
+    sourceWidth,
+    sourceHeight,
     cropWidth,
     cropHeight
   };
 }
 
-function localOutputSize() {
-  if (!geometry) return null;
-  return { width: geometry.cropWidth, height: geometry.cropHeight };
+function wrapCaption(text, width, fontSize) {
+  const capacity = width * 0.9 / fontSize;
+  return text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n').map(paragraph => {
+    let line = '';
+    let lineWidth = 0;
+    const lines = [];
+    for (const character of paragraph) {
+      const characterWidth = character.codePointAt(0) <= 255 ? 0.6 : 1;
+      if (line && lineWidth + characterWidth > capacity) {
+        lines.push(line);
+        line = '';
+        lineWidth = 0;
+      }
+      line += character;
+      lineWidth += characterWidth;
+    }
+    lines.push(line);
+    return lines.join('\n');
+  }).join('\n');
 }
 
 function updateFrame() {
@@ -85,38 +99,60 @@ function updateFrame() {
   const { horizontal: x, vertical: y } = position();
   const horizontalSpace = geometry.sourceWidth - geometry.cropWidth;
   const verticalSpace = geometry.sourceHeight - geometry.cropHeight;
+  const blurMode = modeSelect.value === 'blur';
+
   cropFrame.style.left = `${geometry.x / geometry.sourceWidth * 100}%`;
   cropFrame.style.top = `${geometry.y / geometry.sourceHeight * 100}%`;
   cropFrame.style.width = `${geometry.cropWidth / geometry.sourceWidth * 100}%`;
   cropFrame.style.height = `${geometry.cropHeight / geometry.sourceHeight * 100}%`;
-  horizontal.disabled = horizontalSpace === 0;
-  vertical.disabled = verticalSpace === 0;
+  cropFrame.hidden = blurMode;
+  horizontal.disabled = blurMode || horizontalSpace === 0;
+  vertical.disabled = blurMode || verticalSpace === 0;
   horizontalValue.value = `${x}%`;
   verticalValue.value = `${y}%`;
   horizontalValue.textContent = `${x}%`;
   verticalValue.textContent = `${y}%`;
-  const previewX = horizontalSpace ? geometry.x / horizontalSpace * 100 : 50;
-  const previewY = verticalSpace ? geometry.y / verticalSpace * 100 : 50;
-  cropVideo.style.objectPosition = `${previewX}% ${previewY}%`;
+
   finalViewport.style.setProperty('--crop-ratio', String(ratio()));
+  finalViewport.classList.toggle('blur-mode', blurMode);
+  finalViewport.classList.toggle('crop-mode', !blurMode);
+  backgroundVideo.style.filter = `blur(${20 * finalViewport.clientHeight / geometry.cropHeight}px)`;
+  cropVideo.style.right = 'auto';
+  cropVideo.style.bottom = 'auto';
+  if (blurMode) {
+    cropVideo.style.left = '0';
+    cropVideo.style.top = '0';
+    cropVideo.style.width = '100%';
+    cropVideo.style.height = '100%';
+    cropVideo.style.objectFit = 'contain';
+    cropVideo.style.objectPosition = '50% 50%';
+  } else {
+    cropVideo.style.left = `${-geometry.x / geometry.cropWidth * 100}%`;
+    cropVideo.style.top = `${-geometry.y / geometry.cropHeight * 100}%`;
+    cropVideo.style.width = `${geometry.sourceWidth / geometry.cropWidth * 100}%`;
+    cropVideo.style.height = `${geometry.sourceHeight / geometry.cropHeight * 100}%`;
+    cropVideo.style.objectFit = 'fill';
+    cropVideo.style.objectPosition = '0 0';
+  }
   updateResolution();
   updateCaption();
 }
 
 function updateResolution() {
-  const size = outputSize || localOutputSize();
-  if (!size || !size.width || !size.height) {
+  if (!geometry) {
     resolution.textContent = '读取视频尺寸后显示导出分辨率。';
     return;
   }
-  resolution.textContent = `导出分辨率 ${size.width} × ${size.height} 像素`;
+  resolution.textContent = `导出分辨率 ${geometry.cropWidth} × ${geometry.cropHeight} 像素`;
 }
 
 function updateCaption() {
-  cropCaption.textContent = state.subtitleCaption();
+  if (!geometry) return;
   const style = state.subtitleStyle();
-  const size = outputSize || localOutputSize();
-  const scale = size?.height ? finalViewport.clientHeight / size.height : 0;
+  const scale = finalViewport.clientHeight / geometry.cropHeight;
+  cropCaption.textContent = wrapCaption(
+    state.subtitleCaption(), geometry.cropWidth, Number(style.font_size)
+  );
   cropCaption.style.fontFamily = `"${style.font_family.replaceAll('"', '')}", sans-serif`;
   cropCaption.style.fontSize = `${style.font_size * scale}px`;
   cropCaption.style.left = `${style.position_x}%`;
@@ -132,18 +168,20 @@ function updateCaption() {
 async function loadOutputSize() {
   if (!state.videoName || !video.videoWidth || !video.videoHeight) return;
   const requestId = ++infoRequest;
-  outputSize = null;
-  updateResolution();
   try {
-    const result = await state.request(cropApiPath('info'), {
+    const result = await state.request('/api/reframe/info', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ video: state.videoName, aspect_ratio: ratioSelect.value })
     });
     if (requestId !== infoRequest) return;
-    const width = Number(result.output_width);
-    const height = Number(result.output_height);
-    if (width > 0 && height > 0) outputSize = { width, height };
+    geometry = {
+      ...geometry,
+      sourceWidth: Number(result.source_width),
+      sourceHeight: Number(result.source_height),
+      cropWidth: Number(result.output_width),
+      cropHeight: Number(result.output_height)
+    };
     updateResolution();
     updateCaption();
   } catch {
@@ -151,28 +189,37 @@ async function loadOutputSize() {
   }
 }
 
-function attachCropVideo() {
+function attachPreviewVideos() {
   if (!video.currentSrc) return;
-  cropVideo.src = video.currentSrc;
-  cropVideo.load();
-  cropVideo.addEventListener('loadedmetadata', () => {
-    if (Number.isFinite(video.currentTime)) cropVideo.currentTime = video.currentTime;
-  }, { once: true });
+  for (const preview of [backgroundVideo, cropVideo]) {
+    if (preview.src !== video.currentSrc) {
+      preview.src = video.currentSrc;
+      preview.load();
+    }
+  }
+  syncPreviewVideos();
 }
 
-function syncCropVideo() {
-  if (cropVideo.readyState < 1) return;
-  if (Math.abs(cropVideo.currentTime - video.currentTime) > 0.2) {
-    cropVideo.currentTime = video.currentTime;
+backgroundVideo.addEventListener('loadedmetadata', syncPreviewVideos);
+cropVideo.addEventListener('loadedmetadata', syncPreviewVideos);
+
+function syncPreviewVideos() {
+  for (const preview of [backgroundVideo, cropVideo]) {
+    if (preview.readyState < 1) continue;
+    if (Math.abs(preview.currentTime - video.currentTime) > 0.2) {
+      try { preview.currentTime = video.currentTime; } catch { /* metadata may be changing */ }
+    }
+    preview.playbackRate = video.playbackRate;
+    if (video.paused) preview.pause();
+    else preview.play().catch(() => {});
   }
-  if (video.paused) cropVideo.pause();
-  else cropVideo.play().catch(() => {});
 }
 
 function setPosition(x, y) {
   horizontal.value = String(Math.round(Math.max(0, Math.min(100, x))));
   vertical.value = String(Math.round(Math.max(0, Math.min(100, y))));
   updateFrame();
+  document.dispatchEvent(new Event('captioncut-reframe-change'));
 }
 
 function dragTo(event) {
@@ -189,16 +236,17 @@ function dragTo(event) {
   setPosition(x, y);
 }
 
-async function exportCrop() {
+async function exportReframe() {
   exportButton.disabled = true;
   state.report('正在按预览构图导出视频…');
   try {
-    const result = await state.request(cropApiPath('export'), {
+    const result = await state.request('/api/reframe/export', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         video: state.videoName,
         aspect_ratio: ratioSelect.value,
+        mode: modeSelect.value,
         horizontal: Number(horizontal.value),
         vertical: Number(vertical.value),
         start: state.clipStart(),
@@ -220,13 +268,40 @@ async function exportCrop() {
   }
 }
 
+function currentSettings() {
+  return {
+    aspect_ratio: ratioSelect.value,
+    mode: modeSelect.value,
+    horizontal: Number(horizontal.value),
+    vertical: Number(vertical.value)
+  };
+}
+
+state.getReframe = currentSettings;
+state.applyReframe = settings => {
+  if (!settings) return;
+  if (['9:16', '1:1', 'original'].includes(settings.aspect_ratio)) {
+    ratioSelect.value = settings.aspect_ratio;
+  }
+  if (['crop', 'blur'].includes(settings.mode)) modeSelect.value = settings.mode;
+  horizontal.value = String(Math.max(0, Math.min(100, Number(settings.horizontal ?? 50))));
+  vertical.value = String(Math.max(0, Math.min(100, Number(settings.vertical ?? 50))));
+  updateFrame();
+  loadOutputSize();
+};
+
 ratioSelect.addEventListener('change', () => {
   updateFrame();
   loadOutputSize();
+  document.dispatchEvent(new Event('captioncut-reframe-change'));
 });
-horizontal.addEventListener('input', updateFrame);
-vertical.addEventListener('input', updateFrame);
-exportButton.addEventListener('click', exportCrop);
+modeSelect.addEventListener('change', () => {
+  updateFrame();
+  document.dispatchEvent(new Event('captioncut-reframe-change'));
+});
+horizontal.addEventListener('input', () => setPosition(horizontal.value, vertical.value));
+vertical.addEventListener('input', () => setPosition(horizontal.value, vertical.value));
+exportButton.addEventListener('click', exportReframe);
 
 cropFrame.addEventListener('pointerdown', event => {
   const frame = cropFrame.getBoundingClientRect();
@@ -240,21 +315,19 @@ cropFrame.addEventListener('pointercancel', () => { dragStart = null; });
 
 video.addEventListener('loadedmetadata', () => {
   video.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
-  cropFrame.hidden = false;
   ratioSelect.disabled = false;
+  modeSelect.disabled = false;
   exportButton.disabled = !state.videoName;
-  horizontal.disabled = false;
-  vertical.disabled = false;
-  attachCropVideo();
+  attachPreviewVideos();
   updateFrame();
   loadOutputSize();
 });
-video.addEventListener('timeupdate', syncCropVideo);
-video.addEventListener('seeked', syncCropVideo);
-video.addEventListener('seeking', syncCropVideo);
-video.addEventListener('play', syncCropVideo);
-video.addEventListener('pause', () => cropVideo.pause());
-video.addEventListener('ratechange', () => { cropVideo.playbackRate = video.playbackRate; });
+video.addEventListener('timeupdate', syncPreviewVideos);
+video.addEventListener('seeked', syncPreviewVideos);
+video.addEventListener('seeking', syncPreviewVideos);
+video.addEventListener('play', syncPreviewVideos);
+video.addEventListener('pause', () => { cropVideo.pause(); backgroundVideo.pause(); });
+video.addEventListener('ratechange', syncPreviewVideos);
 window.addEventListener('resize', updateFrame);
 document.querySelector('#fontSize').addEventListener('input', updateCaption);
 document.querySelector('#position').addEventListener('input', updateCaption);
@@ -265,4 +338,5 @@ new MutationObserver(updateCaption).observe(document.querySelector('#captionPrev
   subtree: true
 });
 
+state.applyReframe(state.pendingReframe);
 exportButton.disabled = !state.videoName;

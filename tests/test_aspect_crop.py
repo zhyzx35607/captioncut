@@ -247,35 +247,29 @@ def test_real_crop_preserves_audio_time_range_and_burns_subtitles(tmp_path: Path
     assert changed_pixels > 100
 
 
-def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
+def test_browser_exports_and_plays_crop_and_blur(tmp_path: Path) -> None:
     from playwright.sync_api import sync_playwright
 
+    from captioncut.vertical_reframe import calculate_reframe
+
     source_video = tmp_path / "original-wide.mp4"
+    sample_directory = ROOT / "examples" / "vertical_reframe"
     subprocess.run(
-        [sys.executable, str(SAMPLE_GENERATOR), "--output", str(source_video)],
+        [sys.executable, str(sample_directory / "generate_sample.py"), "--output", str(source_video)],
         check=True,
     )
 
     with socket.socket() as server_socket:
         server_socket.bind(("127.0.0.1", 0))
         port = server_socket.getsockname()[1]
-
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join(
         item for item in (str(ROOT / "src"), environment.get("PYTHONPATH", "")) if item
     )
     server = subprocess.Popen(
         [
-            sys.executable,
-            "-m",
-            "captioncut",
-            "serve",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "--workspace",
-            str(tmp_path / "workspace"),
+            sys.executable, "-m", "captioncut", "serve", "--host", "127.0.0.1",
+            "--port", str(port), "--workspace", str(tmp_path / "workspace"),
         ],
         cwd=ROOT,
         env=environment,
@@ -283,6 +277,39 @@ def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
         stderr=subprocess.DEVNULL,
     )
     base_url = f"http://127.0.0.1:{port}"
+    # 用真实媒体播放与 Web Audio 采样检查声音，避免仅凭音轨存在判断可播放。
+    playback_script = """async ({ selector, url }) => {
+      const player = selector ? document.querySelector(selector) : document.createElement('video');
+      if (url) {
+        player.src = url;
+        player.playsInline = true;
+        document.body.append(player);
+        await new Promise((resolve, reject) => {
+          player.addEventListener('loadedmetadata', resolve, { once: true });
+          player.addEventListener('error', () => reject(new Error('成片无法播放')), { once: true });
+        });
+      }
+      const audio = new AudioContext();
+      await audio.resume();
+      const analyser = audio.createAnalyser();
+      audio.createMediaElementSource(player).connect(analyser);
+      analyser.connect(audio.destination);
+      player.muted = false;
+      player.currentTime = 0;
+      await player.play();
+      await new Promise(resolve => setTimeout(resolve, 450));
+      const samples = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(samples);
+      const result = {
+        width: player.videoWidth, height: player.videoHeight, duration: player.duration,
+        time: player.currentTime, paused: player.paused,
+        rms: Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length)
+      };
+      player.pause();
+      await audio.close();
+      if (url) player.remove();
+      return result;
+    }"""
     try:
         deadline = time.monotonic() + 10
         while True:
@@ -297,169 +324,157 @@ def test_browser_exports_and_plays_vertical_crop(tmp_path: Path) -> None:
                 time.sleep(0.1)
 
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+            browser = playwright.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
             page = browser.new_page(accept_downloads=True)
             try:
                 page.goto(base_url, wait_until="domcontentloaded")
                 page.locator("#videoFile").set_input_files(str(source_video))
                 page.wait_for_function(
                     "() => !document.querySelector('#cropRatio').disabled "
-                    "&& document.querySelector('#cropResolution').textContent.includes('导出分辨率')",
+                    "&& document.querySelector('#cropResolution').textContent.includes('396 × 704')",
                     timeout=15_000,
                 )
-                page.locator("#subtitleFile").set_input_files(str(SAMPLE_SUBTITLES))
+                original = page.evaluate(playback_script, {"selector": "#video"})
+                assert (original["width"], original["height"]) == (1280, 720)
+                assert original["time"] > 0.2 and not original["paused"] and original["rms"] > 0.01
+                page.locator("#subtitleFile").set_input_files(str(sample_directory / "sample.srt"))
                 page.wait_for_function(
-                    "() => document.querySelectorAll('#segments .segment').length === 3",
+                    "() => document.querySelectorAll('#segments .segment').length === 2",
                     timeout=15_000,
                 )
-                page.locator("#cropRatio").select_option("9:16")
-                page.wait_for_function(
-                    "() => document.querySelector('#cropResolution').textContent.includes('396 × 704')",
-                    timeout=15_000,
-                )
-
                 crop_frame = page.locator("#cropFrame")
                 crop_frame.scroll_into_view_if_needed()
-                frame = crop_frame.bounding_box()
-                video_box = page.locator("#video").bounding_box()
+                frame, video_box = crop_frame.bounding_box(), page.locator("#video").bounding_box()
                 assert frame is not None and video_box is not None
-                drag_x = frame["x"] + frame["width"] / 2
-                drag_y = frame["y"] + frame["height"] / 2
+                drag_x, drag_y = frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2
                 page.mouse.move(drag_x, drag_y)
                 page.mouse.down()
                 page.mouse.move(
-                    drag_x + (video_box["width"] - frame["width"]) * 0.32,
-                    drag_y,
-                    steps=8,
+                    drag_x + (video_box["width"] - frame["width"]) * 0.1, drag_y, steps=8,
                 )
                 page.mouse.up()
-                page.wait_for_function(
-                    "() => Number(document.querySelector('#cropHorizontal').value) >= 75",
-                    timeout=5_000,
-                )
                 horizontal = int(page.locator("#cropHorizontal").input_value())
-                assert horizontal >= 75
-
-                page.locator("#video").evaluate("video => { video.currentTime = 1; }")
+                vertical = int(page.locator("#cropVertical").input_value())
+                assert 58 <= horizontal <= 64
+                geometry = calculate_reframe(1280, 720, "9:16", horizontal, vertical)
+                frame = crop_frame.bounding_box()
+                assert frame is not None
+                assert frame["x"] - video_box["x"] == pytest.approx(
+                    video_box["width"] * geometry.x / 1280, abs=2,
+                )
+                assert frame["width"] == pytest.approx(video_box["width"] * geometry.width / 1280, abs=2)
+                page.locator("#video").evaluate("video => { video.currentTime = 0.8; }")
+                caption = "拖动取景框，让黄色人物留在画面中"
                 page.wait_for_function(
-                    "() => document.querySelector('#cropCaption').textContent.includes('这是带有左右色块标记的横屏视频')",
+                    "caption => document.querySelector('#cropCaption').textContent.replaceAll('\\n', '').includes(caption)",
+                    arg=caption,
                     timeout=5_000,
                 )
                 page.locator("#clipStart").fill("0.2")
                 page.locator("#clipEnd").fill("1.7")
-
-                with page.expect_response(
-                    lambda response: response.url.endswith("/api/reframe/export")
-                    and response.request.method == "POST",
-                    timeout=60_000,
-                ) as export_response, page.expect_download(timeout=60_000) as download_info:
-                    page.locator("#cropExport").click()
-                request_data = json.loads(export_response.value.request.post_data or "{}")
-                assert request_data["aspect_ratio"] == "9:16"
-                assert request_data["horizontal"] == horizontal
-                assert any(
-                    segment["text"] == "这是带有左右色块标记的横屏视频"
-                    for segment in request_data["segments"]
-                )
-                assert (request_data["start"], request_data["end"]) == ("0.2", "1.7")
-                result = export_response.value.json()
-                assert result["url"].startswith("/download/")
-
-                downloaded = tmp_path / "browser-vertical.mp4"
-                download_info.value.save_as(downloaded)
-                metadata = _probe(downloaded)
-                video_stream = next(
-                    stream for stream in metadata["streams"] if stream["codec_type"] == "video"
-                )
-                assert video_stream["width"] * 16 == video_stream["height"] * 9
-                assert float(metadata["format"]["duration"]) == pytest.approx(1.5, abs=0.15)
-                assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
-
                 video_name = page.evaluate("() => window.captionCutCropState.videoName")
-                geometry = _post_json(
-                    f"{base_url}/api/reframe/info",
-                    {
-                        "video": video_name,
-                        "aspect_ratio": "9:16",
-                        "horizontal": horizontal,
-                        "vertical": int(page.locator("#cropVertical").input_value()),
-                    },
-                )
-                crop = ":".join(
-                    str(geometry[key])
-                    for key in ("crop_width", "crop_height", "x", "y")
-                )
-                preview_frame = _frame(source_video, 0.8, crop)
-                exported_frame = _frame(downloaded, 0.6)
-                frame_width = int(video_stream["width"])
-                frame_height = int(video_stream["height"])
-                assert len(preview_frame) == len(exported_frame) == frame_width * frame_height * 3
-                # 字幕位于画面底部；比较上方 80% 可核对实际取景与导出画面。
-                rows_to_compare = int(frame_height * 0.8)
-                bytes_to_compare = rows_to_compare * frame_width * 3
-                average_pixel_error = sum(
-                    abs(source - result)
-                    for source, result in zip(
-                        preview_frame[:bytes_to_compare],
-                        exported_frame[:bytes_to_compare],
+                for mode in ("crop", "blur"):
+                    page.locator("#cropMode").select_option(mode)
+                    assert page.locator("#cropHorizontal").is_disabled() == (mode == "blur")
+                    assert page.locator("#cropVertical").is_disabled() == (mode == "blur")
+                    assert crop_frame.is_hidden() == (mode == "blur")
+                    page.wait_for_function(
+                        "() => { const video = document.querySelector('#cropVideo'); "
+                        "return video.readyState >= 2 && !video.seeking && Math.abs(video.currentTime - 0.8) < 0.05; }",
+                        timeout=5_000,
                     )
-                ) / bytes_to_compare
-                assert average_pixel_error < 25
-                # 浏览器裁切预览和成片都显示导入的中文字幕。
-                plain_video = tmp_path / "original-crop.mp4"
-                export_crop(
-                    source_video,
-                    plain_video,
-                    "9:16",
-                    horizontal=horizontal,
-                    vertical=int(page.locator("#cropVertical").input_value()),
-                    start=0.2,
-                    end=1.7,
-                    burn_subtitles=False,
-                )
-                clean_frame = _frame(plain_video, 0.6)
-                changed_subtitle_pixels = sum(
-                    max(
-                        abs(exported_frame[index] - clean_frame[index]),
-                        abs(exported_frame[index + 1] - clean_frame[index + 1]),
-                        abs(exported_frame[index + 2] - clean_frame[index + 2]),
+                    preview_path = tmp_path / f"preview-{mode}.png"
+                    page.locator("#cropFinalViewport").screenshot(path=str(preview_path))
+                    with page.expect_response(
+                        lambda response: response.url.endswith("/api/reframe/export")
+                        and response.request.method == "POST",
+                        timeout=60_000,
+                    ) as export_response, page.expect_download(timeout=60_000) as download_info:
+                        page.locator("#cropExport").click()
+                    request_data = json.loads(export_response.value.request.post_data or "{}")
+                    assert request_data["aspect_ratio"] == "9:16" and request_data["mode"] == mode
+                    assert request_data["horizontal"] == horizontal
+                    assert any(segment["text"] == caption for segment in request_data["segments"])
+                    assert (request_data["start"], request_data["end"]) == ("0.2", "1.7")
+                    result = export_response.value.json()
+                    downloaded = tmp_path / f"browser-{mode}.mp4"
+                    download_info.value.save_as(downloaded)
+                    metadata = _probe(downloaded)
+                    video_stream = next(
+                        stream for stream in metadata["streams"] if stream["codec_type"] == "video"
                     )
-                    > 25
-                    for index in range(
-                        int(frame_height * 0.65) * frame_width * 3,
-                        len(exported_frame) - 2,
-                        3,
+                    width, height = video_stream["width"], video_stream["height"]
+                    assert (width, height) == (geometry.width, geometry.height)
+                    assert float(metadata["format"]["duration"]) == pytest.approx(1.5, abs=0.15)
+                    assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
+                    exported_frame = _frame(downloaded, 0.6)
+                    preview_pixels = subprocess.run(
+                        [
+                            "ffmpeg", "-v", "error", "-i", str(preview_path),
+                            "-vf", f"scale={width}:{height}", "-frames:v", "1",
+                            "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+                        ],
+                        check=True, capture_output=True,
+                    ).stdout
+                    # 裁切比较上方 75%；模糊背景比较完整前景，避开底部字幕与不同模糊核。
+                    first_row, last_row = (0, int(height * 0.75)) if mode == "crop" else (
+                        int(height * 0.4), int(height * 0.6)
                     )
-                )
-                assert changed_subtitle_pixels > 100
+                    region = slice(first_row * width * 3, last_row * width * 3)
+                    assert len(preview_pixels) == len(exported_frame) == width * height * 3
+                    assert sum(
+                        abs(left - right) for left, right in zip(preview_pixels[region], exported_frame[region])
+                    ) / len(exported_frame[region]) < 20
+                    if mode == "crop":
+                        source_crop = _frame(
+                            source_video, 0.8, f"{geometry.width}:{geometry.height}:{geometry.x}:{geometry.y}"
+                        )
+                        assert sum(
+                            abs(left - right) for left, right in zip(source_crop[region], exported_frame[region])
+                        ) / len(exported_frame[region]) < 25
+                    else:
+                        middle_row = height // 2 * width * 3
+                        left = exported_frame[middle_row + 9:middle_row + 12]
+                        right = exported_frame[middle_row + (width - 4) * 3:middle_row + (width - 3) * 3]
+                        assert left[0] > left[1] * 1.5  # 完整前景保留红色左边缘。
+                        assert right[1] > right[0] * 1.5  # 完整前景保留青色右边缘。
+                    lower = exported_frame[int(height * 0.75) * width * 3:]
+                    assert sum(
+                        all(channel > 205 for channel in lower[index:index + 3])
+                        for index in range(0, len(lower), 3)
+                    ) > 30
+                    playback = page.evaluate(playback_script, {"url": f"{base_url}{result['url']}"})
+                    assert (playback["width"], playback["height"]) == (width, height)
+                    assert playback["duration"] == pytest.approx(1.5, abs=0.15)
+                    assert playback["time"] > 0.2 and not playback["paused"] and playback["rms"] > 0.01
 
-                player_url = f"{base_url}{result['url']}"
-                playback = page.evaluate(
-                    """async url => {
-                      const player = document.createElement('video');
-                      player.id = 'exportedCropPlayback';
-                      player.muted = true;
-                      player.playsInline = true;
-                      player.src = url;
-                      document.body.append(player);
-                      await new Promise((resolve, reject) => {
-                        player.addEventListener('loadedmetadata', resolve, { once: true });
-                        player.addEventListener('error', () => reject(new Error('exported video did not load')), { once: true });
-                      });
-                      await player.play();
-                      return { width: player.videoWidth, height: player.videoHeight, duration: player.duration };
-                    }""",
-                    player_url,
-                )
-                assert (playback["width"], playback["height"]) == (
-                    video_stream["width"],
-                    video_stream["height"],
-                )
+                for ratio, dimensions in (("1:1", "720 × 720"), ("original", "1280 × 720")):
+                    page.locator("#cropRatio").select_option(ratio)
+                    page.wait_for_function(
+                        "size => document.querySelector('#cropResolution').textContent.includes(size)",
+                        arg=dimensions,
+                    )
+                with page.expect_response(
+                    lambda response: response.url.endswith("/api/project")
+                    and response.request.method == "POST"
+                    and json.loads(response.request.post_data or "{}").get("reframe", {}).get("aspect_ratio") == "1:1"
+                ):
+                    page.locator("#cropRatio").select_option("1:1")
+                page.reload(wait_until="domcontentloaded")
                 page.wait_for_function(
-                    "() => { const player = document.querySelector('#exportedCropPlayback'); "
-                    "return player && !player.paused && player.currentTime > 0.2; }",
-                    timeout=15_000,
+                    "name => Array.from(document.querySelector('#projectSelect').options).some(option => option.value === name)",
+                    arg=video_name,
                 )
+                page.locator("#projectSelect").select_option(video_name)
+                page.locator("#loadProject").click()
+                page.wait_for_function(
+                    "() => document.querySelector('#cropResolution').textContent.includes('720 × 720')",
+                )
+                assert page.locator("#cropRatio").input_value() == "1:1"
+                assert page.locator("#cropMode").input_value() == "blur"
+                assert int(page.locator("#cropHorizontal").input_value()) == horizontal
+                assert page.locator("#cropHorizontal").is_disabled()
+                assert page.locator("#cropVertical").is_disabled()
             finally:
                 browser.close()
     finally:

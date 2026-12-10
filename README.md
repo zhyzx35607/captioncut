@@ -11,9 +11,9 @@ CaptionCut 是一款在本机运行的视频字幕剪辑工具。选择视频并
 - 保存、重命名、删除字幕样式预设，并将预设快速应用到其他视频项目。
 - 项目会保存字幕内容与当前样式，重启网页后可重新打开；样式预览与烧录视频使用相同设置。
 - 单独导出字幕文件，或生成裁剪后带中文字幕的新视频。
-- 在网页中将横屏视频裁成 9:16、4:5、3:4、1:1 或 16:9，可拖动取景框或调整水平、垂直位置，预览成片构图与分辨率后导出新视频。
+- 将横屏视频改为 9:16、1:1 或保留原比例，可拖动固定取景框裁切，也可保留完整画面并填充模糊背景；预览与 FFmpeg 成片使用相同画布尺寸和字幕布局。
 - 在视频预览画面上框选手机号、地址等固定敏感区域，设置模糊强度和生效时间，查看处理后的实际预览帧，再导出保留音轨的新视频。
-- 用 `captioncut crop` 按相同比例和取景位置导出视频，保留时间范围与音轨，并将字幕绘制到裁切后的画布。
+- 用 `captioncut crop` 以裁切或模糊背景方式导出视频，保留时间范围与音轨，并将字幕绘制到目标画布。
 - 从视频中单独导出完整音轨，可选 WAV、MP3 或 AAC；网页会在导出前显示音轨时长与目标格式，命令行支持批量处理。
 - 提供 `captioncut render` 命令行入口，使用与网页相同的字幕时间换算和 FFmpeg 导出实现。
 - 附带原创短视频生成脚本和中文字幕样例，无需下载素材。
@@ -120,40 +120,30 @@ captioncut chapters /tmp/captioncut-demo.mp4 \
 
 默认情况下，工作区位于启动命令所在目录的 `.captioncut/` 文件夹。若使用 `captioncut serve --workspace <目录>` 指定工作区，项目和预设将保存在指定目录中。
 
-## 横屏视频裁切为竖屏短视频
+## 横屏视频改为竖屏或方形短视频
 
-生成带有左右色块标记、音轨和中文字幕的横屏示例，然后启动网页工作台：
+仓库附带[原创横屏示例](examples/vertical_reframe/sample.mp4)，包含左右边缘标记、9:16 与 1:1 取景边界、水平移动的人物占位和合成音轨。它用于检查取景位置，不会自动识别或追踪人物。可直接用示例，也可以重新生成：
 
 ```bash
-python3 examples/aspect_crop/generate_sample.py --output /tmp/captioncut-aspect-demo.mp4
+python3 examples/vertical_reframe/generate_sample.py --output /tmp/captioncut-vertical-demo.mp4
 captioncut serve
 ```
 
-示例视频包含左右色块、合成音轨和可切换的中文字幕轨道。网页中按以下步骤预览并导出。无需字幕时可以跳过 SRT 导入：
+在浏览器打开终端显示的本地地址，导入 `/tmp/captioncut-vertical-demo.mp4`，如需字幕，再导入 `examples/vertical_reframe/sample.srt`。在“输出比例”中选择 9:16、1:1 或保留原比例；选择“固定位置裁切”后拖动预览上的取景框，固定保留人物周围的画面。选择“完整画面加模糊背景”会完整保留原画面，并用放大模糊的副本填满输出画布。原比例模式保留输入画幅。
 
-1. 在“选择本地视频”中打开 `/tmp/captioncut-aspect-demo.mp4`。需要字幕时，再用“导入 SRT 字幕”载入 `examples/aspect_crop/sample.srt`。
-2. 在“输出比例”中选择 9:16、4:5、3:4、1:1 或 16:9。拖动预览中的取景框，或调整“水平位置”和“垂直位置”，确定要保留的画面。
-3. 检查“最终画面预览”和导出分辨率，按需填写片段起点和终点（秒，留空表示使用完整视频），然后点击“导出裁切视频”。网页会生成新视频，原视频保持不变。
+最终画面预览会同步显示字幕和选定构图。确认位置后可按需填写片段起点和终点（秒，留空表示导出完整视频），再点击导出。成片由 FFmpeg 按预览中的画布尺寸和取景位置生成，保留所选时间范围内的音轨，原视频不会被覆盖。改比例、切换方式或调整取景框后，预览和字幕布局会随之更新。
 
-导入 SRT 时，网页会将字幕绘制在最终画布上；时间范围和音轨会保留在成片中。
-
-也可以用命令行裁出竖屏视频。下面的示例保留靠右区域，将字幕烧录在 9:16 输出画布上，并导出第 1 至 7 秒：
+命令行也可直接导出并烧录 SRT 字幕。下面的示例选择靠右的 9:16 取景，并导出第 1 至 7 秒：
 
 ```bash
-captioncut crop /tmp/captioncut-aspect-demo.mp4 \
-  --ratio 9:16 --horizontal 78 --vertical 50 \
-  --subtitles examples/aspect_crop/sample.srt \
-  --output /tmp/captioncut-aspect-portrait.mp4 \
+captioncut crop /tmp/captioncut-vertical-demo.mp4 \
+  --ratio 9:16 --mode crop --horizontal 78 --vertical 50 \
+  --subtitles examples/vertical_reframe/sample.srt \
+  --output /tmp/captioncut-portrait.mp4 \
   --start 1 --end 7 --font-size 32 --position 8
 ```
 
-水平和垂直位置的取值范围均为 0 到 100，分别从左至右、从上至下移动取景框。输出画面按所选比例从源视频中居中裁出相应位置，像素尺寸以输入画面可用区域为准。查看全部参数：
-
-可直接预览[原创 9:16 示例成片](examples/aspect_crop/portrait-9x16.mp4)；生成命令和 ffprobe 验证结果记录在[裁切示例说明](examples/aspect_crop/README.md#实际导出与验证记录)中。
-
-```bash
-captioncut crop --help
-```
+保留完整画面并使用模糊背景时，可将 `--mode crop` 改为 `--mode blur`；`--ratio` 也可设为 `1:1` 或 `original`。水平和垂直位置范围为 0 到 100，分别代表从左到右、从上到下移动取景框。运行 `captioncut crop --help` 查看完整参数。示例生成脚本为 `examples/vertical_reframe/generate_sample.py`，配套字幕为 `examples/vertical_reframe/sample.srt`。
 
 ## 单独导出视频音轨
 

@@ -151,6 +151,25 @@ def _ass_color(color: str, transparency: int = 0) -> str:
     return f"&H{transparency:02X}{blue}{green}{red}"
 
 
+def _wrap_styled_text(text: str, width: int, font_size: int) -> str:
+    # 与网页预览使用相同的字符宽度估计，显式换行避免依赖 libass 字体换行策略。
+    capacity = width * 0.9 / font_size
+    wrapped: list[str] = []
+    for paragraph in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = ""
+        line_width = 0.0
+        for character in paragraph:
+            character_width = 0.6 if ord(character) <= 255 else 1
+            if line and line_width + character_width > capacity:
+                wrapped.append(line)
+                line = ""
+                line_width = 0.0
+            line += character
+            line_width += character_width
+        wrapped.append(line)
+    return "\n".join(wrapped)
+
+
 def _styled_ass_contents(
     subtitles: Iterable[object],
     clip_start: float,
@@ -210,7 +229,7 @@ def _styled_ass_contents(
             continue
         start = _ass_time(visible_start - clip_start)
         end = _ass_time(visible_end - clip_start)
-        escaped_text = _ass_text(text)
+        escaped_text = _ass_text(_wrap_styled_text(text, size.width, font_size))
         positioning = f"{{\\an5\\pos({x},{y})}}"
         if has_background:
             lines.append(

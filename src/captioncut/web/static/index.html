@@ -53,8 +53,12 @@
     .crop-final { display:grid; align-content:start; justify-items:center; gap:8px; }
     .crop-final-label { width:100%; color:var(--muted); font-size:12px; }
     .crop-final-viewport { position:relative; width:min(100%,calc(360px * var(--crop-ratio, .5625))); aspect-ratio:var(--crop-ratio, 9 / 16); overflow:hidden; background:#101413; }
-    .crop-final-video { width:100%; height:100%; object-fit:cover; object-position:50% 50%; }
-    .crop-caption { position:absolute; max-width:90%; color:#fff; text-align:center; font-weight:700; line-height:1.3; white-space:pre-line; overflow-wrap:anywhere; pointer-events:none; transform:translate(-50%,-50%); }
+    .crop-final-video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 50%; }
+    .crop-final-background { filter:blur(10px); }
+    .crop-final-viewport.blur-mode .crop-final-background { z-index:0; }
+    .crop-final-viewport.blur-mode .crop-final-video:not(.crop-final-background) { z-index:1; object-fit:contain; background:transparent; }
+    .crop-final-viewport:not(.blur-mode) .crop-final-background { display:none; }
+    .crop-caption { position:absolute; z-index:2; max-width:90%; color:#fff; text-align:center; font-weight:700; line-height:1.3; white-space:pre; pointer-events:none; transform:translate(-50%,-50%); }
     .crop-actions { display:flex; align-items:center; flex-wrap:wrap; gap:9px; grid-column:1 / -1; }
     .clip { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:13px 15px; }
     .clip input[type=number] { width:100%; }
@@ -175,17 +179,21 @@
         </div>
         <section class="crop-workspace" id="verticalReframe" aria-labelledby="verticalReframeHeading">
           <div class="crop-heading">
-            <h3 id="verticalReframeHeading">横屏视频转竖屏短视频</h3>
-            <p>选择常用竖屏比例，拖动预览中的取景框或调整位置滑块，确认成片画面后导出新视频。</p>
+            <h3 id="verticalReframeHeading">调整画幅并导出短视频</h3>
+            <p>选择 9:16、1:1 或保留原比例；可拖动取景框裁切，也可完整保留画面并填充模糊背景。</p>
           </div>
           <div class="crop-controls">
             <label for="cropRatio">输出比例
               <select id="cropRatio" disabled>
                 <option value="9:16" selected>短视频 9:16</option>
-                <option value="4:5">竖屏 4:5</option>
-                <option value="3:4">竖屏 3:4</option>
                 <option value="1:1">方形 1:1</option>
-                <option value="16:9">横屏 16:9</option>
+                <option value="original">保留原比例</option>
+              </select><span aria-hidden="true"></span>
+            </label>
+            <label for="cropMode">取景方式
+              <select id="cropMode" disabled>
+                <option value="crop" selected>固定位置裁切</option>
+                <option value="blur">完整画面加模糊背景</option>
               </select>
               <span aria-hidden="true"></span>
             </label>
@@ -202,13 +210,14 @@
           <div class="crop-final">
             <div class="crop-final-label">最终画面预览</div>
             <div id="cropFinalViewport" class="crop-final-viewport">
+              <video id="cropBackgroundVideo" class="crop-final-video crop-final-background" playsinline muted aria-hidden="true"></video>
               <video id="cropVideo" class="crop-final-video" playsinline muted></video>
               <div id="cropCaption" class="crop-caption" aria-live="polite"></div>
             </div>
           </div>
           <div class="crop-actions">
-            <span class="hint">拖动取景框调整构图，成片预览同步更新。导出会生成新文件，原视频保持不变。</span>
-            <button id="cropExport" class="primary" disabled>导出裁切视频</button>
+            <span id="cropHint" class="hint">拖动取景框调整构图，成片预览同步更新。导出会生成新文件，原视频保持不变。</span>
+            <button id="cropExport" class="primary" disabled>导出视频</button>
           </div>
         </section>
         <div class="clip">
@@ -565,8 +574,15 @@
         segments,
         chapters,
         offset: offsetValue(),
-        style: currentStyle()
+        style: currentStyle(),
+        reframe: window.captionCutCropState.getReframe?.() || window.captionCutCropState.pendingReframe
       };
+    }
+
+    function restoreProjectReframe(settings) {
+      const state = window.captionCutCropState;
+      state.pendingReframe = settings || { aspect_ratio: '9:16', mode: 'crop', horizontal: 50, vertical: 50 };
+      state.applyReframe?.(state.pendingReframe);
     }
 
     function saveProject() {
@@ -606,6 +622,7 @@
       segments = project.segments;
       chapters = project.chapters || [];
       applyStyle(project.style);
+      restoreProjectReframe(project.reframe);
       subtitleInput.disabled = false;
       addCueButton.disabled = false;
       updateGifControls();
@@ -910,6 +927,7 @@
         segments = project.segments;
         chapters = project.chapters || [];
         applyStyle(project.style);
+        restoreProjectReframe(project.reframe);
         subtitleInput.disabled = false;
         addCueButton.disabled = false;
         render();
@@ -1100,6 +1118,7 @@
     }
 
     window.captionCutCropState = {
+      pendingReframe: { aspect_ratio: '9:16', mode: 'crop', horizontal: 50, vertical: 50 },
       get video() { return video; },
       get videoName() { return videoName; },
       get segments() { return segments; },
@@ -1114,6 +1133,12 @@
       subtitleCaption: () => captionPreview.textContent,
       subtitleStyle: currentStyle
     };
+
+    document.addEventListener('captioncut-reframe-change', () => {
+      const state = window.captionCutCropState;
+      state.pendingReframe = state.getReframe?.() || state.pendingReframe;
+      scheduleProjectSave();
+    });
 
     function download(url) {
       const link = document.createElement('a');
