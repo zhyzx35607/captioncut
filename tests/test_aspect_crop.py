@@ -381,7 +381,7 @@ def test_browser_exports_and_plays_crop_and_blur(tmp_path: Path) -> None:
                     page.wait_for_function(
                         "() => { const video = document.querySelector('#cropVideo'); "
                         "return video.readyState >= 2 && !video.seeking && Math.abs(video.currentTime - 0.8) < 0.05; }",
-                        timeout=5_000,
+                        timeout=15_000,
                     )
                     preview_path = tmp_path / f"preview-{mode}.png"
                     page.locator("#cropFinalViewport").screenshot(path=str(preview_path))

@@ -10,15 +10,16 @@ permissions:
 jobs:
   install-and-export:
     runs-on: ubuntu-latest
-    env:
-      UV_PROJECT_ENVIRONMENT: .venv
-      PLAYWRIGHT_BROWSERS_PATH: /tmp/captioncut-playwright-browsers
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v5
+      - name: 将工具环境放入临时目录
+        run: |
+          echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
       - name: 安装 FFmpeg 与中文字幕字体
         run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
       - name: 创建干净环境并安装软件包
