@@ -128,6 +128,18 @@ captioncut chapters /tmp/captioncut-demo.mp4 \
   --points 2.5,5
 ```
 
+如需在命令行中调整片段名称、起止时间或顺序，可先将切分计划保存为 JSON。编辑 JSON 中每段的 `name`、`start`、`end` 字段后，用 `--segments` 载入并导出；片段会按起始时间排序。
+
+```bash
+captioncut chapters /tmp/captioncut-demo.mp4 \
+  --subtitles examples/sample.srt --output /tmp/captioncut-clips/ \
+  --points 2.5,5 --plan-output /tmp/captioncut-plan.json --dry-run
+# 编辑 /tmp/captioncut-plan.json 后按计划导出
+captioncut chapters /tmp/captioncut-demo.mp4 \
+  --subtitles examples/sample.srt --output /tmp/captioncut-clips/ \
+  --segments /tmp/captioncut-plan.json
+```
+
 章节模式识别以“第X章/节/篇/部”、“Chapter N”或“【章节】”开头的字幕，视频起点和结尾会自动补齐。需要匹配其他标题格式时，命令行可传入 `--chapter-pattern` 正则表达式；包含命名捕获组 `(?P<title>...)` 时会用该组作为片段名称，否则使用整行字幕文本。运行 `captioncut chapters --help` 查看完整参数。
 
 ## 字幕样式预设

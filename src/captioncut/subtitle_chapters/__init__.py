@@ -229,14 +229,17 @@ def normalize_segments(values: object, duration: float) -> list[Segment]:
     segments = []
     for index, value in enumerate(values, 1):
         if not isinstance(value, Mapping):
-            raise TypeError(f"第 {index} 个片段格式无效。")
-        title = str(value.get("name", value.get("title", ""))).strip()
+            raise ValueError(f"第 {index} 个片段格式无效。")
+        raw_title = value.get("name", value.get("title", ""))
+        title = "" if raw_title is None else str(raw_title).strip()
         if not title:
             raise ValueError(f"第 {index} 个片段名称不能为空。")
         try:
             segment = Segment(title, value["start"], value["end"])
         except KeyError as error:
             raise ValueError(f"第 {index} 个片段缺少起止时间。") from error
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"第 {index} 个片段起止时间无效。") from error
         if segment.end > duration + 0.001:
             raise ValueError(f"第 {index} 个片段终点超过视频时长 {duration:.3f} 秒。")
         segments.append(segment)

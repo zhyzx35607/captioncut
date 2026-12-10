@@ -52,45 +52,79 @@ def test_chapters_cli_exports_two_clips_and_matching_subtitles(tmp_path: Path) -
         encoding="utf-8",
     )
     output_dir = tmp_path / "clips"
+    plan_file = tmp_path / "片段计划.json"
+    command = [
+        sys.executable,
+        "-m",
+        "captioncut",
+        "chapters",
+        str(video),
+        "--subtitles",
+        str(subtitles),
+        "--output",
+        str(output_dir),
+    ]
+    environment = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "captioncut",
-            "chapters",
-            str(video),
-            "--subtitles",
-            str(subtitles),
-            "--output",
-            str(output_dir),
-            "--chapters",
-            "--font-size",
-            "24",
-        ],
+        [*command, "--chapters", "--plan-output", str(plan_file), "--dry-run"],
         check=True,
         capture_output=True,
         text=True,
         cwd=ROOT,
-        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+        env=environment,
     )
+    plan = json.loads(plan_file.read_text(encoding="utf-8"))
+    assert [(segment["start"], segment["end"]) for segment in plan] == [(0, 1.5), (1.5, 3)]
+    plan[0]["name"] = "开场精选"
+    plan[0]["start"] = 0.2
+    plan[0]["end"] = 1.25
+    plan[1]["name"] = "正文"
+    plan[1]["start"] = 1.25
+    plan[1]["end"] = 2.75
+    plan_file.write_text(json.dumps(plan[::-1], ensure_ascii=False), encoding="utf-8")
+    subprocess.run(
+        [*command, "--segments", str(plan_file), "--font-size", "24"],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        env=environment,
+    )
+
+    for invalid_plan in ("[null]", '[{"name":"无效","start":null,"end":1}]'):
+        plan_file.write_text(invalid_plan, encoding="utf-8")
+        result = subprocess.run(
+            [*command, "--segments", str(plan_file), "--duration", "3", "--dry-run"],
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+            env=environment,
+        )
+        assert result.returncode != 0
+        assert "Traceback" not in result.stderr
+        assert "第 1 个片段" in result.stderr
 
     videos = sorted(output_dir.glob("*.mp4"))
     assert len(videos) == 2
+    assert [path.stem for path in videos] == ["01_开场精选", "02_正文"]
     assert {path.with_suffix(".srt").name for path in videos} == {
         path.name for path in output_dir.glob("*.srt")
     }
     expected_subtitles = [
         [
-            (0, 1.5, long_chapter_title),
-            (1.25, 1.5, "跨越分段边界的字幕"),
+            (0, 1.05, long_chapter_title),
         ],
         [
-            (0, 0.25, "跨越分段边界的字幕"),
-            (0, 0.6, "第2章：正文"),
-            (0.75, 1.25, "细节内容"),
+            (0, 0.25, long_chapter_title),
+            (0, 0.5, "跨越分段边界的字幕"),
+            (0.25, 0.85, "第2章：正文"),
+            (1.0, 1.5, "细节内容"),
         ],
     ]
-    for video_clip, expected_cues in zip(videos, expected_subtitles, strict=True):
+    expected_durations = [1.05, 1.5]
+    for video_clip, expected_cues, expected_duration in zip(
+        videos, expected_subtitles, expected_durations, strict=True
+    ):
         assert len(video_clip.stem.encode("utf-8")) <= 183
         metadata = json.loads(
             subprocess.run(
@@ -109,7 +143,7 @@ def test_chapters_cli_exports_two_clips_and_matching_subtitles(tmp_path: Path) -
                 text=True,
             ).stdout
         )
-        assert float(metadata["format"]["duration"]) == pytest.approx(1.5, abs=0.12)
+        assert float(metadata["format"]["duration"]) == pytest.approx(expected_duration, abs=0.12)
         subprocess.run(
             ["ffmpeg", "-v", "error", "-i", str(video_clip), "-f", "null", "-"],
             check=True,

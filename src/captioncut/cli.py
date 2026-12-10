@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -13,6 +14,8 @@ from .audio_export import AudioExportError, audio_duration, export_audio
 from .subtitle_chapters import (
     Segment,
     clip_segment_cues,
+    normalize_segments,
+    sort_segments,
     segments_from_chapters,
     segments_from_points,
 )
@@ -192,13 +195,22 @@ def _chapters(args: argparse.Namespace) -> int:
 
         duration = ffprobe_duration(video)
     cues = read_srt(subtitles)
-    if args.points is not None:
+    if args.segments is not None:
+        if args.chapter_pattern:
+            raise ValueError("--chapter-pattern 仅适用于 --chapters。")
+        segment_data = json.loads(Path(args.segments).expanduser().read_text(encoding="utf-8"))
+        segments = normalize_segments(segment_data, duration)
+    elif args.points is not None:
         segments = segments_from_points(cues, duration, args.points)
     else:
         segments = segments_from_chapters(cues, duration, pattern=args.chapter_pattern)
+    segments = sort_segments(segments)
 
     if not segments:
         raise ValueError("没有生成片段，请检查字幕章节标题或指定时间点。")
+    plan_output = Path(args.plan_output).expanduser() if args.plan_output else None
+    if plan_output is not None and plan_output.resolve() in {video.resolve(), subtitles.resolve()}:
+        raise ValueError("片段计划文件不能覆盖输入视频或输入字幕。")
     if args.dry_run:
         print(f"共 {len(segments)} 个片段，输出目录：{output_dir}")
     elif not output_dir.exists():
@@ -214,6 +226,8 @@ def _chapters(args: argparse.Namespace) -> int:
         video_target = output_dir / f"{base}.mp4"
         srt_target = output_dir / f"{base}.srt"
         resolved = {video_target.resolve(), srt_target.resolve()}
+        if plan_output is not None and plan_output.resolve() in resolved:
+            raise ValueError("片段计划文件不能与视频或字幕输出文件重名。")
         if resolved & source_paths:
             raise ValueError("输出文件不能覆盖输入视频或输入字幕。")
         if resolved & seen_targets:
@@ -227,6 +241,14 @@ def _chapters(args: argparse.Namespace) -> int:
         )
         print(f"    视频：{video_target}")
         print(f"    字幕：{srt_target}")
+
+    if plan_output is not None:
+        plan_output.parent.mkdir(parents=True, exist_ok=True)
+        plan_output.write_text(
+            json.dumps([segment.as_dict() for segment in segments], ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        print(f"片段计划已保存：{plan_output}")
 
     if args.dry_run:
         return 0
@@ -300,11 +322,17 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="秒数列表",
         help="按逗号分隔的内部切分时间点，例如 30,60；起点和视频结尾会自动补齐",
     )
+    chapter_source.add_argument(
+        "--segments",
+        metavar="JSON文件",
+        help="读取可手动修改的片段计划 JSON，字段为 name、start、end；导出前按起始时间排序",
+    )
     chapters.add_argument(
         "--chapter-pattern",
         help="自定义章节标题正则表达式，仅与 --chapters 一起使用",
     )
     chapters.add_argument("--duration", type=float, help="视频时长（秒），默认由 ffprobe 读取")
+    chapters.add_argument("--plan-output", metavar="JSON文件", help="将当前片段计划保存为可编辑的 JSON 文件")
     chapters.add_argument("--dry-run", action="store_true", help="只显示切分计划，不导出文件")
     chapters.add_argument("--font-size", type=int, default=40, help="视频烧录字幕字号，默认 40")
     chapters.add_argument("--position", type=_position, default=8, help="字幕位置，默认距底边 8%%")

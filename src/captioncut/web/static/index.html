@@ -996,7 +996,7 @@
         const row = document.createElement('div');
         row.className = 'chapter-export-item';
         const title = document.createElement('strong');
-        title.textContent = `${file.name} · ${Number(file.duration).toFixed(2)} 秒`;
+        title.textContent = `${file.name} · ${Number(file.start).toFixed(2)}–${Number(file.end).toFixed(2)} 秒 · 时长 ${Number(file.duration).toFixed(2)} 秒`;
         const videoLink = document.createElement('a');
         videoLink.href = file.url;
         videoLink.download = file.name;
@@ -1148,11 +1148,13 @@
       chapterList.querySelectorAll('.chapter-row-meta').forEach((meta, index) => {
         const segment = chapters[index];
         if (!segment) return;
-        const duration = Number(segment.end) - Number(segment.start);
+        const start = Number(segment.start);
+        const end = Number(segment.end);
+        const duration = end - start;
         const valid = validChapterSegment(segment);
         meta.parentElement.querySelector('.chapter-preview').disabled = chapterBusy || !valid;
         meta.textContent = valid
-          ? `第 ${index + 1} 段 · ${duration.toFixed(2)} 秒`
+          ? `第 ${index + 1} 段 · ${start.toFixed(2)}–${end.toFixed(2)} 秒 · 时长 ${duration.toFixed(2)} 秒`
           : `第 ${index + 1} 段 · 请检查名称和起止时间`;
         meta.style.color = valid ? '' : '#b42318';
       });
@@ -1410,7 +1412,7 @@
         subtitleInput.disabled = false;
         addCueButton.disabled = false;
         render();
-        await refreshProjects(videoName);
+        await saveProject();
         report(`已导入 ${result.name}，可导入 SRT 或新增字幕。`);
       } catch (error) { report(error.message, true); }
     });
