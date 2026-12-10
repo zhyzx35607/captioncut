@@ -63,6 +63,12 @@
     .clip { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:13px 15px; }
     .clip input[type=number] { width:100%; }
     .clip-actions { display:flex; flex-wrap:wrap; gap:8px; grid-column:span 2; }
+    .audio-fade { display:grid; grid-template-columns:repeat(2,minmax(120px,1fr)); gap:10px; margin:0 14px 14px; padding:12px; background:#f7faf8; border:1px solid var(--line); border-radius:9px; }
+    .audio-fade label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .audio-fade input[type=number] { width:100%; }
+    .audio-fade-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; grid-column:1 / -1; }
+    .audio-fade audio { width:min(100%,460px); }
+    .audio-fade-status { flex:1 1 100%; margin:0; color:var(--muted); font-size:13px; }
     .settings { margin:14px 0; padding:12px 14px; }
     .audio-export { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin:0 14px 14px; padding:12px; background:#f7faf8; border:1px solid var(--line); border-radius:9px; }
     .audio-export label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
@@ -228,6 +234,19 @@
             <button id="endAtPlayhead">终点设为播放位置</button>
           </div>
         </div>
+        <section class="audio-fade" aria-label="音频淡入淡出">
+          <label for="audioFadeIn">淡入时长（秒）
+            <input id="audioFadeIn" type="number" min="0" step="0.1" value="0">
+          </label>
+          <label for="audioFadeOut">淡出时长（秒）
+            <input id="audioFadeOut" type="number" min="0" step="0.1" value="0">
+          </label>
+          <div class="audio-fade-actions">
+            <button id="audioFadePreviewButton" disabled>生成片段试听</button>
+            <audio id="audioFadePreviewPlayer" controls preload="none" aria-label="淡入淡出处理后的片段音频试听" hidden></audio>
+            <p id="audioFadePreviewStatus" class="audio-fade-status" aria-live="polite">导入视频后，可按当前片段范围生成处理后的音频试听。</p>
+          </div>
+        </section>
         <div class="settings" aria-label="字幕样式与时间">
           <label>整体偏移（秒）<input id="offset" type="number" step="0.05" value="0"></label>
           <span class="hint">正偏移延后字幕，负偏移提前字幕。</span>
@@ -311,6 +330,13 @@
     const audioFormat = document.querySelector('#audioFormat');
     const audioExportButton = document.querySelector('#audioExport');
     const audioExportMeta = document.querySelector('#audioExportMeta');
+    const audioFadeIn = document.querySelector('#audioFadeIn');
+    const audioFadeOut = document.querySelector('#audioFadeOut');
+    const audioFadePreviewButton = document.querySelector('#audioFadePreviewButton');
+    const audioFadePreviewPlayer = document.querySelector('#audioFadePreviewPlayer');
+    const audioFadePreviewStatus = document.querySelector('#audioFadePreviewStatus');
+    const clipStartInput = document.querySelector('#clipStart');
+    const clipEndInput = document.querySelector('#clipEnd');
     const gifStartRange = document.querySelector('#gifStartRange');
     const gifEndRange = document.querySelector('#gifEndRange');
     const gifStartValue = document.querySelector('#gifStartValue');
@@ -354,6 +380,8 @@
     let audioDurationSeconds = null;
     let audioInfoError = '';
     let audioInfoToken = 0;
+    let audioFadePreviewToken = 0;
+    let videoExportBusy = false;
     let presets = [];
     let projectSaveTimer = 0;
     let projectSaveQueue = Promise.resolve();
@@ -409,6 +437,61 @@
       if (!response.ok) throw new Error(data.error || '请求失败');
       return data;
     }
+
+    function audioFadeOptions() {
+      return {
+        audio_fade_in: audioFadeIn.value === '' ? 0 : Number(audioFadeIn.value),
+        audio_fade_out: audioFadeOut.value === '' ? 0 : Number(audioFadeOut.value)
+      };
+    }
+
+    function clearAudioFadePreview() {
+      audioFadePreviewToken++;
+      audioFadePreviewPlayer.pause();
+      audioFadePreviewPlayer.removeAttribute('src');
+      audioFadePreviewPlayer.load();
+      audioFadePreviewPlayer.hidden = true;
+      audioFadePreviewStatus.textContent = '试听会按当前片段范围和淡入淡出时长重新生成。';
+      audioFadePreviewButton.disabled = !videoName;
+    }
+
+    audioFadePreviewButton.addEventListener('click', async () => {
+      if (!videoName) return;
+      const token = ++audioFadePreviewToken;
+      audioFadePreviewButton.disabled = true;
+      audioFadePreviewPlayer.pause();
+      audioFadePreviewPlayer.hidden = true;
+      audioFadePreviewStatus.textContent = '正在生成片段音频试听…';
+      try {
+        const result = await request('/api/audio-fade/preview', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            video: videoName,
+            start: clipStartInput.value,
+            end: clipEndInput.value,
+            ...audioFadeOptions()
+          })
+        });
+        if (token !== audioFadePreviewToken) return;
+        audioFadePreviewPlayer.src = result.url;
+        audioFadePreviewPlayer.hidden = false;
+        audioFadePreviewPlayer.load();
+        audioFadePreviewStatus.textContent = '试听已就绪，点击播放收听。';
+      } catch (error) {
+        if (token === audioFadePreviewToken) {
+          audioFadePreviewStatus.textContent = `试听生成失败：${error.message}`;
+          report(error.message, true);
+        }
+      } finally {
+        if (token === audioFadePreviewToken) audioFadePreviewButton.disabled = !videoName;
+      }
+    });
+
+    audioFadePreviewPlayer.addEventListener('play', () => video.pause());
+    video.addEventListener('play', () => audioFadePreviewPlayer.pause());
+    [audioFadeIn, audioFadeOut, clipStartInput, clipEndInput].forEach(input => {
+      input.addEventListener('input', clearAudioFadePreview);
+    });
 
     function syncGifRange(changed) {
       const duration = Number(gifEndRange.max);
@@ -611,6 +694,7 @@
       const project = await request(`/api/project?video=${encodeURIComponent(videoKey)}`);
       if (token !== projectLoadToken) return;
       videoName = project.video;
+      clearAudioFadePreview();
       segments = [];
       resetChapters();
       video.src = mediaUrl;
@@ -882,7 +966,7 @@
           end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); updatePreview(); scheduleProjectSave(); });
           const text = document.createElement('textarea'); text.value = segment.text;
           text.setAttribute('aria-label', `第 ${index + 1} 条字幕文本`);
-          text.addEventListener('input', () => { segment.text = text.value; updatePreview(); scheduleProjectSave(); });
+          text.addEventListener('input', () => { segment.text = text.value; updateExportControls(); updatePreview(); scheduleProjectSave(); });
           const seek = document.createElement('button'); seek.textContent = '定位预览';
           seek.setAttribute('aria-label', `预览第 ${index + 1} 条字幕对应片段`);
           seek.addEventListener('click', () => {
@@ -893,12 +977,17 @@
           return row;
         }));
       }
-      const enabled = Boolean(videoName && segments.some(item => String(item.text).trim()));
-      exportSrtButton.disabled = !enabled;
-      exportVideoButton.disabled = !enabled;
+      updateExportControls();
       renderChapterList();
       updatePreview();
       updateChapterControls();
+    }
+
+    function updateExportControls() {
+      const hasSubtitles = segments.some(item => String(item.text).trim());
+      exportSrtButton.disabled = !videoName || !hasSubtitles;
+      exportVideoButton.disabled = !videoName || videoExportBusy;
+      exportVideoButton.textContent = hasSubtitles ? '导出带字幕视频' : '导出视频';
     }
 
     videoInput.addEventListener('change', async () => {
@@ -911,6 +1000,7 @@
         window.clearTimeout(projectSaveTimer);
         await saveProject();
         videoName = result.video;
+        clearAudioFadePreview();
         segments = [];
         resetChapters();
         video.src = result.url;
@@ -962,10 +1052,12 @@
     });
 
     document.querySelector('#startAtPlayhead').addEventListener('click', () => {
-      document.querySelector('#clipStart').value = video.currentTime.toFixed(2);
+      clipStartInput.value = video.currentTime.toFixed(2);
+      clearAudioFadePreview();
     });
     document.querySelector('#endAtPlayhead').addEventListener('click', () => {
-      document.querySelector('#clipEnd').value = video.currentTime.toFixed(2);
+      clipEndInput.value = video.currentTime.toFixed(2);
+      clearAudioFadePreview();
     });
     video.addEventListener('timeupdate', updatePreview);
     video.addEventListener('seeked', updatePreview);
@@ -1109,8 +1201,8 @@
         video: videoName,
         segments,
         offset: offsetValue(),
-        start: document.querySelector('#clipStart').value,
-        end: document.querySelector('#clipEnd').value,
+        start: clipStartInput.value,
+        end: clipEndInput.value,
         style: currentStyle(),
         font_size: Number(document.querySelector('#fontSize').value),
         position: Number(document.querySelector('#position').value)
@@ -1128,8 +1220,8 @@
       download,
       fontSize: () => Number(document.querySelector('#fontSize').value),
       subtitlePosition: () => Number(document.querySelector('#position').value),
-      clipStart: () => document.querySelector('#clipStart').value,
-      clipEnd: () => document.querySelector('#clipEnd').value,
+      clipStart: () => clipStartInput.value,
+      clipEnd: () => clipEndInput.value,
       subtitleCaption: () => captionPreview.textContent,
       subtitleStyle: currentStyle
     };
@@ -1160,16 +1252,23 @@
     });
 
     exportVideoButton.addEventListener('click', async () => {
-      exportVideoButton.disabled = true;
-      report('正在使用 FFmpeg 裁剪并烧录中文字幕…');
+      if (!videoName || videoExportBusy) return;
+      const hasSubtitles = segments.some(item => String(item.text).trim());
+      videoExportBusy = true;
+      updateExportControls();
+      report(hasSubtitles ? '正在使用 FFmpeg 裁剪并烧录中文字幕…' : '正在使用 FFmpeg 裁剪视频…');
       try {
         const result = await request('/api/video/export', {
-          method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(exportOptions())
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ ...exportOptions(), ...audioFadeOptions() })
         });
         download(result.url);
-        report(`带字幕视频已导出：${result.name}`);
+        report(`${hasSubtitles ? '带字幕视频' : '视频'}已导出：${result.name}`);
       } catch (error) { report(error.message, true); }
-      finally { exportVideoButton.disabled = false; }
+      finally {
+        videoExportBusy = false;
+        updateExportControls();
+      }
     });
 
     audioFormat.addEventListener('change', updateAudioSummary);

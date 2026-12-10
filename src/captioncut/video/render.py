@@ -11,6 +11,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
+from ..audio_fade import AudioFadeError, audio_fade_filter
 from ..subtitle_styles import normalize_style
 
 
@@ -259,6 +260,8 @@ def render_video(
     burn_subtitles: bool = True,
     crf: int = 18,
     style: Mapping[str, object] | None = None,
+    audio_fade_in: float = 0,
+    audio_fade_out: float = 0,
 ) -> Path:
     """裁剪并导出 H.264/AAC 视频，可按时间范围将字幕烧录进画面。
 
@@ -284,6 +287,10 @@ def render_video(
         raise VideoError("裁剪起点必须是大于或等于 0 的有效秒数。")
     if not math.isfinite(clip_end) or clip_end <= clip_start or clip_end > duration + 0.001:
         raise VideoError(f"裁剪终点必须大于起点且不超过视频时长 {duration:.3f} 秒。")
+    try:
+        audio_filter = audio_fade_filter(clip_end - clip_start, audio_fade_in, audio_fade_out)
+    except AudioFadeError as error:
+        raise VideoError(str(error)) from error
     if not isinstance(font_size, int) or not 8 <= font_size <= 200:
         raise VideoError("字号必须是 8 到 200 之间的整数。")
     if isinstance(position, str):
@@ -316,6 +323,8 @@ def render_video(
             "0:a?",
         ]
     )
+    if audio_filter:
+        command.extend(["-af", audio_filter])
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{target.stem}-", suffix=target.suffix or ".mp4", dir=target.parent
     )

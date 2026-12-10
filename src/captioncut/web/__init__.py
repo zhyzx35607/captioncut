@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from ..aspect_crop import calculate_crop, export_crop
+from ..audio_fade import AudioFadeError, render_audio_preview
 from ..audio_export import AudioExportError, audio_duration, export_audio
 from ..region_blur import (
     BlurRegion,
@@ -405,6 +406,20 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         return
                     self._send_file(path)
                     return
+                if parsed.path.startswith("/audio-preview/"):
+                    name = _safe_filename(unquote(parsed.path.removeprefix("/audio-preview/")))
+                    path = (projects / name).resolve()
+                    if path.parent != projects.resolve() or path.suffix.lower() != ".m4a" or not path.is_file():
+                        self._json({"error": "试听音频不存在"}, 404)
+                        return
+                    body = path.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "audio/mp4")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 if parsed.path.startswith("/preview/"):
                     name = _safe_filename(unquote(parsed.path.removeprefix("/preview/")))
                     path = (projects / name).resolve()
@@ -449,6 +464,18 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     stored_name = f"{secrets.token_hex(4)}_{original_name}"
                     (uploads / stored_name).write_bytes(payload)
                     self._json({"video": stored_name, "name": original_name, "url": f"/media/{quote(stored_name)}"})
+                    return
+
+                if parsed.path == "/api/audio-fade/preview":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    start = _seconds(data.get("start"), "裁剪起点")
+                    end = _seconds(data.get("end"), "裁剪终点")
+                    fade_in = _seconds(data.get("audio_fade_in"), "淡入时长", 0) or 0
+                    fade_out = _seconds(data.get("audio_fade_out"), "淡出时长", 0) or 0
+                    output = _unique_path(projects, f"{video.stem}_片段试听", ".m4a")
+                    render_audio_preview(video, output, start, end, fade_in, fade_out)
+                    self._json({"name": output.name, "url": f"/audio-preview/{quote(output.name)}"})
                     return
 
                 if parsed.path in ("/api/region-blur/preview", "/api/region-blur/export"):
@@ -712,10 +739,12 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 if parsed.path in ("/api/subtitles/export", "/api/video/export"):
                     video = self._video(data.get("video"))
                     cues = _shifted(_segments(data.get("segments")), _seconds(data.get("offset"), "字幕偏移", 0) or 0)
-                    if not cues:
+                    if parsed.path == "/api/subtitles/export" and not cues:
                         raise ValueError("至少需要一条有文字内容的字幕")
                     start = _seconds(data.get("start"), "裁剪起点")
                     end = _seconds(data.get("end"), "裁剪终点")
+                    fade_in = _seconds(data.get("audio_fade_in"), "淡入时长", 0) or 0
+                    fade_out = _seconds(data.get("audio_fade_out"), "淡出时长", 0) or 0
                     if start is not None and start < 0:
                         raise ValueError("裁剪起点不能小于 0")
                     if end is not None and end <= (start or 0):
@@ -727,9 +756,20 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         self._json({"name": output.name, "url": f"/download/{quote(output.name)}"})
                         return
 
-                    output = _unique_path(projects, f"{video.stem}_字幕成片", ".mp4")
+                    output_label = f"{video.stem}_字幕成片" if cues else f"{video.stem}_视频成片"
+                    output = _unique_path(projects, output_label, ".mp4")
                     if "style" in data:
-                        render_video(video, cues, output, start=start, end=end, style=normalize_style(data["style"]))
+                        render_video(
+                            video,
+                            cues,
+                            output,
+                            start=start,
+                            end=end,
+                            burn_subtitles=bool(cues),
+                            style=normalize_style(data["style"]),
+                            audio_fade_in=fade_in,
+                            audio_fade_out=fade_out,
+                        )
                     else:
                         render_video(
                             video,
@@ -739,13 +779,15 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             end=end,
                             font_size=int(data.get("font_size", 40)),
                             position=int(data.get("position", 8)),
-                            burn_subtitles=True,
+                            burn_subtitles=bool(cues),
+                            audio_fade_in=fade_in,
+                            audio_fade_out=fade_out,
                         )
                     self._json({"name": output.name, "url": f"/download/{quote(output.name)}"})
                     return
 
                 self._json({"error": "未找到接口"}, 404)
-            except (VideoError, AudioExportError) as error:
+            except (VideoError, AudioExportError, AudioFadeError) as error:
                 self._json({"error": str(error)}, 400)
             except (TypeError, ValueError, KeyError, json.JSONDecodeError, UnicodeDecodeError) as error:
                 self._json({"error": str(error)}, 400)
