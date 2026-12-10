@@ -12,12 +12,25 @@ const verticalValue = document.querySelector('#cropVerticalValue');
 const resolution = document.querySelector('#cropResolution');
 const finalViewport = document.querySelector('#cropFinalViewport');
 const cropCaption = document.querySelector('#cropCaption');
+const cropHint = document.querySelector('#cropHint');
 const exportButton = document.querySelector('#cropExport');
 
 const ratioValues = { '9:16': [9, 16], '1:1': [1, 1] };
 let geometry = null;
 let dragStart = null;
 let infoRequest = 0;
+let analysisRequest = 0;
+let trajectoryPoints = null;
+let trajectoryVideoName = null;
+let analyzingVideoName = null;
+
+function autoFollow() {
+  return modeSelect.value === 'auto';
+}
+
+function updateExportAvailability() {
+  exportButton.disabled = !state.videoName || (autoFollow() && !trajectoryPoints);
+}
 
 function ratio() {
   if (ratioSelect.value === 'original' && video.videoWidth && video.videoHeight) {
@@ -72,6 +85,48 @@ function calculateGeometry() {
   };
 }
 
+function subjectPositionAt(time) {
+  if (!trajectoryPoints?.length) return null;
+  if (time <= trajectoryPoints[0].time) return trajectoryPoints[0];
+  const lastPoint = trajectoryPoints[trajectoryPoints.length - 1];
+  if (time >= lastPoint.time) return lastPoint;
+
+  let lower = 0;
+  let upper = trajectoryPoints.length - 1;
+  while (upper - lower > 1) {
+    const middle = Math.floor((lower + upper) / 2);
+    if (trajectoryPoints[middle].time <= time) lower = middle;
+    else upper = middle;
+  }
+  const firstPoint = trajectoryPoints[lower];
+  const secondPoint = trajectoryPoints[upper];
+  const amount = (time - firstPoint.time) / (secondPoint.time - firstPoint.time);
+  return {
+    x: firstPoint.x + (secondPoint.x - firstPoint.x) * amount,
+    y: firstPoint.y + (secondPoint.y - firstPoint.y) * amount
+  };
+}
+
+function trackedOffset(available, sourceSize, cropSize, center) {
+  if (!available) return 0;
+  const requested = center * sourceSize - cropSize / 2;
+  const clamped = Math.max(0, Math.min(available, requested));
+  return Math.floor(clamped / 2) * 2;
+}
+
+function geometryAt(time = video.currentTime) {
+  const current = calculateGeometry();
+  const subject = autoFollow() && modeSelect.value !== 'blur'
+    ? subjectPositionAt(time)
+    : null;
+  if (!current || !subject) return current;
+  return {
+    ...current,
+    x: trackedOffset(current.sourceWidth - current.cropWidth, current.sourceWidth, current.cropWidth, subject.x),
+    y: trackedOffset(current.sourceHeight - current.cropHeight, current.sourceHeight, current.cropHeight, subject.y)
+  };
+}
+
 function wrapCaption(text, width, fontSize) {
   const capacity = width * 0.9 / fontSize;
   return text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n').map(paragraph => {
@@ -94,24 +149,27 @@ function wrapCaption(text, width, fontSize) {
 }
 
 function updateFrame() {
-  geometry = calculateGeometry();
+  geometry = geometryAt();
   if (!geometry) return;
   const { horizontal: x, vertical: y } = position();
   const horizontalSpace = geometry.sourceWidth - geometry.cropWidth;
   const verticalSpace = geometry.sourceHeight - geometry.cropHeight;
   const blurMode = modeSelect.value === 'blur';
+  const following = autoFollow();
 
   cropFrame.style.left = `${geometry.x / geometry.sourceWidth * 100}%`;
   cropFrame.style.top = `${geometry.y / geometry.sourceHeight * 100}%`;
   cropFrame.style.width = `${geometry.cropWidth / geometry.sourceWidth * 100}%`;
   cropFrame.style.height = `${geometry.cropHeight / geometry.sourceHeight * 100}%`;
   cropFrame.hidden = blurMode;
-  horizontal.disabled = blurMode || horizontalSpace === 0;
-  vertical.disabled = blurMode || verticalSpace === 0;
-  horizontalValue.value = `${x}%`;
-  verticalValue.value = `${y}%`;
-  horizontalValue.textContent = `${x}%`;
-  verticalValue.textContent = `${y}%`;
+  cropFrame.style.pointerEvents = following ? 'none' : 'auto';
+  cropFrame.querySelector('span').textContent = following ? '自动跟随主体' : '拖动调整取景';
+  horizontal.disabled = blurMode || following || horizontalSpace === 0;
+  vertical.disabled = blurMode || following || verticalSpace === 0;
+  horizontalValue.value = following ? '自动' : `${x}%`;
+  verticalValue.value = following ? '自动' : `${y}%`;
+  horizontalValue.textContent = following ? '自动' : `${x}%`;
+  verticalValue.textContent = following ? '自动' : `${y}%`;
 
   finalViewport.style.setProperty('--crop-ratio', String(ratio()));
   finalViewport.classList.toggle('blur-mode', blurMode);
@@ -189,6 +247,68 @@ async function loadOutputSize() {
   }
 }
 
+async function analyzeSubject() {
+  if (!autoFollow() || !state.videoName || !video.videoWidth) return;
+  if (trajectoryVideoName === state.videoName && trajectoryPoints?.length) {
+    cropHint.textContent = `已生成 ${trajectoryPoints.length} 个跟随位置，播放预览可查看取景效果。`;
+    updateExportAvailability();
+    updateFrame();
+    return;
+  }
+  if (analyzingVideoName === state.videoName) return;
+
+  const requestedVideo = state.videoName;
+  const requestId = ++analysisRequest;
+  analyzingVideoName = requestedVideo;
+  trajectoryPoints = null;
+  updateExportAvailability();
+  cropHint.textContent = '正在分析画面主体位置，请稍候…';
+  try {
+    const result = await state.request('/api/reframe/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ video: requestedVideo, aspect_ratio: ratioSelect.value })
+    });
+    if (requestId !== analysisRequest || state.videoName !== requestedVideo || !autoFollow()) return;
+    const points = Array.isArray(result.points)
+      ? result.points.map(point => ({ time: Number(point.time), x: Number(point.x), y: Number(point.y) }))
+      : [];
+    if (!points.length || points.some((point, index) => (
+      !Number.isFinite(point.time) || !Number.isFinite(point.x) || !Number.isFinite(point.y)
+      || point.time < 0 || point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1
+      || (index > 0 && point.time <= points[index - 1].time)
+    ))) {
+      throw new Error('主体跟随轨迹格式无效。');
+    }
+    trajectoryPoints = points;
+    trajectoryVideoName = requestedVideo;
+    cropHint.textContent = `已生成 ${points.length} 个跟随位置，播放预览可查看取景效果。`;
+    updateFrame();
+  } catch (error) {
+    if (requestId === analysisRequest && state.videoName === requestedVideo && autoFollow()) {
+      cropHint.textContent = `主体分析失败：${error.message}`;
+    }
+  } finally {
+    if (requestId === analysisRequest) {
+      analyzingVideoName = null;
+      updateExportAvailability();
+    }
+  }
+}
+
+function updateMode() {
+  updateFrame();
+  if (autoFollow()) {
+    analyzeSubject();
+  } else {
+    analysisRequest += 1;
+    analyzingVideoName = null;
+    cropHint.textContent = '拖动取景框调整构图，成片预览同步更新。导出会生成新文件，原视频保持不变。';
+    updateExportAvailability();
+  }
+  document.dispatchEvent(new Event('captioncut-reframe-change'));
+}
+
 function attachPreviewVideos() {
   if (!video.currentSrc) return;
   for (const preview of [backgroundVideo, cropVideo]) {
@@ -215,6 +335,16 @@ function syncPreviewVideos() {
   }
 }
 
+function followVideoFrames() {
+  if (typeof video.requestVideoFrameCallback !== 'function') return;
+  video.requestVideoFrameCallback(() => {
+    if (video.paused) return;
+    syncPreviewVideos();
+    updateFrame();
+    followVideoFrames();
+  });
+}
+
 function setPosition(x, y) {
   horizontal.value = String(Math.round(Math.max(0, Math.min(100, x))));
   vertical.value = String(Math.round(Math.max(0, Math.min(100, y))));
@@ -238,7 +368,8 @@ function dragTo(event) {
 
 async function exportReframe() {
   exportButton.disabled = true;
-  state.report('正在按预览构图导出视频…');
+  const following = autoFollow();
+  state.report(following ? '正在按主体跟随轨迹导出视频…' : '正在按预览构图导出视频…');
   try {
     const result = await state.request('/api/reframe/export', {
       method: 'POST',
@@ -246,7 +377,8 @@ async function exportReframe() {
       body: JSON.stringify({
         video: state.videoName,
         aspect_ratio: ratioSelect.value,
-        mode: modeSelect.value,
+        mode: following ? 'crop' : modeSelect.value,
+        auto_follow: following,
         horizontal: Number(horizontal.value),
         vertical: Number(vertical.value),
         start: state.clipStart(),
@@ -264,7 +396,7 @@ async function exportReframe() {
   } catch (error) {
     state.report(error.message, true);
   } finally {
-    exportButton.disabled = !state.videoName;
+    updateExportAvailability();
   }
 }
 
@@ -283,10 +415,12 @@ state.applyReframe = settings => {
   if (['9:16', '1:1', 'original'].includes(settings.aspect_ratio)) {
     ratioSelect.value = settings.aspect_ratio;
   }
-  if (['crop', 'blur'].includes(settings.mode)) modeSelect.value = settings.mode;
+  if (['crop', 'auto', 'blur'].includes(settings.mode)) modeSelect.value = settings.mode;
   horizontal.value = String(Math.max(0, Math.min(100, Number(settings.horizontal ?? 50))));
   vertical.value = String(Math.max(0, Math.min(100, Number(settings.vertical ?? 50))));
   updateFrame();
+  if (autoFollow()) analyzeSubject();
+  else updateExportAvailability();
   loadOutputSize();
 };
 
@@ -296,8 +430,7 @@ ratioSelect.addEventListener('change', () => {
   document.dispatchEvent(new Event('captioncut-reframe-change'));
 });
 modeSelect.addEventListener('change', () => {
-  updateFrame();
-  document.dispatchEvent(new Event('captioncut-reframe-change'));
+  updateMode();
 });
 horizontal.addEventListener('input', () => setPosition(horizontal.value, vertical.value));
 vertical.addEventListener('input', () => setPosition(horizontal.value, vertical.value));
@@ -314,20 +447,27 @@ cropFrame.addEventListener('pointerup', () => { dragStart = null; });
 cropFrame.addEventListener('pointercancel', () => { dragStart = null; });
 
 video.addEventListener('loadedmetadata', () => {
+  if (trajectoryVideoName !== state.videoName) {
+    trajectoryPoints = null;
+    trajectoryVideoName = null;
+    analysisRequest += 1;
+    analyzingVideoName = null;
+  }
   video.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
   ratioSelect.disabled = false;
   modeSelect.disabled = false;
-  exportButton.disabled = !state.videoName;
   attachPreviewVideos();
   updateFrame();
   loadOutputSize();
+  if (autoFollow()) analyzeSubject();
+  updateExportAvailability();
 });
-video.addEventListener('timeupdate', syncPreviewVideos);
-video.addEventListener('seeked', syncPreviewVideos);
-video.addEventListener('seeking', syncPreviewVideos);
-video.addEventListener('play', syncPreviewVideos);
+video.addEventListener('timeupdate', () => { syncPreviewVideos(); updateFrame(); });
+video.addEventListener('seeked', () => { syncPreviewVideos(); updateFrame(); });
+video.addEventListener('seeking', () => { syncPreviewVideos(); updateFrame(); });
+video.addEventListener('play', () => { syncPreviewVideos(); followVideoFrames(); });
 video.addEventListener('pause', () => { cropVideo.pause(); backgroundVideo.pause(); });
-video.addEventListener('ratechange', syncPreviewVideos);
+video.addEventListener('ratechange', () => { syncPreviewVideos(); updateFrame(); });
 window.addEventListener('resize', updateFrame);
 document.querySelector('#fontSize').addEventListener('input', updateCaption);
 document.querySelector('#position').addEventListener('input', updateCaption);
@@ -339,4 +479,4 @@ new MutationObserver(updateCaption).observe(document.querySelector('#captionPrev
 });
 
 state.applyReframe(state.pendingReframe);
-exportButton.disabled = !state.videoName;
+updateExportAvailability();

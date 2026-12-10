@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..aspect_crop import CropGeometry, VideoInfo, export_crop, probe_video
 from ..subtitle_styles import normalize_style
@@ -20,6 +21,9 @@ from ..video.render import (
     _styled_ass_contents,
     _video_info,
 )
+
+if TYPE_CHECKING:
+    from ..subject_reframe import ReframeTrajectory
 
 ASPECT_RATIOS = ("9:16", "1:1", "original")
 _RATIO_VALUES = {"9:16": (9, 16), "1:1": (1, 1)}
@@ -94,6 +98,8 @@ def _filter_graph(
     mode: str,
     geometry: CropGeometry,
     subtitles_path: Path | None,
+    trajectory_points: tuple[tuple[float, float, float], ...] | None = None,
+    clip_start: float = 0,
 ) -> str:
     width, height = geometry.width, geometry.height
     if mode == "blur":
@@ -108,12 +114,91 @@ def _filter_graph(
             "[blurred][full]overlay=(W-w)/2:(H-h)/2:format=auto,setsar=1[framed]"
         )
     else:
-        graph = f"[0:v]crop={width}:{height}:{geometry.x}:{geometry.y},setsar=1[framed]"
+        if trajectory_points is None:
+            crop_x, crop_y = str(geometry.x), str(geometry.y)
+        else:
+            crop_x = _crop_expression(trajectory_points, 0, clip_start)
+            crop_y = _crop_expression(trajectory_points, 1, clip_start)
+        graph = f"[0:v]crop={width}:{height}:{crop_x}:{crop_y},setsar=1[framed]"
     if subtitles_path is not None:
         graph += f";[framed]ass='{_filter_path(subtitles_path)}'[outv]"
     else:
         graph += ";[framed]null[outv]"
     return graph
+
+
+def _sum_expressions(expressions: list[str]) -> str:
+    """Build a balanced sum so long tracks do not create deeply nested expressions."""
+
+    if len(expressions) == 1:
+        return expressions[0]
+    middle = len(expressions) // 2
+    return f"({_sum_expressions(expressions[:middle])}+{_sum_expressions(expressions[middle:])})"
+
+
+def _crop_expression(
+    points: tuple[tuple[float, float, float], ...], coordinate: int, clip_start: float
+) -> str:
+    values = [point[coordinate + 1] for point in points]
+    if len(values) == 1:
+        return f"{values[0]:.4f}"
+
+    segments = []
+    for index, (start, end) in enumerate(zip(points, points[1:])):
+        delta = values[index + 1] - values[index]
+        first_time = start[0] - clip_start
+        duration = end[0] - start[0]
+        segments.append(
+            "if(lt(t+"
+            f"{clip_start:.6f}\\,{start[0]:.6f})\\,0\\,"
+            "if(lt(t+"
+            f"{clip_start:.6f}\\,{end[0]:.6f})\\,"
+            f"{delta:.4f}*(t-{first_time:.6f})/{duration:.6f}\\,{delta:.4f}))"
+        )
+    return f"({values[0]:.4f}+{_sum_expressions(segments)})"
+
+
+def _trajectory_crop_points(
+    trajectory: ReframeTrajectory,
+    source_width: int,
+    source_height: int,
+    geometry: CropGeometry,
+) -> tuple[tuple[float, float, float], ...]:
+    """Convert normalized subject centers into FFmpeg crop-left/top coordinates."""
+
+    try:
+        raw_points = tuple(trajectory.points)
+    except (AttributeError, TypeError) as error:
+        raise VideoError("主体跟随轨迹格式无效。") from error
+    if not raw_points:
+        raise VideoError("没有可用于导出的主体跟随轨迹。")
+
+    max_x = source_width - geometry.width
+    max_y = source_height - geometry.height
+    result: list[tuple[float, float, float]] = []
+    previous_time = -1.0
+    for point in raw_points:
+        try:
+            timestamp = float(point.time)
+            center_x = float(point.x)
+            center_y = float(point.y)
+        except (AttributeError, TypeError, ValueError) as error:
+            raise VideoError("主体跟随轨迹点格式无效。") from error
+        if (
+            not math.isfinite(timestamp)
+            or not math.isfinite(center_x)
+            or not math.isfinite(center_y)
+            or timestamp < 0
+            or timestamp <= previous_time
+            or not 0 <= center_x <= 1
+            or not 0 <= center_y <= 1
+        ):
+            raise VideoError("主体跟随轨迹必须按时间递增，且坐标位于画面内。")
+        x = min(max(center_x * source_width - geometry.width / 2, 0), max_x)
+        y = min(max(center_y * source_height - geometry.height / 2, 0), max_y)
+        result.append((timestamp, x, y))
+        previous_time = timestamp
+    return tuple(result)
 
 
 def export_reframe(
@@ -132,11 +217,14 @@ def export_reframe(
     burn_subtitles: bool = True,
     crf: int = 18,
     style: Mapping[str, object] | None = None,
+    trajectory: ReframeTrajectory | None = None,
 ) -> Path:
     """按取景位置裁切，或以模糊背景衬托完整画面后导出成片。"""
 
     if not isinstance(mode, str) or mode not in _MODES:
         raise VideoError("取景方式请选择裁切或完整画面加模糊背景。")
+    if trajectory is not None and mode != "crop":
+        raise VideoError("主体跟随仅支持裁切取景方式。")
     source = Path(video).expanduser()
     target = Path(output).expanduser()
     duration, source_size = _video_info(source)
@@ -186,7 +274,14 @@ def export_reframe(
                     else _styled_ass_contents(cue_items, clip_start, clip_end, output_size, normalized_style)
                 )
                 ass_path.write_text(contents, encoding="utf-8")
-            graph = _filter_graph(mode, geometry, ass_path)
+            trajectory_points = (
+                None
+                if trajectory is None
+                else _trajectory_crop_points(
+                    trajectory, source_size.width, source_size.height, geometry
+                )
+            )
+            graph = _filter_graph(mode, geometry, ass_path, trajectory_points, clip_start)
             command = [_binary("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error"]
             if clip_start:
                 command.extend(["-ss", f"{clip_start:.3f}"])

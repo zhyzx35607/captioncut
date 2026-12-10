@@ -29,6 +29,7 @@ from ..region_blur import (
     preview_frame as preview_region_blur,
 )
 from ..silence_cut import detect_silence, export_kept_segments
+from ..subject_reframe import analyze_subject
 from ..subtitle_chapters import (
     export_segments,
     generate_segments,
@@ -93,8 +94,8 @@ def _project_reframe(value: object = None) -> dict[str, object]:
     mode = value.get("mode", "crop")
     if aspect_ratio not in ASPECT_RATIOS:
         raise ValueError("输出比例请选择 9:16、1:1 或保留原比例")
-    if mode not in ("crop", "blur"):
-        raise ValueError("取景方式请选择固定位置裁切或完整画面加模糊背景")
+    if mode not in ("crop", "auto", "blur"):
+        raise ValueError("取景方式请选择固定位置裁切、自动跟随主体或完整画面加模糊背景")
     return {
         "aspect_ratio": aspect_ratio,
         "mode": mode,
@@ -751,6 +752,25 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self._json(result)
                     return
 
+                if parsed.path == "/api/reframe/analyze":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    ratio = data.get("aspect_ratio")
+                    if ratio not in ASPECT_RATIOS:
+                        raise ValueError("输出比例请选择 9:16、1:1 或保留原比例")
+                    info = probe_video(video)
+                    trajectory = analyze_subject(video)
+                    self._json({
+                        "source_width": info.width,
+                        "source_height": info.height,
+                        "duration": info.duration,
+                        "points": [
+                            {"time": point.time, "x": point.x, "y": point.y}
+                            for point in trajectory.points
+                        ],
+                    })
+                    return
+
                 if parsed.path in ("/api/crop/info", "/api/reframe/info"):
                     data = self._body_json()
                     video = self._video(data.get("video"))
@@ -810,14 +830,22 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         if parsed.path == "/api/reframe/export"
                         else export_crop
                     )
+                    auto_follow = parsed.path == "/api/reframe/export" and (
+                        data.get("auto_follow") is True or data.get("mode") == "auto"
+                    )
+                    reframe_options = {}
+                    if parsed.path == "/api/reframe/export":
+                        reframe_options = {
+                            "mode": "crop" if auto_follow else str(data.get("mode", "crop")),
+                            "trajectory": analyze_subject(video) if auto_follow else None,
+                        }
                     export_operation(
                         video,
                         output,
                         ratio,
                         horizontal=_percent(data.get("horizontal"), "水平位置", 50),
                         vertical=_percent(data.get("vertical"), "垂直位置", 50),
-                        **({"mode": str(data.get("mode", "crop"))}
-                           if parsed.path == "/api/reframe/export" else {}),
+                        **reframe_options,
                         subtitles=cues,
                         start=start,
                         end=end,
