@@ -98,10 +98,12 @@ def _filter_graph(
     width, height = geometry.width, geometry.height
     if mode == "blur":
         # 背景放大覆盖目标画布后模糊；前景等比缩小并完整保留。
+        # 4:2:0 色度平面的尺寸只有画面的一半，低分辨率输出需限制模糊半径。
+        blur_radius = min(24, max(1, min(width, height) // 4))
         graph = (
             "[0:v]split=2[background][foreground];"
             f"[background]scale={width}:{height}:force_original_aspect_ratio=increase,"
-            f"crop={width}:{height},boxblur=24:2[blurred];"
+            f"crop={width}:{height},boxblur={blur_radius}:2[blurred];"
             f"[foreground]scale={width}:{height}:force_original_aspect_ratio=decrease[full];"
             "[blurred][full]overlay=(W-w)/2:(H-h)/2:format=auto,setsar=1[framed]"
         )

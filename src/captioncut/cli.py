@@ -252,7 +252,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="captioncut",
         description="在本机编辑字幕、按章节切分视频并批量导出。",
-        epilog="示例：captioncut serve；captioncut render video.mp4 -s captions.srt -o output.mp4；captioncut audio-export video.mp4 -o audio.mp3 -f mp3",
+        epilog=(
+            "示例：captioncut serve；"
+            "captioncut crop video.mp4 --ratio 9:16 --horizontal 70 -o vertical.mp4；"
+            "captioncut crop video.mp4 --ratio 9:16 --mode blur -s captions.srt -o vertical.mp4；"
+            "captioncut render video.mp4 -s captions.srt -o output.mp4"
+        ),
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -305,7 +310,17 @@ def build_parser() -> argparse.ArgumentParser:
     chapters.add_argument("--position", type=_position, default=8, help="字幕位置，默认距底边 8%%")
     chapters.set_defaults(run=_chapters)
 
-    crop = commands.add_parser("crop", help="选择视频画幅与取景方式并导出，可烧录字幕")
+    crop = commands.add_parser(
+        "crop",
+        help="选择视频画幅与取景方式并导出，可烧录字幕",
+        epilog=(
+            "示例：\n"
+            "  captioncut crop input.mp4 --ratio 9:16 --horizontal 70 --vertical 50 -o vertical.mp4\n"
+            "  captioncut crop input.mp4 --ratio 9:16 --mode blur -s captions.srt -o vertical.mp4\n"
+            "  captioncut crop input.mp4 --ratio 1:1 --mode blur --horizontal 60 -o square.mp4"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     crop.add_argument("video", help="输入视频文件")
     crop.add_argument("-o", "--output", required=True, help="输出视频文件")
     crop.add_argument(

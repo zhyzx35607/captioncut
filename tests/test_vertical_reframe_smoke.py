@@ -224,3 +224,41 @@ def test_editor_exports_real_crop_and_blur_reframes_with_subtitles_and_audio(
             server.kill()
             server.wait(timeout=5)
         server_log.close()
+
+
+def test_blur_export_supports_low_resolution_source(tmp_path: Path) -> None:
+    source = tmp_path / "small-wide.mp4"
+    output = tmp_path / "small-vertical.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=0x202020:s=320x180:r=24:d=1",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=1",
+            "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            str(source),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    from captioncut.vertical_reframe import export_reframe
+
+    export_reframe(source, output, "9:16", mode="blur", burn_subtitles=False)
+    metadata = json.loads(
+        subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-show_streams", "-of", "json", str(output),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    )
+    video = next(stream for stream in metadata["streams"] if stream["codec_type"] == "video")
+    assert (video["width"], video["height"]) == (90, 160)
+    assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(output), "-f", "null", "-"],
+        check=True,
+        capture_output=True,
+    )
