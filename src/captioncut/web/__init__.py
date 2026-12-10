@@ -28,6 +28,7 @@ from ..region_blur import (
 from ..region_blur import (
     preview_frame as preview_region_blur,
 )
+from ..silence_cut import detect_silence, export_kept_segments
 from ..subtitle_chapters import (
     export_segments,
     generate_segments,
@@ -41,7 +42,7 @@ from ..vertical_reframe import (
     export_reframe,
     probe_video,
 )
-from ..video.render import VideoError, render_video
+from ..video.render import VideoError, ffprobe_duration, render_video
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 _SRT_SUFFIXES = {".srt"}
@@ -161,6 +162,53 @@ def _project_chapters(values: object) -> list[dict[str, object]]:
 def _project_title(value: object, fallback: str) -> str:
     title = re.sub(r"[\x00-\x1f\x7f]", "", str(value or "")).strip()
     return title[:120] or fallback
+
+
+def _silence_keep_segments(values: object, duration: float) -> list[tuple[float, float]]:
+    if not isinstance(values, list):
+        raise TypeError("静音区间格式无效")
+    if len(values) > 1000:
+        raise ValueError("一次最多处理 1000 个静音区间")
+    removed: list[tuple[float, float]] = []
+    previous_end = 0.0
+    for index, value in enumerate(values, 1):
+        if not isinstance(value, dict):
+            raise TypeError(f"第 {index} 个静音区间格式无效")
+        start = _seconds(value.get("start"), f"第 {index} 个静音起点")
+        end = _seconds(value.get("end"), f"第 {index} 个静音终点")
+        if start is None or end is None or start < previous_end or end <= start or end > duration:
+            raise ValueError(f"第 {index} 个静音区间必须按顺序位于视频时长内，且结束时间晚于起点")
+        removed.append((start, end))
+        previous_end = end
+
+    kept: list[tuple[float, float]] = []
+    cursor = 0.0
+    for start, end in removed:
+        if start > cursor:
+            kept.append((cursor, start))
+        cursor = end
+    if cursor < duration:
+        kept.append((cursor, duration))
+    if not kept:
+        raise ValueError("剪除后没有可保留的视频片段")
+    return kept
+
+
+def _compact_subtitles(cues: list[SubtitleCue], keep_segments: list[tuple[float, float]]) -> list[SubtitleCue]:
+    result: list[SubtitleCue] = []
+    offset = 0.0
+    for start, end in keep_segments:
+        for cue in cues:
+            visible_start = max(cue.start, start)
+            visible_end = min(cue.end, end)
+            if visible_end > visible_start:
+                result.append(SubtitleCue(
+                    offset + visible_start - start,
+                    offset + visible_end - start,
+                    cue.text,
+                ))
+        offset += end - start
+    return result
 
 
 def _preset_name(value: object) -> str:
@@ -464,6 +512,59 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     stored_name = f"{secrets.token_hex(4)}_{original_name}"
                     (uploads / stored_name).write_bytes(payload)
                     self._json({"video": stored_name, "name": original_name, "url": f"/media/{quote(stored_name)}"})
+                    return
+
+                if parsed.path == "/api/silence/detect":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    noise_db = _seconds(data.get("noise_db"), "音量阈值", -35.0)
+                    min_duration = _seconds(data.get("min_duration"), "最短静音时长", 1.0)
+                    detected = detect_silence(
+                        video,
+                        noise_db=-35.0 if noise_db is None else noise_db,
+                        min_duration=1.0 if min_duration is None else min_duration,
+                    )
+                    duration = min(ffprobe_duration(video), audio_duration(video))
+                    self._json({
+                        "duration": duration,
+                        "segments": [
+                            {"start": item.start, "end": min(item.end, duration), "duration": min(item.end, duration) - item.start}
+                            for item in detected
+                            if item.start < duration and min(item.end, duration) > item.start
+                        ],
+                    })
+                    return
+
+                if parsed.path == "/api/silence/export":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    duration = min(ffprobe_duration(video), audio_duration(video))
+                    keep_segments = _silence_keep_segments(data.get("remove_segments", []), duration)
+                    cues = _shifted(_segments(data.get("segments", [])), _seconds(data.get("offset"), "字幕偏移", 0) or 0)
+                    label = f"{video.stem}_静音剪辑"
+                    output = _unique_path(projects, f"{label}_字幕成片" if cues else f"{label}_成片", ".mp4")
+                    if cues:
+                        compacted = _unique_path(projects, f"{label}_无字幕", ".mp4")
+                        try:
+                            export_kept_segments(video, compacted, keep_segments)
+                            render_video(
+                                compacted,
+                                _compact_subtitles(cues, keep_segments),
+                                output,
+                                font_size=int(data.get("font_size", 40)),
+                                position=int(data.get("position", 8)),
+                                burn_subtitles=True,
+                                style=normalize_style(data["style"]) if "style" in data else None,
+                            )
+                        finally:
+                            compacted.unlink(missing_ok=True)
+                    else:
+                        export_kept_segments(video, output, keep_segments)
+                    self._json({
+                        "name": output.name,
+                        "url": f"/download/{quote(output.name)}",
+                        "duration": ffprobe_duration(output),
+                    })
                     return
 
                 if parsed.path == "/api/audio-fade/preview":

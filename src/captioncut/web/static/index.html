@@ -63,6 +63,29 @@
     .clip { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:13px 15px; }
     .clip input[type=number] { width:100%; }
     .clip-actions { display:flex; flex-wrap:wrap; gap:8px; grid-column:span 2; }
+    .silence-workspace { display:grid; gap:10px; margin:0 14px 14px; padding:12px; background:#f7faf8; border:1px solid var(--line); border-radius:9px; }
+    .silence-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+    .silence-heading h3 { margin:0; font-size:15px; }
+    .silence-controls { display:flex; flex-wrap:wrap; align-items:end; gap:9px; }
+    .silence-controls label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .silence-controls input[type=number] { width:110px; }
+    .silence-actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .silence-track-wrap { display:grid; grid-template-columns:54px minmax(0,1fr) 54px; align-items:center; gap:7px; color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+    .silence-track { position:relative; height:20px; overflow:hidden; border-radius:5px; background:linear-gradient(to right,#e8eeea 1px,transparent 1px); background-size:10% 100%; border:1px solid var(--line); }
+    .silence-marker { position:absolute; top:1px; bottom:1px; min-width:3px; padding:0; border:0; border-radius:3px; background:#d97706; }
+    .silence-marker.is-kept { background:#75b89a; }
+    .silence-playhead { position:absolute; z-index:1; top:0; bottom:0; width:2px; background:#19241f; pointer-events:none; }
+    .silence-summary,.silence-status { margin:0; color:var(--muted); font-size:13px; }
+    .silence-list { display:grid; gap:6px; max-height:230px; overflow:auto; }
+    .silence-item { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:7px; padding:8px; border:1px solid var(--line); border-radius:7px; background:white; }
+    .silence-item.is-remove { border-left:3px solid #d97706; }
+    .silence-item.is-kept { border-left:3px solid #75b89a; }
+    .silence-item-meta { display:flex; flex-wrap:wrap; align-items:center; gap:7px; font-size:13px; font-variant-numeric:tabular-nums; }
+    .silence-item-actions { display:flex; flex-wrap:wrap; gap:6px; }
+    .silence-item-actions button { min-height:32px; padding:5px 8px; font-size:12px; }
+    .silence-result { display:grid; gap:7px; padding-top:8px; border-top:1px solid var(--line); }
+    .silence-result video { max-height:280px; background:#101413; }
+    .silence-result a { width:max-content; color:var(--accent); font-size:13px; }
     .audio-fade { display:grid; grid-template-columns:repeat(2,minmax(120px,1fr)); gap:10px; margin:0 14px 14px; padding:12px; background:#f7faf8; border:1px solid var(--line); border-radius:9px; }
     .audio-fade label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
     .audio-fade input[type=number] { width:100%; }
@@ -234,6 +257,38 @@
             <button id="endAtPlayhead">终点设为播放位置</button>
           </div>
         </div>
+      <section class="silence-workspace" aria-labelledby="silenceHeading">
+        <div class="silence-heading">
+          <h3 id="silenceHeading">检测静音并压缩视频</h3>
+          <span class="hint">默认建议剪除检测到的区间，可逐段保留。</span>
+        </div>
+        <div class="silence-controls">
+          <label for="silenceNoiseDb">音量阈值（dB）
+            <input id="silenceNoiseDb" type="number" min="-90" max="0" step="1" value="-35" disabled>
+          </label>
+          <label for="silenceMinDuration">最短静音（秒）
+            <input id="silenceMinDuration" type="number" min="0.1" max="600" step="0.1" value="1" disabled>
+          </label>
+          <div class="silence-actions">
+            <button id="silenceDetect" disabled>检测静音</button>
+            <button id="silenceCompactPreview" disabled>预览紧凑成片</button>
+            <button id="silenceExport" class="primary" disabled>导出紧凑视频</button>
+          </div>
+        </div>
+        <p id="silenceStatus" class="silence-status" role="status" aria-live="polite">导入视频后可分析真实音轨。</p>
+        <div class="silence-track-wrap" aria-label="静音区间时间轴">
+          <span>0 秒</span>
+          <div id="silenceTrack" class="silence-track" role="group" aria-label="静音区间，点击可定位预览"><span id="silencePlayhead" class="silence-playhead" hidden></span></div>
+          <span id="silenceTrackEnd">—</span>
+        </div>
+        <p id="silenceSummary" class="silence-summary" aria-live="polite">尚未检测静音。</p>
+        <div id="silenceList" class="silence-list"><p class="silence-summary">检测结果将显示在这里。</p></div>
+        <div id="silenceResult" class="silence-result" hidden>
+          <strong id="silenceResultName"></strong>
+          <video id="silenceResultVideo" controls playsinline preload="metadata" aria-label="紧凑视频导出预览"></video>
+          <a id="silenceResultDownload">下载紧凑视频</a>
+        </div>
+      </section>
         <section class="audio-fade" aria-label="音频淡入淡出">
           <label for="audioFadeIn">淡入时长（秒）
             <input id="audioFadeIn" type="number" min="0" step="0.1" value="0">
@@ -357,6 +412,21 @@
     const chapterList = document.querySelector('#chapterList');
     const chapterDuration = document.querySelector('#chapterDuration');
     const chapterExports = document.querySelector('#chapterExports');
+    const silenceNoiseDb = document.querySelector('#silenceNoiseDb');
+    const silenceMinDuration = document.querySelector('#silenceMinDuration');
+    const silenceDetectButton = document.querySelector('#silenceDetect');
+    const silenceCompactPreviewButton = document.querySelector('#silenceCompactPreview');
+    const silenceExportButton = document.querySelector('#silenceExport');
+    const silenceStatus = document.querySelector('#silenceStatus');
+    const silenceTrack = document.querySelector('#silenceTrack');
+    const silenceTrackEnd = document.querySelector('#silenceTrackEnd');
+    const silencePlayhead = document.querySelector('#silencePlayhead');
+    const silenceSummary = document.querySelector('#silenceSummary');
+    const silenceList = document.querySelector('#silenceList');
+    const silenceResult = document.querySelector('#silenceResult');
+    const silenceResultName = document.querySelector('#silenceResultName');
+    const silenceResultVideo = document.querySelector('#silenceResultVideo');
+    const silenceResultDownload = document.querySelector('#silenceResultDownload');
     const styleControls = {
       font_family: document.querySelector('#styleFontFamily'),
       font_size: document.querySelector('#styleFontSize'),
@@ -386,6 +456,12 @@
     let projectSaveTimer = 0;
     let projectSaveQueue = Promise.resolve();
     let projectLoadToken = 0;
+    let silenceSegments = [];
+    let silenceDuration = 0;
+    let silenceBusy = false;
+    let silenceRequestToken = 0;
+    let silencePreviewSegments = [];
+    let silencePreviewIndex = -1;
 
     const defaultStyle = {
       font_family: 'Noto Sans CJK SC', font_size: 40, color: '#FFFFFF',
@@ -554,6 +630,318 @@
         position_x: Number(styleControls.position_x.value),
         position_y: Number(styleControls.position_y.value)
       };
+    }
+
+    function silenceCurrentDuration() {
+      const detectedDuration = Number(silenceDuration);
+      const mediaDuration = Number(video.duration);
+      return Number.isFinite(detectedDuration) && detectedDuration > 0
+        ? detectedDuration
+        : (Number.isFinite(mediaDuration) && mediaDuration > 0 ? mediaDuration : 0);
+    }
+
+    function clearSilenceResult() {
+      silenceResultVideo.pause();
+      silenceResultVideo.removeAttribute('src');
+      silenceResultVideo.load();
+      silenceResultDownload.removeAttribute('href');
+      silenceResult.hidden = true;
+    }
+
+    function invalidateSilence(message = '导入视频后可分析真实音轨。') {
+      silenceRequestToken++;
+      silenceBusy = false;
+      video.pause();
+      silencePreviewSegments = [];
+      silencePreviewIndex = -1;
+      silenceSegments = [];
+      silenceDuration = 0;
+      clearSilenceResult();
+      silenceStatus.textContent = message;
+      silenceSummary.textContent = '尚未检测静音。';
+      silenceList.replaceChildren(Object.assign(document.createElement('p'), {
+        className: 'silence-summary', textContent: '检测结果将显示在这里。'
+      }));
+      renderSilenceTrack();
+      updateSilenceControls();
+    }
+
+    function selectedSilenceRemovals() {
+      return silenceSegments
+        .filter(segment => segment.remove)
+        .map(({start, end}) => ({start: Number(start), end: Number(end)}));
+    }
+
+    function selectedSilenceKeepSegments() {
+      const duration = silenceCurrentDuration();
+      const kept = [];
+      let cursor = 0;
+      for (const removed of selectedSilenceRemovals()) {
+        if (removed.start > cursor) kept.push({start: cursor, end: removed.start});
+        cursor = Math.max(cursor, removed.end);
+      }
+      if (cursor < duration) kept.push({start: cursor, end: duration});
+      return kept;
+    }
+
+    function updateSilencePlayhead() {
+      const duration = silenceCurrentDuration();
+      const currentTime = Number(video.currentTime);
+      silencePlayhead.hidden = !(duration > 0 && Number.isFinite(currentTime));
+      if (duration > 0 && Number.isFinite(currentTime)) {
+        silencePlayhead.style.left = `${Math.max(0, Math.min(100, currentTime / duration * 100))}%`;
+      }
+    }
+
+    function renderSilenceTrack() {
+      const duration = silenceCurrentDuration();
+      silenceTrackEnd.textContent = duration > 0 ? `${duration.toFixed(1)} 秒` : '—';
+      updateSilencePlayhead();
+      silenceTrack.replaceChildren(silencePlayhead);
+      if (duration <= 0) return;
+      silenceSegments.forEach((segment, index) => {
+        const marker = document.createElement('button');
+        const start = Math.max(0, Number(segment.start));
+        const end = Math.min(duration, Number(segment.end));
+        marker.type = 'button';
+        marker.className = `silence-marker${segment.remove ? '' : ' is-kept'}`;
+        marker.style.left = `${start / duration * 100}%`;
+        marker.style.width = `${Math.max(0.4, (end - start) / duration * 100)}%`;
+        marker.title = `第 ${index + 1} 段静音 ${start.toFixed(2)}–${end.toFixed(2)} 秒，点击定位`;
+        marker.setAttribute('aria-label', marker.title);
+        marker.addEventListener('click', () => seekSilenceSegment(index));
+        silenceTrack.append(marker);
+      });
+    }
+
+    function renderSilenceList() {
+      if (!silenceSegments.length) {
+        silenceList.replaceChildren(Object.assign(document.createElement('p'), {
+          className: 'silence-summary', textContent: '没有符合阈值和最短时长的静音区间。'
+        }));
+        silenceSummary.textContent = '检测完成，没有符合条件的静音区间。';
+        renderSilenceTrack();
+        updateSilenceControls();
+        return;
+      }
+
+      const removals = selectedSilenceRemovals();
+      const removedDuration = removals.reduce((total, segment) => total + segment.end - segment.start, 0);
+      const duration = silenceCurrentDuration();
+      silenceSummary.textContent = `${silenceSegments.length} 段建议 · ${removals.length} 段待剪除 · 将缩短约 ${removedDuration.toFixed(2)} 秒${duration > 0 ? ` · 成片约 ${(Math.max(0, duration - removedDuration)).toFixed(2)} 秒` : ''}`;
+
+      silenceList.replaceChildren(...silenceSegments.map((segment, index) => {
+        const row = document.createElement('div');
+        row.className = `silence-item ${segment.remove ? 'is-remove' : 'is-kept'}`;
+        const meta = document.createElement('div');
+        meta.className = 'silence-item-meta';
+        const end = Number(segment.end);
+        const start = Number(segment.start);
+        const label = document.createElement('span');
+        label.textContent = `第 ${index + 1} 段 · ${start.toFixed(2)}–${end.toFixed(2)} 秒 · ${(end - start).toFixed(2)} 秒 · ${segment.remove ? '建议剪除' : '已保留'}`;
+        meta.append(label);
+
+        const actions = document.createElement('div');
+        actions.className = 'silence-item-actions';
+        const seek = document.createElement('button');
+        seek.type = 'button';
+        seek.textContent = '定位预览';
+        seek.addEventListener('click', () => seekSilenceSegment(index));
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.textContent = segment.remove ? '保留此段' : '剪除此段';
+        toggle.setAttribute('aria-pressed', String(!segment.remove));
+        toggle.addEventListener('click', () => {
+          video.pause();
+          silencePreviewSegments = [];
+          silencePreviewIndex = -1;
+          segment.remove = !segment.remove;
+          clearSilenceResult();
+          renderSilenceList();
+          if (!selectedSilenceKeepSegments().length) {
+            silenceStatus.textContent = '所有建议都设为剪除；至少保留一段内容后，才能预览和导出。';
+          } else if (!selectedSilenceRemovals().length) {
+            silenceStatus.textContent = '当前没有待剪除区间；标记至少一段后，即可预览和导出紧凑视频。';
+          } else {
+            silenceStatus.textContent = segment.remove ? '已标记此段为剪除建议。' : '已将此段设为保留。';
+          }
+        });
+        actions.append(seek, toggle);
+        row.append(meta, actions);
+        return row;
+      }));
+      renderSilenceTrack();
+      updateSilenceControls();
+    }
+
+    function updateSilenceControls() {
+      const hasVideo = Boolean(videoName);
+      const hasSuggestions = silenceSegments.length > 0;
+      const canCompact = hasVideo && hasSuggestions && selectedSilenceRemovals().length > 0
+        && selectedSilenceKeepSegments().length > 0 && !silenceBusy;
+      silenceNoiseDb.disabled = !hasVideo || silenceBusy;
+      silenceMinDuration.disabled = !hasVideo || silenceBusy;
+      silenceDetectButton.disabled = !hasVideo || silenceBusy;
+      silenceCompactPreviewButton.disabled = !canCompact;
+      silenceExportButton.disabled = !canCompact;
+    }
+
+    function seekSilenceSegment(index) {
+      const segment = silenceSegments[index];
+      if (!segment || !videoName) return;
+      silencePreviewSegments = [];
+      silencePreviewIndex = -1;
+      video.pause();
+      video.currentTime = Number(segment.start);
+      silenceStatus.textContent = `已定位到第 ${index + 1} 段静音，可试听并决定保留或剪除。`;
+    }
+
+    async function detectSilence() {
+      if (!videoName || silenceBusy) return;
+      const noiseDb = Number(silenceNoiseDb.value);
+      const minDuration = Number(silenceMinDuration.value);
+      if (!Number.isFinite(noiseDb) || noiseDb < -90 || noiseDb > 0) {
+        silenceStatus.textContent = '音量阈值须在 -90 到 0 dB 之间。';
+        return;
+      }
+      if (!Number.isFinite(minDuration) || minDuration < 0.1 || minDuration > 600) {
+        silenceStatus.textContent = '最短静音时长须在 0.1 到 600 秒之间。';
+        return;
+      }
+
+      const requestedVideo = videoName;
+      const token = ++silenceRequestToken;
+      silenceBusy = true;
+      video.pause();
+      silencePreviewSegments = [];
+      silencePreviewIndex = -1;
+      clearSilenceResult();
+      silenceSegments = [];
+      silenceDuration = Number(video.duration) || 0;
+      silenceStatus.textContent = '正在分析视频真实音轨…';
+      silenceSummary.textContent = 'FFmpeg 正在查找符合条件的低音量区间。';
+      silenceList.replaceChildren(Object.assign(document.createElement('p'), {
+        className: 'silence-summary', textContent: '正在分析真实音轨…'
+      }));
+      renderSilenceTrack();
+      updateSilenceControls();
+      try {
+        const result = await request('/api/silence/detect', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({video: requestedVideo, noise_db: noiseDb, min_duration: minDuration})
+        });
+        if (token !== silenceRequestToken || requestedVideo !== videoName) return;
+        silenceDuration = Number(result.duration) || Number(video.duration) || 0;
+        silenceSegments = result.segments.map(segment => ({
+          start: Number(segment.start), end: Number(segment.end), duration: Number(segment.duration), remove: true
+        }));
+        renderSilenceList();
+        silenceStatus.textContent = silenceSegments.length
+          ? `检测完成：默认建议剪除 ${silenceSegments.length} 段静音，可逐段调整。`
+          : '检测完成，没有找到符合条件的静音区间。';
+      } catch (error) {
+        if (token === silenceRequestToken) {
+          silenceStatus.textContent = error.message;
+          silenceList.replaceChildren(Object.assign(document.createElement('p'), {
+            className: 'silence-summary', textContent: '检测失败，请调整参数后重试。'
+          }));
+        }
+      } finally {
+        if (token === silenceRequestToken) {
+          silenceBusy = false;
+          updateSilenceControls();
+        }
+      }
+    }
+
+    function previewCompactSilence() {
+      const kept = selectedSilenceKeepSegments();
+      if (!kept.length) {
+        silenceStatus.textContent = '剪除设置没有留下可预览的视频片段。';
+        return;
+      }
+      clearSilenceResult();
+      chapterPreviewEnd = 0;
+      gifPreviewEnd = 0;
+      silencePreviewSegments = kept;
+      silencePreviewIndex = 0;
+      video.pause();
+      video.currentTime = kept[0].start;
+      silenceStatus.textContent = `正在预览紧凑成片，共 ${kept.length} 段保留内容；播放会自动跳过待剪区间。`;
+      video.play().catch(() => {
+        silencePreviewIndex = -1;
+        silencePreviewSegments = [];
+        silenceStatus.textContent = '无法播放预览，请检查浏览器媒体解码支持。';
+      });
+    }
+
+    function advanceCompactSilencePreview() {
+      if (silencePreviewIndex < 0 || silencePreviewIndex >= silencePreviewSegments.length) return;
+      const current = silencePreviewSegments[silencePreviewIndex];
+      if (video.currentTime < current.end - 0.04) return;
+      silencePreviewIndex++;
+      if (silencePreviewIndex >= silencePreviewSegments.length) {
+        silencePreviewIndex = -1;
+        silencePreviewSegments = [];
+        video.pause();
+        silenceStatus.textContent = '紧凑成片预览结束。';
+        return;
+      }
+      video.currentTime = silencePreviewSegments[silencePreviewIndex].start;
+    }
+
+    async function exportCompactSilence() {
+      const state = window.captionCutCropState;
+      if (!state?.videoName || !silenceSegments.length || silenceBusy) return;
+      if (!selectedSilenceRemovals().length) {
+        silenceStatus.textContent = '请至少标记一段静音为剪除，再导出紧凑视频。';
+        return;
+      }
+      if (!selectedSilenceKeepSegments().length) {
+        silenceStatus.textContent = '剪除设置没有留下可导出的视频片段。';
+        return;
+      }
+      const requestedVideo = state.videoName;
+      const requestToken = ++silenceRequestToken;
+      const removeSegments = selectedSilenceRemovals();
+      silenceBusy = true;
+      video.pause();
+      silencePreviewSegments = [];
+      silencePreviewIndex = -1;
+      silenceStatus.textContent = '正在使用 FFmpeg 剪除静音区间并重排字幕…';
+      clearSilenceResult();
+      updateSilenceControls();
+      try {
+        const result = await request('/api/silence/export', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            video: requestedVideo,
+            remove_segments: removeSegments,
+            segments: state.segments,
+            offset: state.offset,
+            style: state.style,
+            font_size: state.font_size,
+            position: state.position
+          })
+        });
+        if (requestToken !== silenceRequestToken || requestedVideo !== videoName) return;
+        silenceResultName.textContent = `${result.name} · 成片时长 ${Number(result.duration).toFixed(2)} 秒`;
+        silenceResultVideo.src = result.url;
+        silenceResultVideo.load();
+        silenceResultDownload.href = result.url;
+        silenceResultDownload.download = result.name;
+        silenceResult.hidden = false;
+        window.captionCutCropState.download(result.url);
+        const hasSubtitles = state.segments.some(item => String(item.text).trim());
+        silenceStatus.textContent = `导出完成：${result.name}。${hasSubtitles ? '字幕已按剪后时间轴调整。' : ''}`;
+      } catch (error) {
+        if (requestToken === silenceRequestToken) silenceStatus.textContent = error.message;
+      } finally {
+        if (requestToken === silenceRequestToken) {
+          silenceBusy = false;
+          updateSilenceControls();
+        }
+      }
     }
 
     function applyStyle(style = {}) {
@@ -1065,8 +1453,11 @@
       updateGifControls();
       updatePreview();
       updateChapterControls();
+      updateSilencePlayhead();
     });
     video.addEventListener('timeupdate', () => {
+      updateSilencePlayhead();
+      advanceCompactSilencePreview();
       if (gifPreviewEnd && video.currentTime >= gifPreviewEnd) {
         video.pause();
         gifPreviewEnd = 0;
@@ -1077,6 +1468,11 @@
         chapterPreviewEnd = 0;
       }
     });
+    video.addEventListener('seeked', updateSilencePlayhead);
+    window.addEventListener('captioncut:video-changed', () => invalidateSilence());
+    silenceDetectButton.addEventListener('click', detectSilence);
+    silenceCompactPreviewButton.addEventListener('click', previewCompactSilence);
+    silenceExportButton.addEventListener('click', exportCompactSilence);
     chapterMode.addEventListener('change', updateChapterControls);
     chapterPoints.addEventListener('input', updateChapterControls);
     generateChaptersButton.addEventListener('click', generateChapters);
@@ -1214,6 +1610,10 @@
       get video() { return video; },
       get videoName() { return videoName; },
       get segments() { return segments; },
+      get offset() { return offsetValue(); },
+      get style() { return currentStyle(); },
+      get font_size() { return Number(document.querySelector('#fontSize').value); },
+      get position() { return Number(document.querySelector('#position').value); },
       offsetValue,
       report,
       request,
