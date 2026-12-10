@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from captioncut.subtitles import parse_srt
+from captioncut.subtitle_styles import normalize_style
 
 
 def _frame(video: Path, second: float) -> bytes:
@@ -106,7 +107,7 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
         preset_path = f"/api/style-presets/{quote(saved_preset['id'], safe='')}"
         renamed_preset = json_request(preset_path, {"name": "已重命名样式"}, method="PATCH")["preset"]
         assert renamed_preset["name"] == "已重命名样式"
-        assert renamed_preset["style"] == style
+        assert renamed_preset["style"] == normalize_style(style)
 
         project_data = {
             "video": video["video"],

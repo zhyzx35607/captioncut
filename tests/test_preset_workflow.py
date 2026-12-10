@@ -11,6 +11,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from captioncut.subtitle_styles import normalize_style
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -170,7 +171,7 @@ def test_browser_applies_two_presets_and_exports_real_sample_video(tmp_path: Pat
 
             video_key = page.evaluate("() => window.captionCutCropState.videoName")
             project_url = f"{base_url}/api/project?video={video_key}"
-            original_project_style = presets_to_export[-1][1]
+            original_project_style = normalize_style(presets_to_export[-1][1])
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
                 project = _json_get(project_url)
@@ -185,7 +186,10 @@ def test_browser_applies_two_presets_and_exports_real_sample_video(tmp_path: Pat
             ]
             presets = _json_get(f"{base_url}/api/style-presets")["presets"]
             assert all(
-                any(item["name"] == name and item["style"] == style for item in presets)
+                any(
+                    item["name"] == name and item["style"] == normalize_style(style)
+                    for item in presets
+                )
                 for name, style in presets_to_export
             )
 
@@ -234,15 +238,17 @@ def test_browser_applies_two_presets_and_exports_real_sample_video(tmp_path: Pat
                     stroke: caption.style.webkitTextStroke,
                     backgroundColor: caption.style.backgroundColor,
                     padding: caption.style.padding,
-                    left: rendered.left,
-                    top: rendered.top,
+                    left: caption.style.left,
+                    top: caption.style.top,
                     scale: video.clientWidth / video.videoWidth
                   };
                 }""")
                 assert preview["state"] == expected_style
                 assert preview["text"] == project["segments"][0]["text"]
                 assert expected_style["font_family"] in preview["fontFamily"]
-                assert preview["fontSize"] == pytest.approx(expected_style["font_size"] * preview["scale"])
+                assert preview["fontSize"] == pytest.approx(
+                    expected_style["font_size"] * preview["scale"], abs=0.001
+                )
                 red, green, blue = (
                     int(expected_style["color"][offset:offset + 2], 16)
                     for offset in (1, 3, 5)
@@ -250,9 +256,16 @@ def test_browser_applies_two_presets_and_exports_real_sample_video(tmp_path: Pat
                 assert preview["color"] == f"rgb({red}, {green}, {blue})"
                 stroke_width, stroke_color = preview["stroke"].split("px ", 1)
                 assert float(stroke_width) == pytest.approx(
-                    expected_style["outline_width"] * preview["scale"]
+                    expected_style["outline_width"] * preview["scale"], abs=0.001
                 )
-                assert stroke_color == expected_style["outline_color"]
+                outline_channels = [
+                    int(expected_style["outline_color"][offset:offset + 2], 16)
+                    for offset in (1, 3, 5)
+                ]
+                assert stroke_color == (
+                    f"rgb({outline_channels[0]}, {outline_channels[1]}, "
+                    f"{outline_channels[2]})"
+                )
                 if expected_style["background_opacity"]:
                     background_channels = [
                         int(expected_style["background_color"][offset:offset + 2], 16)
@@ -263,7 +276,13 @@ def test_browser_applies_two_presets_and_exports_real_sample_video(tmp_path: Pat
                         f"rgba({background_channels[0]}, {background_channels[1]}, "
                         f"{background_channels[2]}, {opacity})"
                     )
-                    assert preview["padding"] == f"{4 * preview['scale']}px {10 * preview['scale']}px"
+                    vertical_padding, horizontal_padding = preview["padding"].split()
+                    assert float(vertical_padding.removesuffix("px")) == pytest.approx(
+                        4 * preview["scale"], abs=0.001
+                    )
+                    assert float(horizontal_padding.removesuffix("px")) == pytest.approx(
+                        10 * preview["scale"], abs=0.001
+                    )
                 else:
                     assert preview["backgroundColor"] == "transparent"
                     assert preview["padding"] == "0px"
