@@ -64,6 +64,11 @@ def _render(args: argparse.Namespace) -> int:
     if output.resolve() in {video.resolve(), subtitles.resolve()}:
         raise ValueError("视频输出路径不能覆盖输入视频或输入字幕文件。")
 
+    style = None
+    if args.style_file:
+        style_path = Path(args.style_file).expanduser()
+        style = json.loads(style_path.read_text(encoding="utf-8"))
+
     render_video(
         video,
         cues,
@@ -73,6 +78,7 @@ def _render(args: argparse.Namespace) -> int:
         font_size=args.font_size,
         position=args.position,
         burn_subtitles=True,
+        style=style,
     )
 
     if srt_output is not None:
@@ -405,6 +411,11 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--end", type=float, help="裁剪终点，单位为秒，默认直到结尾")
     render.add_argument("--offset", type=float, default=0, help="整体字幕偏移秒数，正数延后，负数提前")
     render.add_argument("--font-size", type=int, default=40, help="字幕字号，默认 40")
+    render.add_argument(
+        "--style-file",
+        metavar="JSON文件",
+        help="读取字幕样式 JSON 文件，包含字体、颜色、描边、背景、边距和位置",
+    )
     render.add_argument(
         "--position",
         type=_position,

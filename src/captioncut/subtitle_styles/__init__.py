@@ -14,6 +14,8 @@ DEFAULT_STYLE = {
     "outline_width": 2.5,
     "background_color": "#000000",
     "background_opacity": 0,
+    "margin_horizontal": 10,
+    "margin_vertical": 4,
     "position_x": 50,
     "position_y": 92,
 }
@@ -68,6 +70,12 @@ def normalize_style(value: object | None) -> dict[str, str | int | float]:
     style["font_size"] = _integer(style["font_size"], "字号", 8, 200)
     style["background_opacity"] = _integer(
         style["background_opacity"], "背景不透明度", 0, 100
+    )
+    style["margin_horizontal"] = _integer(
+        style["margin_horizontal"], "背景水平边距", 0, 100
+    )
+    style["margin_vertical"] = _integer(
+        style["margin_vertical"], "背景垂直边距", 0, 100
     )
     style["position_x"] = _integer(style["position_x"], "水平位置", 0, 100)
     style["position_y"] = _integer(style["position_y"], "垂直位置", 0, 100)

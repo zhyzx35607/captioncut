@@ -189,6 +189,8 @@ def _styled_ass_contents(
     outline_color = _ass_color(str(style["outline_color"]))
     primary_color = _ass_color(str(style["color"]))
     transparent_white = _ass_color("#FFFFFF", 255)
+    margin_horizontal = int(style["margin_horizontal"])
+    margin_vertical = int(style["margin_vertical"])
     x = round(size.width * int(style["position_x"]) / 100)
     y = round(size.height * int(style["position_y"]) / 100)
     lines = [
@@ -205,7 +207,7 @@ def _styled_ass_contents(
     if has_background:
         # ASS BorderStyle 3 uses OutlineColour for its rectangular background.
         lines.append(
-            f"Style: CaptionBackground,{font_family},{font_size},{transparent_white},&H000000FF,{background_color},{background_color},-1,0,0,0,100,100,0,0,3,6,0,5,24,24,24,1"
+            f"Style: CaptionBackground,{font_family},{font_size},{transparent_white},&H000000FF,{background_color},{background_color},-1,0,0,0,100,100,0,0,3,{max(margin_horizontal, margin_vertical)},0,5,24,24,24,1"
         )
     lines.extend(
         [
@@ -233,8 +235,12 @@ def _styled_ass_contents(
         escaped_text = _ass_text(_wrap_styled_text(text, size.width, font_size))
         positioning = f"{{\\an5\\pos({x},{y})}}"
         if has_background:
+            background_positioning = (
+                f"{{\\an5\\pos({x},{y})\\xbord{margin_horizontal}"
+                f"\\ybord{margin_vertical}}}"
+            )
             lines.append(
-                f"Dialogue: 0,{start},{end},CaptionBackground,,0,0,0,,{positioning}{escaped_text}"
+                f"Dialogue: 0,{start},{end},CaptionBackground,,0,0,0,,{background_positioning}{escaped_text}"
             )
         foreground_layer = 1 if has_background else 0
         lines.append(
