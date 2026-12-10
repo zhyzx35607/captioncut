@@ -318,6 +318,7 @@
               <button id="applyPreset" disabled>套用</button>
               <button id="savePreset">保存为预设</button>
               <button id="renamePreset" disabled>重命名</button>
+              <button id="defaultPreset" disabled>设为默认</button>
               <button id="deletePreset" disabled>删除</button>
             </div>
           </div>
@@ -459,6 +460,7 @@
     let audioFadePreviewToken = 0;
     let videoExportBusy = false;
     let presets = [];
+    let defaultPresetId = null;
     let projectSaveTimer = 0;
     let projectSaveQueue = Promise.resolve();
     let projectLoadToken = 0;
@@ -1019,8 +1021,12 @@
     async function refreshPresets(selectedId = '') {
       const result = await request('/api/style-presets');
       presets = result.presets;
+      defaultPresetId = result.default_id;
       presetSelect.replaceChildren(new Option('选择预设', ''));
-      for (const preset of presets) presetSelect.add(new Option(preset.name, preset.id));
+      for (const preset of presets) {
+        const label = preset.id === defaultPresetId ? `${preset.name}（默认）` : preset.name;
+        presetSelect.add(new Option(label, preset.id));
+      }
       if (selectedId) presetSelect.value = selectedId;
       updatePresetButtons();
     }
@@ -1030,6 +1036,9 @@
       document.querySelector('#applyPreset').disabled = !selected;
       document.querySelector('#renamePreset').disabled = !selected;
       document.querySelector('#deletePreset').disabled = !selected;
+      const defaultButton = document.querySelector('#defaultPreset');
+      defaultButton.disabled = !selected;
+      defaultButton.textContent = presetSelect.value === defaultPresetId ? '取消默认' : '设为默认';
     }
 
     async function refreshProjects(selectedVideo = '') {
@@ -1585,6 +1594,22 @@
         });
         await refreshPresets(preset.id);
         report(`已重命名字幕样式预设为“${name.trim()}”。`);
+      } catch (error) { report(error.message, true); }
+    });
+
+    document.querySelector('#defaultPreset').addEventListener('click', async () => {
+      const preset = presets.find(item => item.id === presetSelect.value);
+      if (!preset) return;
+      const nextDefaultId = preset.id === defaultPresetId ? null : preset.id;
+      try {
+        await request('/api/style-presets', {
+          method: 'PATCH', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ default_id: nextDefaultId })
+        });
+        await refreshPresets(preset.id);
+        report(nextDefaultId
+          ? `已将“${preset.name}”设为新项目默认样式。`
+          : `已取消“${preset.name}”的默认设置。`);
       } catch (error) { report(error.message, true); }
     });
 
