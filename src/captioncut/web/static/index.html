@@ -48,6 +48,7 @@
     .crop-controls label { display:grid; grid-template-columns:84px minmax(70px,1fr) 42px; gap:8px; align-items:center; color:var(--muted); font-size:13px; }
     .crop-controls select { min-height:38px; border:1px solid var(--line); border-radius:7px; padding:6px 9px; color:var(--ink); background:white; }
     .crop-controls input[type=range] { min-width:0; width:100%; accent-color:var(--accent); }
+    .crop-mode-help { grid-column:1 / -1; margin:-3px 0 0; color:var(--muted); font-size:12px; }
     .crop-value { color:var(--ink); text-align:right; font-variant-numeric:tabular-nums; }
     .crop-resolution { min-height:20px; color:var(--muted); font-size:13px; }
     .crop-final { display:grid; align-content:start; justify-items:center; gap:8px; }
@@ -267,13 +268,14 @@
               </select><span aria-hidden="true"></span>
             </label>
             <label for="cropMode">取景方式
-              <select id="cropMode" disabled>
+              <select id="cropMode" aria-describedby="cropModeHelp" disabled>
                 <option value="crop" selected>固定位置裁切</option>
-                <option value="auto">自动跟随主体</option>
+                <option value="auto">自动跟随主体（随时间调整）</option>
                 <option value="blur">完整画面加模糊背景</option>
               </select>
               <span aria-hidden="true"></span>
             </label>
+            <p id="cropModeHelp" class="crop-mode-help">选择“自动跟随主体”后，系统会分析本地视频；播放原片时，右侧竖屏预览会随主体位置变化。</p>
             <label for="cropHorizontal">水平位置
               <input id="cropHorizontal" type="range" min="0" max="100" step="1" value="50" disabled>
               <output id="cropHorizontalValue" class="crop-value">50%</output>
@@ -286,14 +288,14 @@
           </div>
           <div class="crop-final">
             <div class="crop-final-label">最终画面预览</div>
-            <div id="cropFinalViewport" class="crop-final-viewport">
+            <div id="cropFinalViewport" class="crop-final-viewport" role="img" aria-label="当前播放位置的竖屏取景预览">
               <video id="cropBackgroundVideo" class="crop-final-video crop-final-background" playsinline muted aria-hidden="true"></video>
               <video id="cropVideo" class="crop-final-video" playsinline muted></video>
               <div id="cropCaption" class="crop-caption" aria-live="polite"></div>
             </div>
           </div>
           <div class="crop-actions">
-            <span id="cropHint" class="hint">拖动取景框调整构图，成片预览同步更新。导出会生成新文件，原视频保持不变。</span>
+            <span id="cropHint" class="hint" role="status" aria-live="polite">拖动取景框调整构图，成片预览同步更新。导出会生成新文件，原视频保持不变。</span>
             <button id="cropExport" class="primary" disabled>导出视频</button>
           </div>
         </section>

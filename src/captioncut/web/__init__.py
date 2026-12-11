@@ -34,7 +34,7 @@ from ..region_blur import (
     preview_frame as preview_region_blur,
 )
 from ..silence_trimmer import detect_silence, export_kept_segments
-from ..subject_reframe import analyze_subject
+from ..subject_reframe import ReframeTrajectory, analyze_subject
 from ..subtitle_chapters import (
     export_segments,
     generate_segments,
@@ -263,6 +263,27 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
     projects.mkdir(parents=True, exist_ok=True)
     project_state.mkdir(parents=True, exist_ok=True)
     state_lock = threading.Lock()
+    trajectory_lock = threading.Lock()
+    trajectory_cache: dict[Path, tuple[int, int, ReframeTrajectory]] = {}
+
+    def subject_trajectory(video: Path) -> ReframeTrajectory:
+        """Reuse the preview analysis when exporting the same uploaded source."""
+        source = video.resolve()
+        stat = source.stat()
+        version = (stat.st_mtime_ns, stat.st_size)
+        with trajectory_lock:
+            cached = trajectory_cache.get(source)
+            if cached is not None and cached[:2] == version:
+                return cached[2]
+
+        trajectory = analyze_subject(source)
+        with trajectory_lock:
+            # Uploaded videos are immutable in normal use. Keep only a small
+            # recent set so switching between projects does not grow memory.
+            trajectory_cache[source] = (*version, trajectory)
+            while len(trajectory_cache) > 8:
+                trajectory_cache.pop(next(iter(trajectory_cache)))
+        return trajectory
 
     def write_json(path: Path, value: object) -> None:
         temporary = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
@@ -885,7 +906,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     if ratio not in ASPECT_RATIOS:
                         raise ValueError("输出比例请选择 9:16、1:1 或保留原比例")
                     info = probe_video(video)
-                    trajectory = analyze_subject(video)
+                    trajectory = subject_trajectory(video)
                     self._json({
                         "source_width": info.width,
                         "source_height": info.height,
@@ -963,7 +984,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     if parsed.path == "/api/reframe/export":
                         reframe_options = {
                             "mode": "crop" if auto_follow else str(data.get("mode", "crop")),
-                            "trajectory": analyze_subject(video) if auto_follow else None,
+                            "trajectory": subject_trajectory(video) if auto_follow else None,
                         }
                     export_operation(
                         video,

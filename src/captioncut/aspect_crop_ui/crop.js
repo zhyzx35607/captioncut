@@ -330,8 +330,11 @@ function syncPreviewVideos() {
       try { preview.currentTime = video.currentTime; } catch { /* metadata may be changing */ }
     }
     preview.playbackRate = video.playbackRate;
-    if (video.paused) preview.pause();
-    else preview.play().catch(() => {});
+    if (video.paused) {
+      if (!preview.paused) preview.pause();
+    } else if (preview.paused) {
+      preview.play().catch(() => {});
+    }
   }
 }
 

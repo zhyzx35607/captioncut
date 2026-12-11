@@ -55,13 +55,9 @@ def test_web_auto_follow_tracks_moving_subject_and_exports_playable_portrait(
     source = tmp_path / "原创移动主体.mp4"
     subprocess.run(
         [
-            "ffmpeg", "-y", "-v", "error",
-            "-f", "lavfi", "-i", "color=c=0x202020:s=640x360:r=24:d=1.5",
-            "-f", "lavfi", "-i", "color=c=lime:s=60x150:r=24:d=1.5",
-            "-filter_complex",
-            "[0:v][1:v]overlay=x=40+240*t:y=105:eval=frame[video]",
-            "-map", "[video]",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            sys.executable,
+            str(ROOT / "examples/subject_reframe/generate_sample.py"),
+            "--output",
             str(source),
         ],
         check=True,

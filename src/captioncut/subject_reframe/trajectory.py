@@ -205,6 +205,27 @@ def _select_subject(
     return best_position
 
 
+def _smooth_track(points: list[TrackPoint]) -> list[TrackPoint]:
+    """Remove isolated detector jumps without delaying the underlying motion."""
+
+    if len(points) < 3:
+        return points
+    smoothed = [points[0]]
+    for index in range(1, len(points) - 1):
+        previous, current, following = points[index - 1 : index + 2]
+        median_x = sorted((previous.x, current.x, following.x))[1]
+        median_y = sorted((previous.y, current.y, following.y))[1]
+        smoothed.append(
+            TrackPoint(
+                current.time,
+                median_x,
+                median_y,
+            )
+        )
+    smoothed.append(points[-1])
+    return smoothed
+
+
 def analyze_subject(video: str | os.PathLike[str]) -> ReframeTrajectory:
     """分析本地视频中的主要连贯前景目标并生成随时间变化的取景中心。
 
@@ -267,7 +288,7 @@ def analyze_subject(video: str | os.PathLike[str]) -> ReframeTrajectory:
 
     if first_detected_position is not None and points:
         points[0] = TrackPoint(points[0].time, *first_detected_position)
-    return ReframeTrajectory(tuple(points))
+    return ReframeTrajectory(tuple(_smooth_track(points)))
 
 
 __all__ = ["ReframeTrajectory", "TrackPoint", "analyze_subject"]
