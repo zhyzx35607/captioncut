@@ -28,8 +28,12 @@ function autoFollow() {
   return modeSelect.value === 'auto';
 }
 
+function hasUnconfirmedRetime() {
+  return window.captioncutEditor?.hasPendingRetime?.() === true;
+}
+
 function updateExportAvailability() {
-  exportButton.disabled = !state.videoName || (autoFollow() && !trajectoryPoints);
+  exportButton.disabled = hasUnconfirmedRetime() || !state.videoName || (autoFollow() && !trajectoryPoints);
 }
 
 function ratio() {
@@ -370,6 +374,11 @@ function dragTo(event) {
 }
 
 async function exportReframe() {
+  if (hasUnconfirmedRetime()) {
+    state.report('请先确认或撤销字幕时间校正，再导出视频。', true);
+    updateExportAvailability();
+    return;
+  }
   exportButton.disabled = true;
   const following = autoFollow();
   state.report(following ? '正在按主体跟随轨迹导出视频…' : '正在按预览构图导出视频…');
@@ -438,6 +447,7 @@ modeSelect.addEventListener('change', () => {
 horizontal.addEventListener('input', () => setPosition(horizontal.value, vertical.value));
 vertical.addEventListener('input', () => setPosition(horizontal.value, vertical.value));
 exportButton.addEventListener('click', exportReframe);
+document.addEventListener('captioncut-retime-change', updateExportAvailability);
 
 cropFrame.addEventListener('pointerdown', event => {
   const frame = cropFrame.getBoundingClientRect();
