@@ -5,6 +5,7 @@ CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可
 ## 功能
 
 - 本地网页预览视频，导入并逐条编辑 SRT 字幕。
+- 导入主字幕和第二语言 SRT，按时间重叠自动对齐，在同一时间轴检查双语条目、修正未匹配项，并预览或导出上下双行字幕；原字幕文件保持不变。
 - 在字幕列表中搜索人名、关键词或台词，高亮并统计命中字幕，逐条跳转到对应画面；也可通过播放和时间定位浏览视频。
 - 用两个对白时间点校准越播越偏的字幕，在整条字幕轨预览后应用或撤销，并导出校准后的 SRT；导入的原字幕文件保持不变。
 - 按 SRT 中的章节标题或指定时间点创建短片段，编辑名称、起止时间和顺序，逐段预览后批量导出视频及对应 SRT。
@@ -93,6 +94,30 @@ captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
 ```
 
 两处锚点的偏移量相同时，双点映射等价于整体平移。比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，就会将全轨字幕统一延后 1 秒。
+
+## 导入并预览双语字幕
+
+在字幕剪辑台载入视频和主字幕 SRT，再导入第二语言 SRT。CaptionCut 会根据字幕时间重叠自动建立对应关系，并在同一时间轴并排列出两种语言；没有自动对应上的条目会单独标出，可手动选择另一侧字幕进行匹配或解除匹配。切换显示模式可分别预览主字幕、第二语言或双语字幕。确认画面后，沿用现有视频导出流程烧录字幕，也可下载合并后的 SRT；两个导入文件不会被覆盖。
+
+命令行也可检查自动对齐结果并手动指定对应项。条目序号从 1 开始；未匹配条目可通过 `--pair` 与另一侧字幕建立关联：
+
+```bash
+captioncut bilingual-align 主字幕.srt \
+  --secondary-subtitles 译文.srt
+captioncut bilingual-align 主字幕.srt \
+  --secondary-subtitles 译文.srt \
+  --pair 2:3 --pair 4:5
+```
+
+导出时，`--subtitle-mode` 可选择双语、只保留主字幕或只保留第二语言；设置 `--srt-output` 会另外写出同一模式的字幕文件：
+
+```bash
+captioncut render input.mp4 -s 主字幕.srt \
+  --secondary-subtitles 译文.srt --subtitle-mode bilingual \
+  --srt-output /tmp/合并字幕.srt -o /tmp/双语成片.mp4
+```
+
+`--pair` 的序号格式为“主字幕:第二语言字幕”。如需解除当前匹配，可使用 `--unpair-primary` 或 `--unpair-secondary` 指定相应一侧的序号。运行 `captioncut bilingual-align --help` 和 `captioncut render --help` 查看完整参数。
 
 ## 搜索字幕并跳转到对应位置
 
@@ -329,6 +354,7 @@ captioncut render /tmp/captioncut-demo.mp4 \
 ```bash
 captioncut --help
 captioncut render --help
+captioncut bilingual-align --help
 captioncut chapters --help
 captioncut crop --help
 captioncut audio-export --help
@@ -350,6 +376,7 @@ uv run python -m compileall -q src/captioncut
 uv run captioncut --help
 uv run captioncut serve --help
 uv run captioncut render --help
+uv run captioncut bilingual-align --help
 uv run captioncut chapters --help
 uv run captioncut crop --help
 uv run captioncut audio-export --help

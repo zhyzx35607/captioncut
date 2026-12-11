@@ -42,6 +42,7 @@ jobs:
           uv run captioncut --help
           uv run captioncut serve --help
           uv run captioncut render --help
+          uv run captioncut bilingual-align --help
           uv run captioncut chapters --help
           uv run captioncut crop --help
           uv run captioncut audio-export --help
