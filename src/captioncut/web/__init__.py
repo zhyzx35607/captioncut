@@ -22,6 +22,7 @@ from ..audio_fade import AudioFadeError, render_audio_preview
 from ..audio_ducking import AudioDuckingError, probe_audio_streams, render_audio_ducking_preview
 from ..audio_export import AudioExportError, audio_duration, export_audio
 from ..batch_caption_replace import apply_replacements, preview_replacements
+from ..bilingual_tracks import BilingualTrack
 from ..caption_style_presets import PresetStore
 from ..caption_search import search_captions
 from ..region_blur import (
@@ -182,6 +183,60 @@ def _project_segments(values: object) -> list[dict[str, object]]:
     return result
 
 
+def _bilingual_track(data: Mapping[str, object]) -> BilingualTrack:
+    """生成可输出的字幕，跳过编辑中的空行并换算配对索引。"""
+    settings = _bilingual_settings(data)
+    primary = _project_segments(data.get("segments", []))
+    secondary = settings["secondary_segments"]
+    primary_indices = {index: new for new, index in enumerate(
+        index for index, cue in enumerate(primary) if str(cue["text"]).strip()
+    )}
+    secondary_indices = {index: new for new, index in enumerate(
+        index for index, cue in enumerate(secondary) if str(cue["text"]).strip()
+    )}
+    return BilingualTrack(
+        _segments(primary),
+        _segments(secondary),
+        pairs={
+            primary_indices[int(left)]: secondary_indices[right]
+            for left, right in settings["pairs"].items()
+            if int(left) in primary_indices and right in secondary_indices
+        },
+    )
+
+
+def _bilingual_settings(data: Mapping[str, object]) -> dict[str, object]:
+    """项目保存保留空文本行，配对序号始终对应编辑器中的原始行。"""
+    primary = _project_segments(data.get("segments", []))
+    secondary = _project_segments(data.get("secondary_segments", []))
+    mode = data.get("subtitle_mode", "bilingual")
+    if mode not in ("primary", "secondary", "bilingual"):
+        raise ValueError("字幕显示模式请选择主字幕、第二语言或双语")
+    raw_pairs = data.get("pairs")
+    if raw_pairs is None:
+        primary_indices = [index for index, cue in enumerate(primary) if str(cue["text"]).strip()]
+        secondary_indices = [index for index, cue in enumerate(secondary) if str(cue["text"]).strip()]
+        track = BilingualTrack(_segments(primary), _segments(secondary))
+        pairs = {str(primary_indices[left]): secondary_indices[right] for left, right in track.pairs.items()}
+    else:
+        if not isinstance(raw_pairs, dict):
+            raise TypeError("双语字幕配对格式无效")
+        pairs = {}
+        for left, right in raw_pairs.items():
+            if not str(left).isdecimal() or isinstance(right, bool) or not isinstance(right, int):
+                raise ValueError("双语字幕配对序号必须是有效整数")
+            if not 0 <= int(left) < len(primary) or not 0 <= right < len(secondary):
+                raise ValueError("双语字幕配对序号超出范围")
+            if right in pairs.values():
+                raise ValueError("每条第二语言字幕只能匹配一条主字幕")
+            pairs[str(int(left))] = right
+    return {
+        "secondary_segments": secondary,
+        "pairs": pairs,
+        "subtitle_mode": mode,
+    }
+
+
 def _project_chapters(values: object) -> list[dict[str, object]]:
     if not isinstance(values, list):
         raise TypeError("片段列表格式无效")
@@ -277,6 +332,9 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 "video": video_name,
                 "name": Path(video_name).stem,
                 "segments": [],
+                "secondary_segments": [],
+                "pairs": {},
+                "subtitle_mode": "bilingual",
                 "chapters": [],
                 "offset": 0,
                 "style": dict(default_preset["style"] if default_preset else DEFAULT_STYLE),
@@ -290,6 +348,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
             "video": video_name,
             "name": _project_title(data.get("name"), Path(video_name).stem),
             "segments": _project_segments(data.get("segments", [])),
+            **_bilingual_settings(data),
             "chapters": _project_chapters(data.get("chapters", [])),
             "offset": _seconds(data.get("offset"), "字幕偏移", 0) or 0,
             "style": normalize_style(data.get("style", DEFAULT_STYLE)),
@@ -744,6 +803,11 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self._json({"count": len(matches), "matches": matches})
                     return
 
+                if parsed.path == "/api/bilingual/align":
+                    settings = _bilingual_settings(self._body_json())
+                    self._json({"pairs": settings["pairs"]})
+                    return
+
                 if parsed.path in (
                     "/api/subtitles/replace/preview",
                     "/api/subtitles/replace/apply",
@@ -787,6 +851,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             "video": video_name,
                             "name": _project_title(data.get("name", previous["name"]), Path(video_name).stem),
                             "segments": _project_segments(data.get("segments", [])),
+                            **_bilingual_settings(data),
                             "chapters": _project_chapters(data.get("chapters", previous.get("chapters", []))),
                             "offset": _seconds(data.get("offset"), "字幕偏移", 0) or 0,
                             "style": normalize_style(data.get("style", DEFAULT_STYLE)),
@@ -989,7 +1054,12 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 data = self._body_json()
                 if parsed.path in ("/api/subtitles/export", "/api/video/export"):
                     video = self._video(data.get("video"))
-                    cues = _shifted(_segments(data.get("segments")), _seconds(data.get("offset"), "字幕偏移", 0) or 0)
+                    if "secondary_segments" in data:
+                        track = _bilingual_track(data)
+                        cues = track.visible_cues(data.get("subtitle_mode", "bilingual"))
+                    else:
+                        cues = _segments(data.get("segments"))
+                    cues = _shifted(cues, _seconds(data.get("offset"), "字幕偏移", 0) or 0)
                     if parsed.path == "/api/subtitles/export" and not cues:
                         raise ValueError("至少需要一条有文字内容的字幕")
                     start = _seconds(data.get("start"), "裁剪起点")

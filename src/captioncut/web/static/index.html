@@ -1502,12 +1502,17 @@
     }
 
     function visibleSubtitleCues() {
-      if (subtitleMode.value === 'primary') return segments;
-      if (subtitleMode.value === 'secondary') return secondarySegments;
-      return bilingualRows().map(row => ({
-        start: rowStart(row), end: rowEnd(row),
-        text: [row.primary, row.secondary].filter(Boolean).map(cue => cue.text).join('\n')
-      }));
+      const hasText = cue => cue && String(cue.text).trim();
+      if (subtitleMode.value === 'primary') return segments.filter(hasText);
+      if (subtitleMode.value === 'secondary') return secondarySegments.filter(hasText);
+      return bilingualRows().flatMap(row => {
+        const cues = [row.primary, row.secondary].filter(hasText);
+        return cues.length ? [{
+          start: Math.min(...cues.map(cue => Number(cue.start))),
+          end: Math.max(...cues.map(cue => Number(cue.end))),
+          text: cues.map(cue => cue.text).join('\n')
+        }] : [];
+      });
     }
 
     async function alignSubtitleTracks() {
