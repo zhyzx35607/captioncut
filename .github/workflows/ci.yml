@@ -47,6 +47,7 @@ jobs:
           uv run captioncut audio-export --help
           uv run captioncut audio-duck --help
           uv run captioncut silence-cut --help
+          uv run captioncut retime --help
           uv run python -m captioncut.gif_export --help
       - name: 使用原创样例运行 README 裁切与模糊背景命令
         run: |

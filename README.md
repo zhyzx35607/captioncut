@@ -6,6 +6,7 @@ CaptionCut 是一款在本机运行的视频字幕剪辑工具。选择视频并
 
 - 本地网页预览视频，导入并逐条编辑 SRT 字幕。
 - 在字幕列表中搜索人名、关键词或台词，高亮并统计命中字幕，逐条跳转到对应画面；也可通过播放和时间定位浏览视频。
+- 用两个对白时间点校准越播越偏的字幕，在整条字幕轨预览后应用或撤销，并导出校准后的 SRT；导入的原字幕文件保持不变。
 - 按 SRT 中的章节标题或指定时间点创建短片段，编辑名称、起止时间和顺序，逐段预览后批量导出视频及对应 SRT。
 - 调整字幕整体偏移和视频片段起止时间，并编辑字体、字号、文字颜色、描边、背景与屏幕位置。
 - 保存、重命名、删除字幕样式预设，并将预设快速应用到其他视频项目。
@@ -60,6 +61,29 @@ captioncut serve
 ```
 
 在浏览器打开终端显示的本地地址，选择 `/tmp/captioncut-demo.mp4` 和 `examples/sample.srt`。播放视频或点击字幕定位，修改字幕文本和时间，设置片段范围、字幕字号及位置，然后分别导出 SRT 和带字幕视频。按 `Ctrl-C` 停止服务。
+
+## 校准越播越偏的字幕
+
+当字幕开头能对上、后半段逐渐落后或超前时，导入视频和 SRT，在“**双点校正字幕时间**”面板中选择两处“原字幕对白”，并分别填写对应的“视频时间（秒）”。点击“预览整条字幕轨”后，时间轴会显示调整前后的时间对照，播放器同步使用这份预览结果。检查无误后点击“应用调整”；如需回退，点击“撤销调整”。随后可导出 SRT 或带字幕视频。校准只作用于当前项目，不会改写导入的 SRT 文件。
+
+仓库提供一段 22 秒原创短片和一份人为漂移的 SRT，可直接复现。生成样片并启动网页：
+
+```bash
+python3 examples/two_point_retiming/generate_sample.py
+captioncut serve
+```
+
+导入 `examples/two_point_retiming/原创夜航短片.mp4` 和 `examples/two_point_retiming/人为漂移字幕.srt`。将原字幕第 2 秒对齐到视频第 3 秒，再将原字幕第 12 秒对齐到视频第 15 秒。预览应显示原第 7 秒的字幕标记移到第 9 秒。试用撤销后可确认标记恢复到第 7 秒，再应用调整并导出 SRT 检查时间戳。
+
+也可用命令行生成校准后的 SRT。参数单位均为秒，输入与输出路径应不同：
+
+```bash
+captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
+  --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
+  -o /tmp/校准后的字幕.srt
+```
+
+两处锚点的偏移量相同时，双点映射等价于整体平移。比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，就会将全轨字幕统一延后 1 秒。
 
 ## 搜索字幕并跳转到对应位置
 
@@ -293,7 +317,10 @@ captioncut render --help
 captioncut chapters --help
 captioncut crop --help
 captioncut audio-export --help
+captioncut audio-duck --help
 captioncut silence-cut --help
+captioncut retime --help
+python -m captioncut.gif_export --help
 ```
 
 ## 开发检查
@@ -311,7 +338,9 @@ uv run captioncut render --help
 uv run captioncut chapters --help
 uv run captioncut crop --help
 uv run captioncut audio-export --help
+uv run captioncut audio-duck --help
 uv run captioncut silence-cut --help
+uv run captioncut retime --help
 uv run python -m captioncut.gif_export --help
 uv run pytest -q
 ```
