@@ -124,6 +124,21 @@
     .opacity-value { color:var(--muted); font-size:12px; }
     .segment-list { max-height:69vh; overflow:auto; }
     .segment { display:grid; grid-template-columns:92px 92px minmax(130px,1fr) 70px; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid #edf0ee; }
+    .segment.montage-row { grid-template-columns:24px 92px 92px minmax(130px,1fr) 70px; }
+    .montage-select { display:inline-flex; align-items:center; gap:5px; color:var(--muted); font-size:12px; }
+    .montage-select input { width:16px; min-height:16px; accent-color:var(--accent); }
+    .montage-workspace { display:grid; gap:10px; margin:12px; padding:12px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
+    .montage-heading h3 { margin:0 0 3px; font-size:15px; }
+    .montage-heading p,.montage-summary { margin:0; color:var(--muted); font-size:13px; }
+    .montage-controls { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+    .montage-controls label { display:grid; gap:4px; color:var(--muted); font-size:12px; }
+    .montage-controls input { width:105px; }
+    .montage-selected { display:grid; gap:5px; margin:0; padding-left:24px; }
+    .montage-selected li { padding-left:2px; font-size:13px; overflow-wrap:anywhere; }
+    .montage-selected button { min-height:30px; margin-left:7px; padding:3px 8px; font-size:12px; }
+    .montage-results { display:flex; flex-wrap:wrap; gap:8px 14px; }
+    .montage-results a { color:var(--accent); font-size:13px; font-weight:650; }
+    .montage-bilingual-select { margin-bottom:8px; }
     .segment.is-current { background:#edf7f2; box-shadow:inset 3px 0 var(--accent); }
     .segment.is-search-match { background:#fffaf0; box-shadow:inset 3px 0 #d99c25; }
     .segment.is-search-current { outline:2px solid var(--accent); outline-offset:-2px; }
@@ -229,7 +244,7 @@
     .gif-download { display:inline-block; min-height:38px; padding:8px 14px; border:1px solid var(--accent); border-radius:7px; background:var(--accent); color:white; font-weight:650; text-decoration:none; }
     .gif-download[hidden] { display:none; }
     @media(max-width:800px) { .gif-layout { grid-template-columns:1fr; } }
-    @media(max-width:560px) { .crop-workspace { grid-template-columns:1fr; }.crop-final-viewport { width:min(100%,calc(360px * var(--crop-ratio, .5625))); }.crop-actions button { flex:1; } }
+    @media(max-width:560px) { .crop-workspace { grid-template-columns:1fr; }.crop-final-viewport { width:min(100%,calc(360px * var(--crop-ratio, .5625))); }.crop-actions button { flex:1; }.segment.montage-row { grid-template-columns:24px 1fr 1fr 58px; }.segment.montage-row > .montage-select { grid-column:1; grid-row:1; }.segment.montage-row > input:nth-of-type(1) { grid-column:2; grid-row:1; }.segment.montage-row > input:nth-of-type(2) { grid-column:3; grid-row:1; }.segment.montage-row > textarea { grid-column:2 / 4; grid-row:2; }.segment.montage-row > button { grid-column:4; grid-row:2; } }
     @media(max-width:900px) { main { padding:15px; }.work { grid-template-columns:1fr; }.segment-list { max-height:none; } }
     @media(max-width:560px) { header { padding-inline:15px; }.toolbar { align-items:stretch; }.toolbar label { width:100%; }.segment { grid-template-columns:1fr 1fr 58px; }.cue-time { grid-template-columns:1fr; }.segment textarea { grid-column:span 2; grid-row:2; }.segment button { grid-column:3; grid-row:2; }.settings { align-items:stretch; }.clip-actions button { flex:1; }.style-heading { align-items:flex-start; flex-direction:column; }.preset-actions,.project-actions { width:100%; }.preset-actions label,.project-actions label,.preset-actions select,.project-actions select { width:100%; }.replace-fields { grid-template-columns:1fr; }.replace-fields button { width:100%; }.replace-hit-diff { grid-template-columns:1fr; }.audio-ducking { grid-template-columns:1fr; } }
     @media(max-width:560px) { .chapter-row { grid-template-columns:1fr 1fr; }.chapter-row label:first-child,.chapter-row-meta { grid-column:1 / -1; }.chapter-row-actions { grid-column:1 / -1; }.chapter-controls label,.chapter-controls input,.chapter-controls select { width:100%; }.chapter-controls { align-items:stretch; } }
@@ -488,6 +503,20 @@
       </div>
       <div class="panel">
         <h2>字幕条目 <span id="count" style="color:#64716a;font-weight:400"></span></h2>
+        <section class="montage-workspace" aria-labelledby="montageHeading">
+          <div class="montage-heading">
+            <h3 id="montageHeading">勾选字幕，拼接精华片段</h3>
+            <p>勾选要保留的对白，片段会按原视频顺序排列；可以调整字幕前后的画面和声音保留时长。</p>
+          </div>
+          <div class="montage-controls">
+            <label for="montagePreRoll">片段前保留（秒）<input id="montagePreRoll" type="number" min="0" max="300" step="0.1" value="0"></label>
+            <label for="montagePostRoll">片段后保留（秒）<input id="montagePostRoll" type="number" min="0" max="300" step="0.1" value="0"></label>
+            <button id="montageExport" class="primary" type="button" disabled>导出精华视频和字幕</button>
+          </div>
+          <p id="montageSummary" class="montage-summary" role="status" aria-live="polite">先导入视频和字幕，再勾选想保留的句子。</p>
+          <ol id="montageSelected" class="montage-selected" aria-label="已选片段顺序"></ol>
+          <div id="montageResults" class="montage-results" aria-live="polite"></div>
+        </section>
         <section class="retime-workspace" aria-labelledby="retimeHeading">
           <div class="retime-heading">
             <h3 id="retimeHeading">双点校正字幕漂移</h3>
@@ -564,6 +593,12 @@
     const addCueButton = document.querySelector('#addCue');
     const exportSrtButton = document.querySelector('#exportSrt');
     const exportVideoButton = document.querySelector('#exportVideo');
+    const montageExportButton = document.querySelector('#montageExport');
+    const montageSummary = document.querySelector('#montageSummary');
+    const montageSelected = document.querySelector('#montageSelected');
+    const montageResults = document.querySelector('#montageResults');
+    const montagePreRoll = document.querySelector('#montagePreRoll');
+    const montagePostRoll = document.querySelector('#montagePostRoll');
     const audioFormat = document.querySelector('#audioFormat');
     const audioExportButton = document.querySelector('#audioExport');
     const audioExportMeta = document.querySelector('#audioExportMeta');
@@ -660,6 +695,11 @@
     let audioFadePreviewToken = 0;
     let audioDuckingPreviewToken = 0;
     let videoExportBusy = false;
+    let montageExportBusy = false;
+    let montageExportRevision = 0;
+    let montagePreviewStart = 0;
+    let montagePreviewEnd = 0;
+    const montageSelectedIndices = new Set();
     let presets = [];
     let defaultPresetId = null;
     let projectSaveTimer = 0;
@@ -1780,6 +1820,7 @@
 
     async function openProject(videoKey, mediaUrl) {
       const token = ++projectLoadToken;
+      resetMontageSelection();
       clearReplacePreview('项目切换后，请重新预览批量替换。');
       if (videoName && videoName !== videoKey) {
         window.clearTimeout(projectSaveTimer);
@@ -2065,7 +2106,9 @@
         input.setAttribute('aria-label', `${secondary ? '第二语言' : ''}第 ${index + 1} 条字幕${label}时间（秒）`);
         input.addEventListener('input', () => {
           cue[field] = input.value === '' ? 0 : Number(input.value);
-          if (!secondary) { clearReplacePreview(); refreshCaptionSearch(); }
+          if (!secondary) {
+            clearReplacePreview(); clearMontageResults(); refreshCaptionSearch(); updateMontageControls();
+          }
           updatePreview(); scheduleProjectSave();
         });
         wrapper.append(input); times.append(wrapper);
@@ -2075,7 +2118,9 @@
       text.setAttribute('aria-label', `${secondary ? '第二语言' : ''}第 ${index + 1} 条字幕文本`);
       text.addEventListener('input', () => {
         cue.text = text.value;
-        if (!secondary) { clearReplacePreview(); refreshCaptionSearch(); }
+        if (!secondary) {
+          clearReplacePreview(); clearMontageResults(); refreshCaptionSearch(); updateExportControls(); updateMontageControls();
+        }
         updateExportControls(); updatePreview(); scheduleProjectSave();
       });
       const seek = document.createElement('button');
@@ -2102,6 +2147,7 @@
         let secondaryCell;
         if (item.primary) {
           primaryCell = subtitleCueEditor(item.primary, item.primaryIndex);
+          primaryCell.prepend(montageCheckbox(item.primary, item.primaryIndex));
           secondaryCell = item.secondary ? subtitleCueEditor(item.secondary, item.secondaryIndex, true) : document.createElement('div');
           secondaryCell.classList.add('bilingual-cell');
           const pairLabel = document.createElement('label');
@@ -2133,6 +2179,182 @@
       }));
     }
 
+    function montageCheckbox(cue, index) {
+      const label = document.createElement('label');
+      label.className = 'montage-select';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.dataset.montageIndex = String(index);
+      checkbox.checked = montageSelectedIndices.has(index);
+      checkbox.disabled = !videoName || !String(cue.text).trim();
+      checkbox.setAttribute('aria-label', `选择第 ${index + 1} 条字幕作为精华片段`);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) montageSelectedIndices.add(index);
+        else montageSelectedIndices.delete(index);
+        clearMontageResults();
+        updateMontageControls();
+      });
+      label.append(checkbox, document.createTextNode('精华'));
+      return label;
+    }
+
+    function montagePadding(input) {
+      const value = Number(input.value);
+      return Number.isFinite(value) ? Math.min(300, Math.max(0, value)) : 0;
+    }
+
+    function montageRangeForCue(cue) {
+      if (!cue) return null;
+      const sourceStart = Number(cue.start) + offsetValue();
+      const sourceEnd = Number(cue.end) + offsetValue();
+      if (!Number.isFinite(sourceStart) || !Number.isFinite(sourceEnd) || sourceEnd <= sourceStart) return null;
+      const duration = Number(video.duration);
+      if (sourceEnd <= 0 || (Number.isFinite(duration) && duration > 0 && sourceStart >= duration)) return null;
+      let start = sourceStart - montagePadding(montagePreRoll);
+      let end = sourceEnd + montagePadding(montagePostRoll);
+      if (Number.isFinite(duration) && duration > 0) {
+        start = Math.min(duration, start);
+        end = Math.min(duration, end);
+      }
+      start = Math.max(0, start);
+      return end > start ? { start, end } : null;
+    }
+
+    function montageRanges() {
+      const intervals = [...montageSelectedIndices]
+        .map(index => segments[index])
+        .filter(cue => cue && String(cue.text).trim())
+        .map(montageRangeForCue)
+        .filter(Boolean)
+        .sort((left, right) => left.start - right.start || left.end - right.end);
+      const merged = [];
+      for (const range of intervals) {
+        const last = merged[merged.length - 1];
+        if (last && range.start <= last.end) last.end = Math.max(last.end, range.end);
+        else merged.push({ ...range });
+      }
+      return merged;
+    }
+
+    function clearMontageResults() {
+      montageExportRevision += 1;
+      if (montagePreviewEnd) video.pause();
+      montagePreviewStart = 0;
+      montagePreviewEnd = 0;
+      montageResults.replaceChildren();
+    }
+
+    function updateMontageControls() {
+      for (const index of [...montageSelectedIndices]) {
+        if (!segments[index] || !String(segments[index].text).trim()) montageSelectedIndices.delete(index);
+      }
+      list.querySelectorAll('.montage-select input').forEach(checkbox => {
+        const cue = segments[Number(checkbox.dataset.montageIndex)];
+        checkbox.disabled = montageExportBusy || !videoName || !cue || !String(cue.text).trim();
+      });
+      const ordered = [...montageSelectedIndices].sort((left, right) =>
+        Number(segments[left].start) - Number(segments[right].start)
+        || Number(segments[left].end) - Number(segments[right].end)
+        || left - right
+      );
+      montageSelected.replaceChildren(...ordered.map(index => {
+        const cue = segments[index];
+        const item = document.createElement('li');
+        item.append(document.createTextNode(`#${index + 1} · ${Number(cue.start).toFixed(2)}–${Number(cue.end).toFixed(2)} 秒 · ${String(cue.text).replaceAll('\n', ' ')}`));
+        const preview = document.createElement('button');
+        preview.type = 'button';
+        preview.textContent = '试听此段';
+        preview.setAttribute('aria-label', `试听第 ${index + 1} 条精华片段`);
+        preview.addEventListener('click', () => {
+          const range = montageRangeForCue(cue);
+          if (!range) return;
+          gifPreviewEnd = 0;
+          chapterPreviewEnd = 0;
+          silencePreviewIndex = -1;
+          silencePreviewSegments = [];
+          montagePreviewStart = range.start;
+          video.currentTime = range.start;
+          montagePreviewEnd = range.end;
+          video.play().catch(() => {
+            montagePreviewStart = 0;
+            montagePreviewEnd = 0;
+            report('无法播放此片段，请检查浏览器媒体解码支持。', true);
+          });
+        });
+        const previewRange = montageRangeForCue(cue);
+        preview.disabled = !videoName || !previewRange;
+        item.append(preview);
+        return item;
+      }));
+      const ranges = montageRanges();
+      const total = ranges.reduce((sum, range) => sum + range.end - range.start, 0);
+      const count = ordered.length;
+      montageExportButton.disabled = !videoName || !count || !ranges.length || montageExportBusy;
+      montageExportButton.textContent = montageExportBusy ? '正在导出精华视频…' : '导出精华视频和字幕';
+      montagePreRoll.disabled = !videoName || montageExportBusy;
+      montagePostRoll.disabled = !videoName || montageExportBusy;
+      document.querySelector('#offset').disabled = montageExportBusy;
+      montageSummary.textContent = count
+        ? `已选 ${count} 条字幕，按原视频顺序排列；合并后共 ${ranges.length} 段，预计总时长 ${total.toFixed(2)} 秒。`
+        : '先导入视频和字幕，再勾选想保留的句子。';
+    }
+
+    async function exportTranscriptMontage() {
+      if (!videoName || !montageSelectedIndices.size || montageExportBusy) return;
+      montageExportBusy = true;
+      updateMontageControls();
+      clearMontageResults();
+      const requestRevision = montageExportRevision;
+      const requestedVideo = videoName;
+      montageSummary.textContent = '正在使用 FFmpeg 按原视频顺序拼接所选片段并重排字幕时间…';
+      try {
+        const result = await request('/api/transcript-montage/export', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            video: videoName,
+            segments,
+            selected_indices: [...montageSelectedIndices],
+            pre_roll: montagePadding(montagePreRoll),
+            post_roll: montagePadding(montagePostRoll),
+            offset: offsetValue()
+          })
+        });
+        if (requestRevision !== montageExportRevision || requestedVideo !== videoName) return;
+        const videoLink = document.createElement('a');
+        videoLink.href = result.video.url;
+        videoLink.download = result.video.name;
+        videoLink.textContent = `下载精华视频（${Number(result.duration).toFixed(2)} 秒）`;
+        const subtitleLink = document.createElement('a');
+        subtitleLink.href = result.subtitle.url;
+        subtitleLink.download = result.subtitle.name;
+        subtitleLink.textContent = `下载对应 SRT（${result.subtitle_count} 条字幕）`;
+        montageResults.replaceChildren(videoLink, subtitleLink);
+        montageSummary.textContent = `导出完成：${result.segments.length} 段已按时间顺序拼接，视频时长 ${Number(result.duration).toFixed(2)} 秒；字幕已重排为 ${result.subtitle_count} 条。`;
+        report('精华视频和对应字幕已导出，可使用下方链接下载。');
+      } catch (error) {
+        if (requestRevision !== montageExportRevision || requestedVideo !== videoName) return;
+        montageSummary.textContent = `导出失败：${error.message}`;
+        report(error.message, true);
+      } finally {
+        montageExportBusy = false;
+        updateMontageControls();
+      }
+    }
+
+    montageExportButton.addEventListener('click', exportTranscriptMontage);
+    [montagePreRoll, montagePostRoll].forEach(input => input.addEventListener('input', () => {
+      clearMontageResults();
+      updateMontageControls();
+    }));
+
+    function resetMontageSelection() {
+      montageSelectedIndices.clear();
+      montagePreviewStart = 0;
+      montagePreviewEnd = 0;
+      clearMontageResults();
+      updateMontageControls();
+    }
+
     function render() {
       document.querySelector('#count').textContent = secondarySegments.length ? `· 主字幕 ${segments.length} 条 / 第二语言 ${secondarySegments.length} 条` : (segments.length ? `· ${segments.length} 条` : '');
       realignSubtitlesButton.disabled = !segments.length || !secondarySegments.length;
@@ -2149,30 +2371,32 @@
       } else {
         list.replaceChildren(...segments.map((segment, index) => {
           const row = document.createElement('div');
-          row.className = 'segment';
+          row.className = 'segment montage-row';
           row.dataset.index = String(index);
+          const selection = montageCheckbox(segment, index);
           const start = document.createElement('input');
           start.type = 'number'; start.min = '0'; start.step = '0.01'; start.value = Number(segment.start).toFixed(2);
           start.setAttribute('aria-label', `第 ${index + 1} 条字幕开始时间（秒）`);
-          start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); clearReplacePreview(); refreshCaptionSearch(); updatePreview(); scheduleProjectSave(); });
+          start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
           const end = document.createElement('input');
           end.type = 'number'; end.min = '0'; end.step = '0.01'; end.value = Number(segment.end).toFixed(2);
           end.setAttribute('aria-label', `第 ${index + 1} 条字幕结束时间（秒）`);
-          end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); clearReplacePreview(); refreshCaptionSearch(); updatePreview(); scheduleProjectSave(); });
+          end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
           const text = document.createElement('textarea'); text.value = segment.text;
           text.setAttribute('aria-label', `第 ${index + 1} 条字幕文本`);
-          text.addEventListener('input', () => { segment.text = text.value; clearReplacePreview(); updateExportControls(); refreshCaptionSearch(); updatePreview(); scheduleProjectSave(); });
+          text.addEventListener('input', () => { segment.text = text.value; clearMontageResults(); clearReplacePreview(); updateExportControls(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
           const seek = document.createElement('button'); seek.textContent = '定位预览';
           seek.setAttribute('aria-label', `预览第 ${index + 1} 条字幕对应片段`);
           seek.addEventListener('click', () => {
             video.currentTime = Math.max(0, Number(segment.start) + offsetValue());
             video.play().catch(() => report('无法播放视频，请检查浏览器媒体解码支持。', true));
           });
-          row.append(start, end, text, seek);
+          row.append(selection, start, end, text, seek);
           return row;
         }));
       }
       updateExportControls();
+      updateMontageControls();
       renderChapterList();
       updatePreview();
       updateChapterControls();
@@ -2190,6 +2414,7 @@
     videoInput.addEventListener('change', async () => {
       const file = videoInput.files[0];
       if (!file) return;
+      resetMontageSelection();
       clearReplacePreview('视频切换后，请重新预览批量替换。');
       report('正在导入视频…');
       try {
@@ -2234,6 +2459,7 @@
       const file = subtitleInput.files[0];
       if (!file) return;
       if (!videoName) { report('请先导入视频。', true); return; }
+      resetMontageSelection();
       clearReplacePreview('字幕已更改，请重新预览批量替换。');
       report('正在读取 SRT 字幕…');
       try {
@@ -2320,6 +2546,12 @@
         video.currentTime = chapterPreviewEnd;
         chapterPreviewEnd = 0;
       }
+      if (montagePreviewEnd && video.currentTime >= montagePreviewEnd) {
+        video.pause();
+        video.currentTime = montagePreviewEnd;
+        montagePreviewStart = 0;
+        montagePreviewEnd = 0;
+      }
     });
     video.addEventListener('seeked', updateSilencePlayhead);
     window.addEventListener('captioncut:video-changed', () => invalidateSilence());
@@ -2384,7 +2616,12 @@
       video.currentTime = Number(gifStartRange.value);
       video.play().catch(() => report('无法播放所选片段，请检查浏览器媒体解码支持。', true));
     });
-    document.querySelector('#offset').addEventListener('input', () => { updatePreview(); scheduleProjectSave(); });
+    document.querySelector('#offset').addEventListener('input', () => {
+      clearMontageResults();
+      updateMontageControls();
+      updatePreview();
+      scheduleProjectSave();
+    });
     for (const control of Object.values(styleControls)) {
       control.addEventListener('input', () => {
         syncStylePreview();

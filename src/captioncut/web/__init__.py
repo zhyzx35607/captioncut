@@ -41,6 +41,7 @@ from ..subtitle_chapters import (
     generate_segments,
     normalize_segments,
 )
+from ..transcript_montage import MontageError, export_montage
 from ..subtitle_styles import DEFAULT_STYLE, normalize_style
 from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
 from ..vertical_reframe import (
@@ -922,6 +923,43 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self._json({"files": files})
                     return
 
+                if parsed.path == "/api/transcript-montage/export":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    rows = _project_segments(data.get("segments"))
+                    selected_indices = data.get("selected_indices")
+                    if not isinstance(selected_indices, list) or not selected_indices:
+                        raise ValueError("请先勾选要保留的字幕片段")
+                    offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
+                    cues = [
+                        {"start": row["start"] + offset, "end": row["end"] + offset, "text": str(row["text"])}
+                        for row in rows
+                    ]
+                    pre_roll = _seconds(data.get("pre_roll"), "片段前保留", 0) or 0
+                    post_roll = _seconds(data.get("post_roll"), "片段后保留", 0) or 0
+                    output = _unique_path(projects, f"{video.stem}_字幕精华", ".mp4")
+                    subtitle = output.with_suffix(".srt")
+                    plan = export_montage(
+                        video,
+                        cues,
+                        selected_indices,
+                        output,
+                        subtitle,
+                        pre_roll=pre_roll,
+                        post_roll=post_roll,
+                    )
+                    self._json({
+                        "duration": plan.duration,
+                        "video": {"name": output.name, "url": f"/download/{quote(output.name)}"},
+                        "subtitle": {"name": subtitle.name, "url": f"/download/{quote(subtitle.name)}"},
+                        "segments": [
+                            {"start": segment.start, "end": segment.end, "output_start": segment.output_start}
+                            for segment in plan.segments
+                        ],
+                        "subtitle_count": len(plan.subtitles),
+                    })
+                    return
+
                 if parsed.path == "/api/style-presets":
                     data = self._body_json()
                     with state_lock:
@@ -1124,7 +1162,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     return
 
                 self._json({"error": "未找到接口"}, 404)
-            except (VideoError, AudioExportError, AudioFadeError, AudioDuckingError) as error:
+            except (VideoError, AudioExportError, AudioFadeError, AudioDuckingError, MontageError) as error:
                 self._json({"error": str(error)}, 400)
             except (TypeError, ValueError, KeyError, json.JSONDecodeError, UnicodeDecodeError) as error:
                 self._json({"error": str(error)}, 400)
