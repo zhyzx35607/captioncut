@@ -614,6 +614,16 @@
     const addCueButton = document.querySelector('#addCue');
     const exportSrtButton = document.querySelector('#exportSrt');
     const exportVideoButton = document.querySelector('#exportVideo');
+    const retimeCueA = document.querySelector('#retimeCueA');
+    const retimeCueB = document.querySelector('#retimeCueB');
+    const retimeTargetA = document.querySelector('#retimeTargetA');
+    const retimeTargetB = document.querySelector('#retimeTargetB');
+    const retimeUsePlayheadA = document.querySelector('#retimeUsePlayheadA');
+    const retimeUsePlayheadB = document.querySelector('#retimeUsePlayheadB');
+    const retimeStatus = document.querySelector('#retimeStatus');
+    const retimeComparison = document.querySelector('#retimeComparison');
+    const retimeApplyButton = document.querySelector('#retimeApply');
+    const retimeUndoButton = document.querySelector('#retimeUndo');
     const montageExportButton = document.querySelector('#montageExport');
     const montageSummary = document.querySelector('#montageSummary');
     const montageSelected = document.querySelector('#montageSelected');
@@ -709,6 +719,8 @@
     const projectSelect = document.querySelector('#projectSelect');
     let videoName = '';
     let segments = [];
+    let retimePreview = null;
+    let retimeUndoSegments = null;
     let secondarySegments = [];
     let subtitlePairs = {};
     let alignmentRequestToken = 0;
@@ -2519,6 +2531,162 @@
       updateMontageControls();
     }
 
+    function resetRetimingState(message = '导入字幕后选择两句对白，并录入它们在视频中的实际时间。') {
+      retimePreview = null;
+      retimeUndoSegments = null;
+      retimeCueA.value = '';
+      retimeCueB.value = '';
+      retimeTargetA.value = '';
+      retimeTargetB.value = '';
+      retimeComparison.replaceChildren();
+      retimeComparison.hidden = true;
+      retimeStatus.textContent = message;
+      retimeApplyButton.disabled = true;
+      retimeUndoButton.hidden = true;
+      updateExportControls();
+    }
+
+    function refreshRetimingCues() {
+      const selected = [retimeCueA.value, retimeCueB.value];
+      const choices = segments
+        .map((cue, index) => ({ cue, index }))
+        .filter(({ cue }) => String(cue.text).trim());
+      const placeholder = choices.length ? '选择对白' : '先导入字幕';
+      for (const [position, select] of [retimeCueA, retimeCueB].entries()) {
+        select.replaceChildren(
+          new Option(placeholder, ''),
+          ...choices.map(({ cue, index }) => new Option(
+            `#${index + 1} · ${String(cue.text).replaceAll('\n', ' ').slice(0, 70)}`,
+            String(index)
+          ))
+        );
+        if (choices.some(({ index }) => String(index) === selected[position])) {
+          select.value = selected[position];
+        }
+      }
+      const ready = Boolean(videoName) && choices.length >= 2;
+      retimeCueA.disabled = !ready;
+      retimeCueB.disabled = !ready;
+      retimeTargetA.disabled = !ready;
+      retimeTargetB.disabled = !ready;
+      retimeUsePlayheadA.disabled = !ready;
+      retimeUsePlayheadB.disabled = !ready;
+      updateRetimingPreview();
+    }
+
+    function updateRetimingPreview() {
+      retimePreview = null;
+      retimeComparison.replaceChildren();
+      retimeComparison.hidden = true;
+      retimeApplyButton.disabled = true;
+      retimeUndoButton.hidden = !retimeUndoSegments;
+
+      const indexA = retimeCueA.value === '' ? -1 : Number(retimeCueA.value);
+      const indexB = retimeCueB.value === '' ? -1 : Number(retimeCueB.value);
+      if (indexA < 0 || indexB < 0 || retimeTargetA.value === '' || retimeTargetB.value === '') {
+        retimeStatus.textContent = segments.length
+          ? '导入字幕后选择两句对白，并录入它们在视频中的实际时间。'
+          : '导入字幕后选择两句对白，并录入它们在视频中的实际时间。';
+        updateExportControls();
+        return;
+      }
+
+      const cueA = segments[indexA];
+      const cueB = segments[indexB];
+      const sourceA = Number(cueA?.start);
+      const sourceB = Number(cueB?.start);
+      const targetA = Number(retimeTargetA.value);
+      const targetB = Number(retimeTargetB.value);
+      if (!cueA || !cueB || indexA === indexB || ![sourceA, sourceB, targetA, targetB].every(Number.isFinite)
+          || sourceA < 0 || sourceB <= sourceA || targetA < 0 || targetB <= targetA) {
+        retimeStatus.textContent = '请选取时间递增的两句对白，并填写递增且不小于 0 的实际时间。';
+        updateExportControls();
+        return;
+      }
+
+      const scale = (targetB - targetA) / (sourceB - sourceA);
+      const mapped = segments.map((cue, index) => {
+        const start = targetA + (Number(cue.start) - sourceA) * scale;
+        const end = targetA + (Number(cue.end) - sourceA) * scale;
+        return end <= 0 ? null : { ...cue, start: Math.max(0, start), end };
+      });
+      retimePreview = { segments: mapped.filter(Boolean) };
+
+      const table = document.createElement('table');
+      const head = document.createElement('thead');
+      const heading = document.createElement('tr');
+      for (const label of ['字幕', '原时间', '校正后', '对白']) {
+        const cell = document.createElement('th');
+        cell.scope = 'col';
+        cell.textContent = label;
+        heading.append(cell);
+      }
+      head.append(heading);
+      const body = document.createElement('tbody');
+      segments.forEach((cue, index) => {
+        const row = document.createElement('tr');
+        const corrected = mapped[index];
+        const values = [
+          `#${index + 1}`,
+          `${Number(cue.start).toFixed(2)}–${Number(cue.end).toFixed(2)} 秒`,
+          corrected ? `${corrected.start.toFixed(2)}–${corrected.end.toFixed(2)} 秒` : '移除',
+          String(cue.text)
+        ];
+        values.forEach((value, cellIndex) => {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          if (cellIndex === 2 && !corrected) cell.className = 'retime-removed';
+          row.append(cell);
+        });
+        body.append(row);
+      });
+      table.append(head, body);
+      retimeComparison.append(table);
+      retimeComparison.hidden = false;
+      retimeStatus.textContent = `预览已就绪：全轨线性倍率 ${scale.toFixed(4)}，共保留 ${retimePreview.segments.length} 条字幕。确认前不会修改原字幕。`;
+      retimeApplyButton.disabled = retimePreview.segments.length === 0;
+      updateExportControls();
+    }
+
+    retimeCueA.addEventListener('change', updateRetimingPreview);
+    retimeCueB.addEventListener('change', updateRetimingPreview);
+    retimeTargetA.addEventListener('input', updateRetimingPreview);
+    retimeTargetB.addEventListener('input', updateRetimingPreview);
+    retimeUsePlayheadA.addEventListener('click', () => {
+      retimeTargetA.value = video.currentTime.toFixed(2);
+      updateRetimingPreview();
+    });
+    retimeUsePlayheadB.addEventListener('click', () => {
+      retimeTargetB.value = video.currentTime.toFixed(2);
+      updateRetimingPreview();
+    });
+    retimeApplyButton.addEventListener('click', () => {
+      if (!retimePreview) return;
+      retimeUndoSegments = segments.map(cue => ({ ...cue }));
+      segments = retimePreview.segments;
+      retimePreview = null;
+      retimeTargetA.value = '';
+      retimeTargetB.value = '';
+      render();
+      retimeStatus.textContent = '双点校正已应用，可撤销恢复原时间。';
+      retimeUndoButton.hidden = false;
+      scheduleProjectSave();
+    });
+    retimeUndoButton.addEventListener('click', () => {
+      if (!retimeUndoSegments) return;
+      segments = retimeUndoSegments;
+      retimeUndoSegments = null;
+      retimePreview = null;
+      retimeCueA.value = '';
+      retimeCueB.value = '';
+      retimeTargetA.value = '';
+      retimeTargetB.value = '';
+      render();
+      retimeStatus.textContent = '已撤销双点校正，恢复原字幕时间。';
+      retimeUndoButton.hidden = true;
+      scheduleProjectSave();
+    });
+
     function render() {
       document.querySelector('#count').textContent = secondarySegments.length ? `· 主字幕 ${segments.length} 条 / 第二语言 ${secondarySegments.length} 条` : (segments.length ? `· ${segments.length} 条` : '');
       realignSubtitlesButton.disabled = !segments.length || !secondarySegments.length;
@@ -2559,6 +2727,7 @@
           return row;
         }));
       }
+      refreshRetimingCues();
       updateExportControls();
       updateMontageControls();
       renderChapterList();
@@ -2569,8 +2738,9 @@
 
     function updateExportControls() {
       const hasSubtitles = visibleSubtitleCues().some(item => String(item.text).trim());
-      exportSrtButton.disabled = !videoName || !hasSubtitles;
-      exportVideoButton.disabled = !videoName || videoExportBusy;
+      const previewPending = Boolean(retimePreview);
+      exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending;
+      exportVideoButton.disabled = !videoName || videoExportBusy || previewPending;
       exportVideoButton.textContent = hasSubtitles ? '导出带字幕视频' : '导出视频';
       exportSrtButton.textContent = subtitleMode.value === 'bilingual' ? '导出合并双语 SRT' : '导出 SRT 字幕';
     }
