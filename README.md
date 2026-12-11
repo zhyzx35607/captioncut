@@ -239,6 +239,8 @@ captioncut crop /tmp/captioncut-vertical-demo.mp4 \
 
 保留完整画面并使用模糊背景时，可将 `--mode crop` 改为 `--mode blur`；`--ratio` 也可设为 `1:1` 或 `original`。水平和垂直位置范围为 0 到 100，分别代表从左到右、从上到下移动取景框。运行 `captioncut crop --help` 查看完整参数。示例生成脚本为 `examples/vertical_reframe/generate_sample.py`，配套字幕为 `examples/vertical_reframe/sample.srt`。
 
+如需验证网页中的主体跟随分析、轨迹预览和竖屏导出，可使用[原创移动主体样片与实测记录](examples/subject_reframe/README.md)。
+
 ## 单独导出视频音轨
 
 仓库附带一段由 FFmpeg 生成的原创短视频 `examples/audio_export/sample.mp4`，画面中的几何图案色相随时间变化，并带有合成音轨。视频为 640×360、6 秒，也可以按需重新生成：
