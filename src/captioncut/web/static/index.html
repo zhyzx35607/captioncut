@@ -203,12 +203,26 @@
     .caption-search-controls input { width:100%; }
     .caption-search-status { min-width:110px; margin:0; color:var(--muted); font-size:13px; }
     .caption-search-results { display:grid; gap:6px; max-height:240px; overflow:auto; }
+    .caption-search-row { display:grid; grid-template-columns:22px minmax(0,1fr); align-items:start; gap:6px; }
+    .quote-clip-select { width:16px; height:16px; margin:10px 3px 0; accent-color:var(--accent); }
     .caption-search-result { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:9px; width:100%; min-height:0; padding:8px 9px; text-align:left; }
     .caption-search-result.is-current { border-color:var(--accent); background:#edf7f2; }
     .caption-search-time { color:var(--muted); font-size:12px; white-space:nowrap; }
     .caption-search-text { min-width:0; overflow-wrap:anywhere; white-space:pre-wrap; }
     .caption-search-text mark { border-radius:2px; background:#ffe08a; color:inherit; }
     .caption-search-empty { padding:9px; color:var(--muted); font-size:13px; }
+    .quote-clip-workspace { display:grid; gap:9px; padding-top:10px; border-top:1px solid var(--line); }
+    .quote-clip-controls,.quote-clip-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    .quote-clip-status { flex:1 1 220px; margin:0; color:var(--muted); font-size:13px; }
+    .quote-clip-list,.quote-clip-results { display:grid; gap:7px; }
+    .quote-clip-empty { padding:8px; color:var(--muted); font-size:13px; }
+    .quote-clip-item,.quote-clip-export-item { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:end; padding:9px; border:1px solid var(--line); border-radius:7px; background:white; }
+    .quote-clip-item strong,.quote-clip-export-item strong { grid-column:1 / -1; font-size:13px; }
+    .quote-clip-item label { display:grid; gap:4px; color:var(--muted); font-size:12px; }
+    .quote-clip-item input { width:100%; min-width:0; min-height:36px; border:1px solid var(--line); border-radius:6px; padding:6px; color:var(--ink); }
+    .quote-clip-item-actions,.quote-clip-export-links { display:flex; flex-wrap:wrap; gap:6px; }
+    .quote-clip-item-actions button { min-height:34px; padding:5px 8px; font-size:12px; }
+    .quote-clip-export-item a { color:var(--accent); font-size:13px; }
     .chapter-workspace { margin:14px; padding:14px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
     .chapter-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
     .chapter-heading h3 { margin:0; font-size:15px; }
@@ -596,6 +610,17 @@
           <div id="captionSearchResults" class="caption-search-results" aria-label="搜索结果">
             <div class="caption-search-empty">输入关键词后显示命中字幕。</div>
           </div>
+          <div class="quote-clip-workspace">
+            <div class="quote-clip-controls">
+              <button id="quoteClipCreate" type="button" disabled>将勾选字幕设为片段</button>
+              <button id="quoteClipExport" class="primary" type="button" disabled>导出 MP4 和 SRT</button>
+              <p id="quoteClipStatus" class="quote-clip-status" role="status" aria-live="polite">勾选搜索结果后，可将字幕设为片段并试听、导出。</p>
+            </div>
+            <div id="quoteClipList" class="quote-clip-list" aria-label="待导出片段">
+              <div class="quote-clip-empty">还没有待导出的片段。</div>
+            </div>
+            <div id="quoteClipResults" class="quote-clip-results" aria-live="polite"></div>
+          </div>
         </section>
         <div id="segments" class="segment-list"><div class="empty">导入 SRT 或定位播放位置后新增字幕。</div></div>
       </div>
@@ -677,6 +702,11 @@
     const captionSearchNextButton = document.querySelector('#captionSearchNext');
     const captionSearchStatus = document.querySelector('#captionSearchStatus');
     const captionSearchResults = document.querySelector('#captionSearchResults');
+    const quoteClipCreateButton = document.querySelector('#quoteClipCreate');
+    const quoteClipExportButton = document.querySelector('#quoteClipExport');
+    const quoteClipStatus = document.querySelector('#quoteClipStatus');
+    const quoteClipList = document.querySelector('#quoteClipList');
+    const quoteClipResults = document.querySelector('#quoteClipResults');
     const chapterMode = document.querySelector('#chapterMode');
     const chapterPointsLabel = document.querySelector('#chapterPointsLabel');
     const chapterPoints = document.querySelector('#chapterPoints');
@@ -768,6 +798,11 @@
     let captionSearchMatches = [];
     let captionSearchCurrent = -1;
     let captionSearchRequest = 0;
+    const quoteClipSelectedIndices = new Set();
+    let quoteClips = [];
+    let quoteClipPreviewEnd = 0;
+    let quoteClipExportBusy = false;
+    let quoteClipExportToken = 0;
 
     const defaultStyle = {
       font_family: 'Noto Sans CJK SC', font_size: 40, color: '#FFFFFF',
@@ -1799,6 +1834,19 @@
       }
 
       captionSearchMatches.forEach((match, position) => {
+        const row = document.createElement('div');
+        row.className = 'caption-search-row';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'quote-clip-select';
+        checkbox.checked = quoteClipSelectedIndices.has(Number(match.index));
+        checkbox.disabled = !videoName || quoteClipExportBusy;
+        checkbox.setAttribute('aria-label', `选择第 ${Number(match.index) + 1} 条字幕作为片段`);
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) quoteClipSelectedIndices.add(Number(match.index));
+          else quoteClipSelectedIndices.delete(Number(match.index));
+          updateQuoteClipControls();
+        });
         const result = document.createElement('button');
         result.type = 'button';
         result.className = 'caption-search-result';
@@ -1813,9 +1861,235 @@
         appendCaptionSearchHighlight(text, match.text, query);
         result.append(time, text);
         result.addEventListener('click', () => seekCaptionSearchResult(position));
-        captionSearchResults.append(result);
+        row.append(checkbox, result);
+        captionSearchResults.append(row);
       });
     }
+
+    function quoteClipRange(clip) {
+      const rawStart = Number(clip.start);
+      const rawEnd = Number(clip.end);
+      const offset = offsetValue();
+      const start = Math.max(0, rawStart + offset);
+      const end = rawEnd + offset;
+      return {
+        start,
+        end,
+        valid: Number.isFinite(rawStart) && Number.isFinite(rawEnd) && rawStart >= 0 && rawEnd > rawStart
+          && Number.isFinite(start) && Number.isFinite(end) && end > start
+          && (!Number.isFinite(video.duration) || end <= video.duration)
+      };
+    }
+
+    function updateQuoteClipControls() {
+      const selectedCount = [...quoteClipSelectedIndices].filter(index => segments[index]).length;
+      const validClips = quoteClips.every(clip => quoteClipRange(clip).valid);
+      quoteClipCreateButton.disabled = !videoName || !selectedCount || quoteClipExportBusy;
+      quoteClipExportButton.disabled = !videoName || !quoteClips.length || !validClips || quoteClipExportBusy;
+      quoteClipExportButton.textContent = quoteClipExportBusy ? '正在导出…' : '导出 MP4 和 SRT';
+      if (!quoteClipExportBusy && !quoteClips.length) {
+        quoteClipStatus.textContent = selectedCount
+          ? `已勾选 ${selectedCount} 条字幕，可按连续字幕建立片段。`
+          : '勾选搜索结果后，可将字幕设为片段并试听、导出。';
+      } else if (!quoteClipExportBusy && !validClips) {
+        quoteClipStatus.textContent = '请检查片段起止时间，终点须晚于起点且位于视频时长内。';
+      }
+    }
+
+    function renderQuoteClips() {
+      quoteClipList.replaceChildren();
+      if (!quoteClips.length) {
+        const empty = document.createElement('div');
+        empty.className = 'quote-clip-empty';
+        empty.textContent = '还没有待导出的片段。';
+        quoteClipList.append(empty);
+        updateQuoteClipControls();
+        return;
+      }
+
+      quoteClips.forEach((clip, index) => {
+        const row = document.createElement('section');
+        row.className = 'quote-clip-item';
+        const title = document.createElement('strong');
+        title.textContent = `${index + 1}. ${clip.title}`;
+        const startLabel = document.createElement('label');
+        startLabel.textContent = '片段起点（秒）';
+        const startInput = document.createElement('input');
+        startInput.type = 'number';
+        startInput.min = '0';
+        startInput.step = '0.1';
+        startInput.value = clip.start;
+        startInput.disabled = quoteClipExportBusy;
+        startInput.setAttribute('aria-label', `第 ${index + 1} 段片段起点`);
+        startLabel.append(startInput);
+        const endLabel = document.createElement('label');
+        endLabel.textContent = '片段终点（秒）';
+        const endInput = document.createElement('input');
+        endInput.type = 'number';
+        endInput.min = '0';
+        endInput.step = '0.1';
+        endInput.value = clip.end;
+        endInput.disabled = quoteClipExportBusy;
+        endInput.setAttribute('aria-label', `第 ${index + 1} 段片段终点`);
+        endLabel.append(endInput);
+
+        const actions = document.createElement('div');
+        actions.className = 'quote-clip-item-actions';
+        const preview = document.createElement('button');
+        preview.type = 'button';
+        preview.textContent = '试听此段';
+        const validRange = quoteClipRange(clip).valid;
+        preview.disabled = !videoName || quoteClipExportBusy || !validRange;
+        preview.addEventListener('click', () => previewQuoteClip(index));
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = '移除';
+        remove.disabled = quoteClipExportBusy;
+        remove.addEventListener('click', () => {
+          quoteClips.splice(index, 1);
+          quoteClipResults.replaceChildren();
+          renderQuoteClips();
+        });
+        actions.append(preview, remove);
+        const updateClipRange = () => {
+          clip.start = startInput.value;
+          clip.end = endInput.value;
+          quoteClipResults.replaceChildren();
+          preview.disabled = !videoName || quoteClipExportBusy || !quoteClipRange(clip).valid;
+          updateQuoteClipControls();
+        };
+        startInput.addEventListener('input', updateClipRange);
+        endInput.addEventListener('input', updateClipRange);
+        row.append(title, startLabel, endLabel, actions);
+        quoteClipList.append(row);
+      });
+      updateQuoteClipControls();
+    }
+
+    function addSelectedQuoteClips() {
+      const selected = [...quoteClipSelectedIndices]
+        .filter(index => Number.isInteger(index) && segments[index] && String(segments[index].text).trim())
+        .sort((left, right) => left - right);
+      if (!selected.length) return;
+
+      const groups = [];
+      for (const index of selected) {
+        const lastGroup = groups.at(-1);
+        if (lastGroup && index === lastGroup.at(-1) + 1) lastGroup.push(index);
+        else groups.push([index]);
+      }
+      for (const group of groups) {
+        const first = segments[group[0]];
+        const last = segments[group.at(-1)];
+        const title = String(first.text).replace(/\s+/g, ' ').trim().slice(0, 48) || `字幕片段 ${quoteClips.length + 1}`;
+        quoteClips.push({
+          title,
+          start: Number(first.start).toFixed(2),
+          end: Number(last.end).toFixed(2)
+        });
+      }
+      quoteClipSelectedIndices.clear();
+      renderCaptionSearchResults(captionSearchInput.value.trim());
+      quoteClipResults.replaceChildren();
+      renderQuoteClips();
+    }
+
+    function previewQuoteClip(index) {
+      const clip = quoteClips[index];
+      if (!clip || !videoName) return;
+      const { start: playerStart, end: playerEnd, valid } = quoteClipRange(clip);
+      if (!valid) return;
+      video.pause();
+      chapterPreviewEnd = 0;
+      gifPreviewEnd = 0;
+      montagePreviewEnd = 0;
+      quoteClipPreviewEnd = playerEnd;
+      video.currentTime = playerStart;
+      quoteClipStatus.textContent = `正在试听“${clip.title}”，至 ${end.toFixed(2)} 秒自动暂停。`;
+      video.play().catch(() => {
+        quoteClipPreviewEnd = 0;
+        quoteClipStatus.textContent = '无法播放此片段，请检查浏览器媒体解码支持。';
+      });
+    }
+
+    function renderQuoteClipResults(files) {
+      quoteClipResults.replaceChildren();
+      for (const [index, file] of files.entries()) {
+        const row = document.createElement('div');
+        row.className = 'quote-clip-export-item';
+        const title = document.createElement('strong');
+        title.textContent = `${index + 1}. ${file.name} · ${Number(file.duration).toFixed(2)} 秒`;
+        const links = document.createElement('div');
+        links.className = 'quote-clip-export-links';
+        const videoLink = document.createElement('a');
+        videoLink.href = file.url;
+        videoLink.download = file.name;
+        videoLink.textContent = '下载 MP4';
+        const subtitleLink = document.createElement('a');
+        subtitleLink.href = file.subtitle_url;
+        subtitleLink.download = file.subtitle_name;
+        subtitleLink.textContent = '下载 SRT';
+        links.append(videoLink, subtitleLink);
+        row.append(title, links);
+        quoteClipResults.append(row);
+      }
+    }
+
+    async function exportQuoteClips() {
+      if (!videoName || !quoteClips.length || quoteClipExportBusy) return;
+      if (quoteClipExportButton.disabled) {
+        quoteClipStatus.textContent = '请检查片段起止时间，终点须晚于起点且位于视频时长内。';
+        return;
+      }
+      quoteClipExportBusy = true;
+      const token = ++quoteClipExportToken;
+      const requestedVideo = videoName;
+      const clips = quoteClips.map(clip => ({
+        name: clip.title,
+        start: Number(clip.start),
+        end: Number(clip.end)
+      }));
+      quoteClipResults.replaceChildren();
+      quoteClipStatus.textContent = `正在导出 ${clips.length} 个片段及对应字幕…`;
+      renderQuoteClips();
+      try {
+        const result = await request('/api/quote-clips/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            video: requestedVideo,
+            segments,
+            offset: offsetValue(),
+            clips,
+            style: currentStyle()
+          })
+        });
+        if (token !== quoteClipExportToken || requestedVideo !== videoName) return;
+        renderQuoteClipResults(result.files);
+        quoteClipStatus.textContent = `已导出 ${result.files.length} 个 MP4 片段及对应 SRT。`;
+      } catch (error) {
+        if (token === quoteClipExportToken) quoteClipStatus.textContent = `导出失败：${error.message}`;
+      } finally {
+        if (token === quoteClipExportToken) {
+          quoteClipExportBusy = false;
+          renderQuoteClips();
+        }
+      }
+    }
+
+    function resetQuoteClips() {
+      quoteClipExportToken += 1;
+      quoteClipExportBusy = false;
+      quoteClipPreviewEnd = 0;
+      quoteClipSelectedIndices.clear();
+      quoteClips = [];
+      quoteClipResults.replaceChildren();
+      renderCaptionSearchResults(captionSearchInput.value.trim());
+      renderQuoteClips();
+    }
+
+    quoteClipCreateButton.addEventListener('click', addSelectedQuoteClips);
+    quoteClipExportButton.addEventListener('click', exportQuoteClips);
 
     function seekCaptionSearchResult(position) {
       if (!captionSearchMatches.length) return;
@@ -2892,9 +3166,24 @@
         montagePreviewStart = 0;
         montagePreviewEnd = 0;
       }
+      if (quoteClipPreviewEnd && video.currentTime >= quoteClipPreviewEnd) {
+        video.pause();
+        video.currentTime = quoteClipPreviewEnd;
+        quoteClipPreviewEnd = 0;
+        quoteClipStatus.textContent = '本段试听结束。';
+      }
     });
     video.addEventListener('seeked', updateSilencePlayhead);
-    window.addEventListener('captioncut:video-changed', () => invalidateSilence());
+    window.addEventListener('captioncut:video-changed', () => {
+      resetQuoteClips();
+      captionSearchMatches = [];
+      captionSearchCurrent = -1;
+      captionSearchRequest++;
+      captionSearchStatus.textContent = '正在加载字幕…';
+      renderCaptionSearchResults(captionSearchInput.value.trim());
+      updateCaptionSearchRows();
+      invalidateSilence();
+    });
     silenceDetectButton.addEventListener('click', detectSilence);
     silenceCompactPreviewButton.addEventListener('click', previewCompactSilence);
     silenceExportButton.addEventListener('click', exportCompactSilence);
@@ -2960,6 +3249,8 @@
       clearMontageResults();
       updateMontageControls();
       updatePreview();
+      quoteClipResults.replaceChildren();
+      renderQuoteClips();
       scheduleProjectSave();
     });
     for (const control of Object.values(styleControls)) {

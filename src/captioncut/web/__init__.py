@@ -39,10 +39,12 @@ from ..silence_cut import detect_silence, export_kept_segments, select_keep_segm
 from ..silence_trim import trim_silence_segments
 from ..subject_reframe import ReframeTrajectory, analyze_subject
 from ..subtitle_chapters import (
+    Segment,
     export_segments,
     generate_segments,
     normalize_segments,
 )
+from ..quote_clips import export_quote_clips
 from ..transcript_montage import MontageError, export_montage
 from ..subtitle_styles import DEFAULT_STYLE, normalize_style
 from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
@@ -1072,6 +1074,61 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         ],
                         "subtitle_count": len(plan.subtitles),
                     })
+                    return
+
+                if parsed.path == "/api/quote-clips/export":
+                    data = self._body_json()
+                    video = self._video(data.get("video"))
+                    duration = ffprobe_duration(video)
+                    offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
+                    source_cues = _shifted(_segments(data.get("segments")), offset)
+                    raw_clips = data.get("clips")
+                    if not isinstance(raw_clips, list) or not raw_clips:
+                        raise ValueError("请先添加要导出的字幕片段")
+                    if len(raw_clips) > 100:
+                        raise ValueError("一次最多导出 100 个字幕片段")
+                    clips = []
+                    for index, value in enumerate(raw_clips, 1):
+                        if not isinstance(value, dict):
+                            raise TypeError(f"第 {index} 个片段格式无效")
+                        start = _seconds(value.get("start"), f"第 {index} 个片段起点")
+                        end = _seconds(value.get("end"), f"第 {index} 个片段终点")
+                        if start is None or end is None or start < 0 or end <= start:
+                            raise ValueError(f"第 {index} 个片段时间范围无效")
+                        source_start = max(0.0, start + offset)
+                        source_end = end + offset
+                        if source_end <= source_start:
+                            raise ValueError(f"第 {index} 个片段偏移后没有有效时长")
+                        if source_end > duration:
+                            raise ValueError(f"第 {index} 个片段超出视频时长")
+                        name = _project_title(value.get("name"), f"片段 {index:02d}")
+                        clips.append(Segment(name, source_start, source_end))
+
+                    batch_id = secrets.token_hex(4)
+                    output_dir = projects / batch_id
+                    exported = export_quote_clips(
+                        video,
+                        clips,
+                        source_cues,
+                        output_dir,
+                        style=normalize_style(data["style"]) if "style" in data else None,
+                    )
+                    files = []
+                    for item in exported:
+                        video_path = Path(str(item["video"]))
+                        subtitle_path = Path(str(item["subtitle"]))
+                        start = float(item["start"])
+                        end = float(item["end"])
+                        files.append({
+                            "name": video_path.name,
+                            "url": f"/download/{quote(batch_id, safe='')}/{quote(video_path.name, safe='')}",
+                            "subtitle_name": subtitle_path.name,
+                            "subtitle_url": f"/download/{quote(batch_id, safe='')}/{quote(subtitle_path.name, safe='')}",
+                            "start": start,
+                            "end": end,
+                            "duration": end - start,
+                        })
+                    self._json({"files": files})
                     return
 
                 if parsed.path == "/api/style-presets":
