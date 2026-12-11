@@ -148,9 +148,7 @@ def _render(args: argparse.Namespace) -> int:
     track = None
     if args.secondary_subtitles:
         track = _bilingual_track(subtitles, args)
-        if args.offset:
-            track.primary = shift_cues(track.primary, args.offset)
-        cues = track.visible_cues(args.subtitle_mode)
+        cues = shift_cues(track.visible_cues(args.subtitle_mode), args.offset)
     else:
         if args.pair or args.unpair_primary or args.unpair_secondary:
             raise ValueError("手动匹配需要同时指定 --secondary-subtitles。")
@@ -187,6 +185,7 @@ def _render(args: argparse.Namespace) -> int:
             font_size=args.font_size,
             position=args.position,
             style=style,
+            offset=args.offset,
         )
     else:
         render_video(
@@ -832,7 +831,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.run(args))
-    except (OSError, ValueError, VideoError, AudioExportError) as error:
+    except (OSError, ValueError, IndexError, VideoError, AudioExportError) as error:
         print(f"错误：{error}", file=sys.stderr)
         return 1
 
