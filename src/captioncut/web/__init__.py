@@ -33,7 +33,7 @@ from ..region_blur import (
 from ..region_blur import (
     preview_frame as preview_region_blur,
 )
-from ..silence_trimmer import detect_silence, export_kept_segments
+from ..silence_cut import detect_silence, export_kept_segments, select_keep_segments
 from ..subject_reframe import ReframeTrajectory, analyze_subject
 from ..subtitle_chapters import (
     export_segments,
@@ -201,36 +201,6 @@ def _project_chapters(values: object) -> list[dict[str, object]]:
 def _project_title(value: object, fallback: str) -> str:
     title = re.sub(r"[\x00-\x1f\x7f]", "", str(value or "")).strip()
     return title[:120] or fallback
-
-
-def _silence_keep_segments(values: object, duration: float) -> list[tuple[float, float]]:
-    if not isinstance(values, list):
-        raise TypeError("静音区间格式无效")
-    if len(values) > 1000:
-        raise ValueError("一次最多处理 1000 个静音区间")
-    removed: list[tuple[float, float]] = []
-    previous_end = 0.0
-    for index, value in enumerate(values, 1):
-        if not isinstance(value, dict):
-            raise TypeError(f"第 {index} 个静音区间格式无效")
-        start = _seconds(value.get("start"), f"第 {index} 个静音起点")
-        end = _seconds(value.get("end"), f"第 {index} 个静音终点")
-        if start is None or end is None or start < previous_end or end <= start or end > duration:
-            raise ValueError(f"第 {index} 个静音区间必须按顺序位于视频时长内，且结束时间晚于起点")
-        removed.append((start, end))
-        previous_end = end
-
-    kept: list[tuple[float, float]] = []
-    cursor = 0.0
-    for start, end in removed:
-        if start > cursor:
-            kept.append((cursor, start))
-        cursor = end
-    if cursor < duration:
-        kept.append((cursor, duration))
-    if not kept:
-        raise ValueError("剪除后没有可保留的视频片段")
-    return kept
 
 
 def _compact_subtitles(cues: list[SubtitleCue], keep_segments: list[tuple[float, float]]) -> list[SubtitleCue]:
@@ -614,7 +584,12 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     data = self._body_json()
                     video = self._video(data.get("video"))
                     duration = min(ffprobe_duration(video), audio_duration(video))
-                    keep_segments = _silence_keep_segments(data.get("remove_segments", []), duration)
+                    remove_segments = data.get("remove_segments", [])
+                    if not isinstance(remove_segments, list):
+                        raise TypeError("静音区间格式无效")
+                    if len(remove_segments) > 1000:
+                        raise ValueError("一次最多处理 1000 个静音区间")
+                    keep_segments = select_keep_segments(duration, remove_segments)
                     cues = _shifted(_segments(data.get("segments", [])), _seconds(data.get("offset"), "字幕偏移", 0) or 0)
                     label = f"{video.stem}_静音剪辑"
                     output = _unique_path(projects, f"{label}_字幕成片" if cues else f"{label}_成片", ".mp4")

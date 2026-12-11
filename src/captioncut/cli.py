@@ -13,7 +13,7 @@ from pathlib import Path
 from .aspect_crop import export_crop
 from .audio_ducking import probe_audio_streams, render_audio_ducking_preview
 from .audio_export import AudioExportError, audio_duration, export_audio
-from .silence_trimmer import detect_silence, export_kept_segments
+from .silence_cut import detect_silence, export_kept_segments, select_keep_segments
 from .subtitle_chapters import (
     Segment,
     clip_segment_cues,
@@ -317,16 +317,7 @@ def _silence_plan(args: argparse.Namespace) -> int:
             segments.append({"start": start, "end": end, "duration": end - start, "remove": remove})
             previous_end = end
 
-    removals = [(item["start"], item["end"]) for item in segments if item["remove"]]
-    removed_duration = sum(end - start for start, end in removals)
-    kept: list[tuple[float, float]] = []
-    cursor = 0.0
-    for start, end in removals:
-        if start > cursor:
-            kept.append((cursor, start))
-        cursor = end
-    if cursor < duration:
-        kept.append((cursor, duration))
+    removed_duration = sum(item["duration"] for item in segments if item["remove"])
 
     print(f"视频时长：{duration:.2f} 秒；检测到 {len(segments)} 段静音，建议剪除 {removed_duration:.2f} 秒。")
     if segments:
@@ -356,10 +347,10 @@ def _silence_plan(args: argparse.Namespace) -> int:
 
     if args.dry_run or output is None:
         return 0
-    if not kept:
-        raise ValueError("计划会剪除全部视频内容，请将至少一段静音设为保留。")
+    kept = select_keep_segments(duration, segments)
     export_kept_segments(video, output, kept)
-    print(f"成片已导出：{output}（预计时长 {max(0.0, duration - removed_duration):.2f} 秒）")
+    kept_duration = sum(end - start for start, end in kept)
+    print(f"成片已导出：{output}（预计时长 {kept_duration:.2f} 秒）")
     return 0
 
 
