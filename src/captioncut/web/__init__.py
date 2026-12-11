@@ -36,6 +36,7 @@ from ..region_blur import (
     preview_frame as preview_region_blur,
 )
 from ..silence_cut import detect_silence, export_kept_segments, select_keep_segments
+from ..silence_trim import trim_silence_segments
 from ..subject_reframe import ReframeTrajectory, analyze_subject
 from ..subtitle_chapters import (
     export_segments,
@@ -672,22 +673,34 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     video = self._video(data.get("video"))
                     noise_db = _seconds(data.get("noise_db"), "音量阈值", -35.0)
                     min_duration = _seconds(data.get("min_duration"), "最短静音时长", 1.0)
+                    keep_before = _seconds(data.get("keep_before"), "静音前保留时长", 0.15)
+                    keep_after = _seconds(data.get("keep_after"), "静音后保留时长", 0.15)
                     if noise_db is not None and not -90 <= noise_db <= 0:
                         raise ValueError("音量阈值必须在 -90 到 0 dB 之间")
                     if min_duration is not None and not 0.1 <= min_duration <= 600:
                         raise ValueError("最短静音时长必须在 0.1 到 600 秒之间")
+                    if keep_before < 0 or keep_after < 0:
+                        raise ValueError("静音前后保留时长不能小于 0 秒")
                     detected = detect_silence(
                         video,
                         noise_db=-35.0 if noise_db is None else noise_db,
                         min_duration=1.0 if min_duration is None else min_duration,
                     )
                     duration = min(ffprobe_duration(video), audio_duration(video))
+                    removable = trim_silence_segments(
+                        [
+                            {"start": item.start, "end": min(item.end, duration)}
+                            for item in detected
+                            if item.start < duration and min(item.end, duration) > item.start
+                        ],
+                        keep_before=keep_before,
+                        keep_after=keep_after,
+                    )
                     self._json({
                         "duration": duration,
                         "segments": [
-                            {"start": item.start, "end": min(item.end, duration), "duration": min(item.end, duration) - item.start}
-                            for item in detected
-                            if item.start < duration and min(item.end, duration) > item.start
+                            {"start": item.start, "end": item.end, "duration": item.end - item.start}
+                            for item in removable
                         ],
                     })
                     return
@@ -702,26 +715,57 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     if len(remove_segments) > 1000:
                         raise ValueError("一次最多处理 1000 个静音区间")
                     keep_segments = select_keep_segments(duration, remove_segments)
-                    cues = _shifted(_segments(data.get("segments", [])), _seconds(data.get("offset"), "字幕偏移", 0) or 0)
+                    if "secondary_segments" in data:
+                        track = _bilingual_track(data)
+                        cues = track.visible_cues(data.get("subtitle_mode", "bilingual"))
+                    else:
+                        cues = _segments(data.get("segments", []))
+                    cues = _shifted(cues, _seconds(data.get("offset"), "字幕偏移", 0) or 0)
+                    fade_in = _seconds(data.get("audio_fade_in"), "淡入时长", 0) or 0
+                    fade_out = _seconds(data.get("audio_fade_out"), "淡出时长", 0) or 0
+                    ducking_options: dict[str, object] = {}
+                    music_options = _project_music(data)
+                    music_file = self._music(music_options["music"])
+                    voice_track = _audio_track_index(data.get("duck_voice_track"))
+                    if voice_track is None and music_file is not None:
+                        voice_track = 0
+                    if voice_track is not None or music_file is not None:
+                        audio_tracks = probe_audio_streams(video)
+                        if music_file is None and len(audio_tracks) < 2:
+                            raise ValueError("至少需要两条独立音轨，才能自动压低背景音乐")
+                        if music_file is not None and not audio_tracks:
+                            raise ValueError("视频中没有可用于自动压低的旁白音轨")
+                        if voice_track >= len(audio_tracks):
+                            raise ValueError("选择的旁白音轨不存在，请重新选择")
+                        ducking = _project_ducking(data)
+                        ducking_options = {
+                            "duck_voice_track": voice_track,
+                            "duck_amount_db": ducking["duck_amount_db"],
+                            "duck_recovery_seconds": ducking["duck_recovery_seconds"],
+                            "music_file": music_file,
+                            "music_volume": music_options["music_volume"],
+                            "music_fade_in": music_options["music_fade_in"],
+                            "music_fade_out": music_options["music_fade_out"],
+                        }
                     label = f"{video.stem}_静音剪辑"
                     output = _unique_path(projects, f"{label}_字幕成片" if cues else f"{label}_成片", ".mp4")
-                    if cues:
-                        compacted = _unique_path(projects, f"{label}_无字幕", ".mp4")
-                        try:
-                            export_kept_segments(video, compacted, keep_segments)
-                            render_video(
-                                compacted,
-                                _compact_subtitles(cues, keep_segments),
-                                output,
-                                font_size=int(data.get("font_size", 40)),
-                                position=int(data.get("position", 8)),
-                                burn_subtitles=True,
-                                style=normalize_style(data["style"]) if "style" in data else None,
-                            )
-                        finally:
-                            compacted.unlink(missing_ok=True)
-                    else:
-                        export_kept_segments(video, output, keep_segments)
+                    compacted = _unique_path(projects, f"{label}_无字幕", ".mp4")
+                    try:
+                        export_kept_segments(video, compacted, keep_segments)
+                        render_video(
+                            compacted,
+                            _compact_subtitles(cues, keep_segments),
+                            output,
+                            font_size=int(data.get("font_size", 40)),
+                            position=int(data.get("position", 8)),
+                            burn_subtitles=bool(cues),
+                            style=normalize_style(data["style"]) if "style" in data else None,
+                            audio_fade_in=fade_in,
+                            audio_fade_out=fade_out,
+                            **ducking_options,
+                        )
+                    finally:
+                        compacted.unlink(missing_ok=True)
                     self._json({
                         "name": output.name,
                         "url": f"/download/{quote(output.name)}",

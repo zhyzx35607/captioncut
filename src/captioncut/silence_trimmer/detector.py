@@ -14,7 +14,12 @@ from os import PathLike
 from pathlib import Path
 
 from ..audio_export import AudioExportError, audio_duration
-from ..video.render import VideoError, _video_info
+from ..video.render import (
+    AudioDuckingError,
+    VideoError,
+    _video_info,
+    probe_audio_streams,
+)
 
 
 @dataclass(frozen=True)
@@ -48,7 +53,7 @@ def _keep_segments(
             elif isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
                 start, end = value[0], value[1]
             else:
-                start, end = getattr(value, "start"), getattr(value, "end")
+                start, end = value.start, value.end
             start, end = float(start), float(end)
         except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError) as error:
             raise VideoError("保留片段必须包含有效的开始和结束时间。") from error
@@ -72,17 +77,17 @@ def export_kept_segments(
     output: str | PathLike[str],
     keep_segments: Sequence[object],
 ) -> Path:
-    """拼接保留的视频时间段，导出为 H.264/AAC MP4。"""
+    """拼接保留的视频时间段，导出为包含全部音轨的 H.264/AAC MP4。"""
 
-    from ..video.render import _binary, _video_info
+    from ..video.render import _binary
 
     video = Path(source).expanduser()
     duration, _ = _video_info(video)
-    # 先确认源文件带有可处理的音轨，随后由同一输入流生成画面和声音片段。
     try:
-        duration = min(duration, audio_duration(video))
-    except AudioExportError as error:
+        audio_streams = probe_audio_streams(video)
+    except AudioDuckingError as error:
         raise VideoError(str(error)) from error
+    audio_track_count = len(audio_streams)
     segments = _keep_segments(keep_segments, duration)
     target = Path(output).expanduser()
     if target.resolve() == video.resolve() or (
@@ -95,14 +100,22 @@ def export_kept_segments(
     graph: list[str] = []
     inputs: list[str] = []
     for index, (start, end) in enumerate(segments):
-        graph.extend(
-            [
-                f"[0:v:0]trim=start={start:.6f}:end={end:.6f},setpts=PTS-STARTPTS[v{index}]",
-                f"[0:a:0]atrim=start={start:.6f}:end={end:.6f},asetpts=PTS-STARTPTS[a{index}]",
-            ]
+        graph.append(
+            f"[0:v:0]trim=start={start:.6f}:end={end:.6f},setpts=PTS-STARTPTS[v{index}]"
         )
-        inputs.extend([f"[v{index}]", f"[a{index}]"])
-    graph.append("".join(inputs) + f"concat=n={len(segments)}:v=1:a=1[outv][outa]")
+        inputs.append(f"[v{index}]")
+        for audio_index in range(audio_track_count):
+            label = f"a{index}_{audio_index}"
+            graph.append(
+                f"[0:a:{audio_index}]atrim=start={start:.6f}:end={end:.6f},"
+                f"asetpts=PTS-STARTPTS[{label}]"
+            )
+            inputs.append(f"[{label}]")
+    audio_outputs = "".join(f"[outa{index}]" for index in range(audio_track_count))
+    graph.append(
+        "".join(inputs)
+        + f"concat=n={len(segments)}:v=1:a={audio_track_count}[outv]{audio_outputs}"
+    )
 
     target.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(
@@ -114,11 +127,17 @@ def export_kept_segments(
         command = [
             _binary("ffmpeg"), "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
             "-i", str(video.resolve()), "-filter_complex", ";".join(graph),
-            "-map", "[outv]", "-map", "[outa]",
+            "-map", "[outv]",
             "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-            "-movflags", "+faststart", str(temporary),
+            "-pix_fmt", "yuv420p",
         ]
+        for index in range(audio_track_count):
+            command.extend([
+                "-map", f"[outa{index}]", f"-map_metadata:s:a:{index}", f"0:s:a:{index}"
+            ])
+        command.extend(
+            ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(temporary)]
+        )
         result = subprocess.run(command, capture_output=True, text=True, check=False)
         if result.returncode:
             raise VideoError(f"视频导出失败：{result.stderr.strip() or 'FFmpeg 执行失败'}")

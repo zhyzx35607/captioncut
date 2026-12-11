@@ -380,6 +380,12 @@
           <label for="silenceMinDuration">最短静音（秒）
             <input id="silenceMinDuration" type="number" min="0.1" max="600" step="0.1" value="1" disabled>
           </label>
+          <label for="silenceKeepBefore">前保留（秒）
+            <input id="silenceKeepBefore" type="number" min="0" max="5" step="0.05" value="0.15" disabled>
+          </label>
+          <label for="silenceKeepAfter">后保留（秒）
+            <input id="silenceKeepAfter" type="number" min="0" max="5" step="0.05" value="0.15" disabled>
+          </label>
           <div class="silence-actions">
             <button id="silenceDetect" disabled>检测静音</button>
             <button id="silenceCompactPreview" disabled>预览紧凑成片</button>
@@ -672,6 +678,8 @@
     const chapterExports = document.querySelector('#chapterExports');
     const silenceNoiseDb = document.querySelector('#silenceNoiseDb');
     const silenceMinDuration = document.querySelector('#silenceMinDuration');
+    const silenceKeepBefore = document.querySelector('#silenceKeepBefore');
+    const silenceKeepAfter = document.querySelector('#silenceKeepAfter');
     const silenceDetectButton = document.querySelector('#silenceDetect');
     const silenceCompactPreviewButton = document.querySelector('#silenceCompactPreview');
     const silenceExportButton = document.querySelector('#silenceExport');
@@ -738,6 +746,7 @@
     let silenceRequestToken = 0;
     let silencePreviewSegments = [];
     let silencePreviewIndex = -1;
+    let silenceSegmentPreviewEnd = 0;
     let replacementMatches = [];
     let replacementSelection = new Set();
     let replacementPreviewToken = 0;
@@ -794,14 +803,16 @@
 
     function audioDuckingOptions() {
       return {
-        duck_voice_track: Number(duckVoiceTrack.value || 0),
+        duck_voice_track: audioTracks.length > 1 || (backgroundMusic && audioTracks.length)
+          ? Number(duckVoiceTrack.value || 0)
+          : null,
         duck_amount_db: duckAmountDb.value === '' ? 12 : Number(duckAmountDb.value),
         duck_recovery_seconds: duckRecoverySeconds.value === '' ? 0.6 : Number(duckRecoverySeconds.value)
       };
     }
 
     function updateAudioDuckingControls() {
-      const available = Boolean(videoName) && audioTracks.length > 1;
+      const available = Boolean(videoName) && (audioTracks.length > 1 || (backgroundMusic && audioTracks.length > 0));
       const values = audioDuckingOptions();
       const valid = duckVoiceTrack.value !== '' && duckAmountDb.value !== '' && duckRecoverySeconds.value !== ''
         && Number.isInteger(values.duck_voice_track)
@@ -811,8 +822,15 @@
       duckAmountDb.disabled = !available;
       duckRecoverySeconds.disabled = !available;
       audioDuckingPreviewButton.disabled = !available || !valid;
+      removeBackgroundMusicButton.disabled = !backgroundMusic || backgroundMusicBusy;
+      backgroundMusicFile.disabled = !videoName || backgroundMusicBusy;
+      backgroundMusicName.textContent = backgroundMusicBusy
+        ? '正在上传背景音乐…'
+        : (backgroundMusic ? `已添加背景音乐：${backgroundMusicDisplayName}` : '尚未添加背景音乐。');
       if (audioTracks.length < 2) {
-        audioDuckingSummary.textContent = videoName
+        audioDuckingSummary.textContent = videoName && backgroundMusic && audioTracks.length
+          ? `旁白：${audioTracks[0].label} · 压低强度 ${values.duck_amount_db} dB · 结束后 ${values.duck_recovery_seconds} 秒恢复`
+          : videoName
           ? '需要至少两条独立音轨，才能保留旁白并自动压低其他音轨。'
           : '导入含有独立旁白和背景音乐音轨的视频后可设置自动压低。';
         return;
@@ -861,7 +879,7 @@
     }
 
     audioDuckingPreviewButton.addEventListener('click', async () => {
-      if (!videoName || audioTracks.length < 2) return;
+      if (!videoName || (audioTracks.length < 2 && !(backgroundMusic && audioTracks.length))) return;
       const token = ++audioDuckingPreviewToken;
       audioDuckingPreviewButton.disabled = true;
       audioDuckingPreviewPlayer.pause();
@@ -874,7 +892,8 @@
             video: videoName,
             start: clipStartInput.value,
             end: clipEndInput.value,
-            ...audioDuckingOptions()
+            ...audioDuckingOptions(),
+            ...backgroundMusicOptions()
           })
         });
         if (token !== audioDuckingPreviewToken) return;
@@ -904,6 +923,61 @@
       scheduleProjectSave();
     }));
     [clipStartInput, clipEndInput].forEach(input => input.addEventListener('input', clearAudioDuckingPreview));
+
+    function backgroundMusicOptions() {
+      return {
+        music: backgroundMusic || null,
+        music_name: backgroundMusicDisplayName,
+        music_volume: musicVolume.value === '' ? 1 : Number(musicVolume.value),
+        music_fade_in: musicFadeIn.value === '' ? 0 : Number(musicFadeIn.value),
+        music_fade_out: musicFadeOut.value === '' ? 0 : Number(musicFadeOut.value)
+      };
+    }
+
+    backgroundMusicFile.addEventListener('change', async () => {
+      const file = backgroundMusicFile.files[0];
+      if (!file) return;
+      const requestedVideo = videoName;
+      const token = ++backgroundMusicUploadToken;
+      backgroundMusicBusy = true;
+      updateAudioDuckingControls();
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        const result = await request('/api/audio/upload', {method: 'POST', body: form});
+        if (token !== backgroundMusicUploadToken || requestedVideo !== videoName) return;
+        backgroundMusic = result.music;
+        backgroundMusicDisplayName = result.name || file.name;
+        clearAudioDuckingPreview();
+        scheduleProjectSave();
+      } catch (error) {
+        if (token === backgroundMusicUploadToken) {
+          backgroundMusicName.textContent = `背景音乐上传失败：${error.message}`;
+          backgroundMusicFile.value = '';
+        }
+      } finally {
+        if (token === backgroundMusicUploadToken) {
+          backgroundMusicBusy = false;
+          updateAudioDuckingControls();
+        }
+      }
+    });
+
+    removeBackgroundMusicButton.addEventListener('click', () => {
+      ++backgroundMusicUploadToken;
+      backgroundMusic = '';
+      backgroundMusicDisplayName = '';
+      backgroundMusicFile.value = '';
+      backgroundMusicBusy = false;
+      clearAudioDuckingPreview();
+      updateAudioDuckingControls();
+      scheduleProjectSave();
+    });
+
+    [musicVolume, musicFadeIn, musicFadeOut].forEach(input => input.addEventListener('input', () => {
+      clearAudioDuckingPreview();
+      scheduleProjectSave();
+    }));
 
     async function request(url, options) {
       const response = await fetch(url, options);
@@ -1232,6 +1306,7 @@
       video.pause();
       silencePreviewSegments = [];
       silencePreviewIndex = -1;
+      silenceSegmentPreviewEnd = 0;
       silenceSegments = [];
       silenceDuration = 0;
       clearSilenceResult();
@@ -1323,14 +1398,15 @@
         actions.className = 'silence-item-actions';
         const seek = document.createElement('button');
         seek.type = 'button';
-        seek.textContent = '定位预览';
-        seek.addEventListener('click', () => seekSilenceSegment(index));
+        seek.textContent = '试听本段';
+        seek.addEventListener('click', () => previewSilenceSegment(index));
         const toggle = document.createElement('button');
         toggle.type = 'button';
         toggle.textContent = segment.remove ? '保留此段' : '剪除此段';
         toggle.setAttribute('aria-pressed', String(!segment.remove));
         toggle.addEventListener('click', () => {
           video.pause();
+          silenceSegmentPreviewEnd = 0;
           silencePreviewSegments = [];
           silencePreviewIndex = -1;
           segment.remove = !segment.remove;
@@ -1359,6 +1435,8 @@
         && selectedSilenceKeepSegments().length > 0 && !silenceBusy;
       silenceNoiseDb.disabled = !hasVideo || silenceBusy;
       silenceMinDuration.disabled = !hasVideo || silenceBusy;
+      silenceKeepBefore.disabled = !hasVideo || silenceBusy;
+      silenceKeepAfter.disabled = !hasVideo || silenceBusy;
       silenceDetectButton.disabled = !hasVideo || silenceBusy;
       silenceCompactPreviewButton.disabled = !canCompact;
       silenceExportButton.disabled = !canCompact;
@@ -1369,21 +1447,44 @@
       if (!segment || !videoName) return;
       silencePreviewSegments = [];
       silencePreviewIndex = -1;
+      silenceSegmentPreviewEnd = 0;
       video.pause();
       video.currentTime = Number(segment.start);
       silenceStatus.textContent = `已定位到第 ${index + 1} 段静音，可试听并决定保留或剪除。`;
+    }
+
+    function previewSilenceSegment(index) {
+      const segment = silenceSegments[index];
+      if (!segment || !videoName) return;
+      seekSilenceSegment(index);
+      chapterPreviewEnd = 0;
+      gifPreviewEnd = 0;
+      montagePreviewEnd = 0;
+      silenceSegmentPreviewEnd = Number(segment.end);
+      silenceStatus.textContent = `正在试听第 ${index + 1} 段静音，至 ${Number(segment.end).toFixed(2)} 秒自动暂停。`;
+      video.play().catch(() => {
+        silenceSegmentPreviewEnd = 0;
+        silenceStatus.textContent = '无法播放试听，请检查浏览器媒体解码支持。';
+      });
     }
 
     async function detectSilence() {
       if (!videoName || silenceBusy) return;
       const noiseDb = Number(silenceNoiseDb.value);
       const minDuration = Number(silenceMinDuration.value);
+      const keepBefore = Number(silenceKeepBefore.value);
+      const keepAfter = Number(silenceKeepAfter.value);
       if (!Number.isFinite(noiseDb) || noiseDb < -90 || noiseDb > 0) {
         silenceStatus.textContent = '音量阈值须在 -90 到 0 dB 之间。';
         return;
       }
       if (!Number.isFinite(minDuration) || minDuration < 0.1 || minDuration > 600) {
         silenceStatus.textContent = '最短静音时长须在 0.1 到 600 秒之间。';
+        return;
+      }
+      if (!Number.isFinite(keepBefore) || keepBefore < 0 || keepBefore > 5
+        || !Number.isFinite(keepAfter) || keepAfter < 0 || keepAfter > 5) {
+        silenceStatus.textContent = '静音前后保留时长须在 0 到 5 秒之间。';
         return;
       }
 
@@ -1393,6 +1494,7 @@
       video.pause();
       silencePreviewSegments = [];
       silencePreviewIndex = -1;
+      silenceSegmentPreviewEnd = 0;
       clearSilenceResult();
       silenceSegments = [];
       silenceDuration = Number(video.duration) || 0;
@@ -1406,7 +1508,13 @@
       try {
         const result = await request('/api/silence/detect', {
           method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({video: requestedVideo, noise_db: noiseDb, min_duration: minDuration})
+          body: JSON.stringify({
+            video: requestedVideo,
+            noise_db: noiseDb,
+            min_duration: minDuration,
+            keep_before: keepBefore,
+            keep_after: keepAfter
+          })
         });
         if (token !== silenceRequestToken || requestedVideo !== videoName) return;
         silenceDuration = Number(result.duration) || Number(video.duration) || 0;
@@ -1441,6 +1549,7 @@
       clearSilenceResult();
       chapterPreviewEnd = 0;
       gifPreviewEnd = 0;
+      silenceSegmentPreviewEnd = 0;
       silencePreviewSegments = kept;
       silencePreviewIndex = 0;
       video.pause();
@@ -1486,6 +1595,7 @@
       video.pause();
       silencePreviewSegments = [];
       silencePreviewIndex = -1;
+      silenceSegmentPreviewEnd = 0;
       silenceStatus.textContent = '正在使用 FFmpeg 剪除静音区间并重排字幕…';
       clearSilenceResult();
       updateSilenceControls();
@@ -1496,10 +1606,16 @@
             video: requestedVideo,
             remove_segments: removeSegments,
             segments: state.segments,
+            secondary_segments: secondarySegments,
+            pairs: subtitlePairs,
+            subtitle_mode: subtitleMode.value,
             offset: state.offset,
             style: state.style,
             font_size: state.font_size,
-            position: state.position
+            position: state.position,
+            ...audioFadeOptions(),
+            ...audioDuckingOptions(),
+            ...backgroundMusicOptions()
           })
         });
         if (requestToken !== silenceRequestToken || requestedVideo !== videoName) return;
@@ -1824,6 +1940,7 @@
         offset: offsetValue(),
         style: currentStyle(),
         ...audioDuckingOptions(),
+        ...backgroundMusicOptions(),
         reframe: window.captionCutCropState.getReframe?.() || window.captionCutCropState.pendingReframe
       };
     }
@@ -1831,6 +1948,14 @@
     async function restoreAudioDuckingSettings(project) {
       duckAmountDb.value = project.duck_amount_db ?? 12;
       duckRecoverySeconds.value = project.duck_recovery_seconds ?? 0.6;
+      ++backgroundMusicUploadToken;
+      backgroundMusicBusy = false;
+      backgroundMusicFile.value = '';
+      backgroundMusic = project.music || '';
+      backgroundMusicDisplayName = project.music_name || '';
+      musicVolume.value = project.music_volume ?? 1;
+      musicFadeIn.value = project.music_fade_in ?? 0;
+      musicFadeOut.value = project.music_fade_out ?? 0;
       await loadAudioTracks(videoName, project.duck_voice_track ?? 0);
     }
 
@@ -2576,6 +2701,12 @@
     video.addEventListener('timeupdate', () => {
       updateSilencePlayhead();
       advanceCompactSilencePreview();
+      if (silenceSegmentPreviewEnd && video.currentTime >= silenceSegmentPreviewEnd) {
+        video.pause();
+        video.currentTime = silenceSegmentPreviewEnd;
+        silenceSegmentPreviewEnd = 0;
+        silenceStatus.textContent = '本段试听结束，可选择保留或剪除。';
+      }
       if (gifPreviewEnd && video.currentTime >= gifPreviewEnd) {
         video.pause();
         gifPreviewEnd = 0;
@@ -2597,7 +2728,7 @@
     silenceDetectButton.addEventListener('click', detectSilence);
     silenceCompactPreviewButton.addEventListener('click', previewCompactSilence);
     silenceExportButton.addEventListener('click', exportCompactSilence);
-    [silenceNoiseDb, silenceMinDuration].forEach(input => {
+    [silenceNoiseDb, silenceMinDuration, silenceKeepBefore, silenceKeepAfter].forEach(input => {
       input.addEventListener('change', () => {
         if (videoName) invalidateSilence('检测参数已修改，请重新检测静音。');
       });
@@ -2822,7 +2953,12 @@
       try {
         const result = await request('/api/video/export', {
           method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ ...exportOptions(), ...audioFadeOptions(), ...audioDuckingOptions() })
+          body: JSON.stringify({
+            ...exportOptions(),
+            ...audioFadeOptions(),
+            ...audioDuckingOptions(),
+            ...backgroundMusicOptions()
+          })
         });
         download(result.url);
         report(`${hasSubtitles ? '带字幕视频' : '视频'}已导出：${result.name}`);
