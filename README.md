@@ -1,6 +1,6 @@
 # CaptionCut 本地字幕剪辑台
 
-CaptionCut 是一款在本机运行的视频字幕剪辑工具。选择视频并导入 SRT 后，可以逐条修改字幕、定位预览画面、调整整体字幕时间、设置裁剪范围与字幕样式，再导出新 SRT 或烧录中文字幕的视频。原始文件会保留，所有处理都在本机完成。首版不包含语音识别或云服务。
+CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可以编辑字幕、设置片段范围和样式并导出新视频，也可以在真实预览画面上框出手机号、地址等敏感区域，设置生效时间，检查实际模糊预览帧后导出打码副本。原始文件会保留，所有处理都在本机完成；局部打码使用固定区域，不会跟踪移动目标。首版不包含语音识别或云服务。
 
 ## 功能
 
@@ -16,7 +16,7 @@ CaptionCut 是一款在本机运行的视频字幕剪辑工具。选择视频并
 - 为旁白指定参考音轨，调节背景音压低幅度与恢复速度；可试听处理效果，并在 FFmpeg 导出时使用相同参数。
 - 将横屏视频改为 9:16、1:1 或保留原比例，可拖动固定取景框裁切，也可保留完整画面并填充模糊背景；预览与 FFmpeg 成片使用相同画布尺寸和字幕布局。
 - 为横屏视频分析主体位置并生成随时间变化的竖屏取景轨迹，在网页预览跟随效果后导出动态裁切成片。
-- 在视频预览画面上框选手机号、地址等固定敏感区域，设置模糊强度和生效时间，查看处理后的实际预览帧，再导出保留音轨的新视频。
+- 在视频预览画面上框选手机号、地址等固定敏感区域，拖动调整矩形框，设置模糊强度和生效时间，查看实际滤镜预览帧，再导出保留音轨的新视频；区域不会跟踪移动目标。
 - 用 `captioncut crop` 以裁切或模糊背景方式导出视频，保留时间范围与音轨，并将字幕绘制到目标画布。
 - 从视频中单独导出完整音轨，可选 WAV、MP3 或 AAC；网页会在导出前显示音轨时长与目标格式，命令行支持批量处理。
 - 根据真实音轨检测长静音，在时间轴逐段预览并选择保留或剪除，随后用 FFmpeg 导出更紧凑的视频。
@@ -61,6 +61,15 @@ captioncut serve
 ```
 
 在浏览器打开终端显示的本地地址，选择 `/tmp/captioncut-demo.mp4` 和 `examples/sample.srt`。播放视频或点击字幕定位，修改字幕文本和时间，设置片段范围、字幕字号及位置，然后分别导出 SRT 和带字幕视频。按 `Ctrl-C` 停止服务。
+
+想先试用局部打码，可生成一段带固定文字和移动色块的原创短片，再启动同一个网页编辑器：
+
+```bash
+python3 examples/region_blur/generate_sample.py --output /tmp/captioncut-region-blur-original.mp4
+captioncut serve
+```
+
+导入短片后，在“局部打码”中拖出矩形框，分别给区域设置全程或限时范围，点击“生成打码预览帧”检查模糊效果，再点击“导出打码视频”。[样例原片](examples/region_blur/original.mp4)、[预览帧](examples/region_blur/preview.jpg)和[导出成片](examples/region_blur/blurred.mp4)也可直接查看；完整操作步骤见[局部打码说明](examples/region_blur/README.md)。
 
 ## 校准越播越偏的字幕
 
@@ -172,7 +181,7 @@ captioncut audio-duck input.mp4 --voice-track 1 --amount-db 18 --recovery 0.6 \
 可用仓库中的原创短片练习全程框和限时框。示例包含两个固定文字区域和合成音轨：
 
 ```bash
-python examples/region_blur/generate_sample.py --output /tmp/captioncut-region-blur-original.mp4
+python3 examples/region_blur/generate_sample.py --output /tmp/captioncut-region-blur-original.mp4
 captioncut serve
 ```
 

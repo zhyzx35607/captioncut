@@ -13,6 +13,8 @@ from pathlib import Path
 from .aspect_crop import export_crop
 from .audio_ducking import probe_audio_streams, render_audio_ducking_preview
 from .audio_export import AudioExportError, audio_duration, export_audio
+from .region_blur import export_video as export_region_blur
+from .region_blur import preview_frame as preview_region_blur
 from .silence_cut import detect_silence, export_kept_segments, select_keep_segments
 from .subtitle_chapters import (
     Segment,
@@ -258,6 +260,35 @@ def _audio_duck(args: argparse.Namespace) -> int:
     return 0
 
 
+def _region_blur(args: argparse.Namespace) -> int:
+    """按 JSON 区域计划预览打码帧并导出固定区域模糊副本。"""
+
+    video = Path(args.video).expanduser()
+    regions_path = Path(args.regions).expanduser()
+    output = Path(args.output).expanduser()
+    if output.resolve() in {video.resolve(), regions_path.resolve()}:
+        raise ValueError("模糊视频输出路径不能覆盖输入视频或区域计划文件。")
+    try:
+        data = json.loads(regions_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(f"无法读取区域计划 JSON：{regions_path}") from error
+    if isinstance(data, dict):
+        data = data.get("regions")
+    if not isinstance(data, list):
+        raise ValueError("区域计划格式无效：请使用区域对象数组，或包含 regions 数组的对象。")
+
+    if args.preview_at is not None:
+        preview_output = Path(args.preview_output).expanduser()
+        if preview_output.resolve() in {video.resolve(), regions_path.resolve(), output.resolve()}:
+            raise ValueError("预览图片输出路径不能覆盖输入文件或视频输出文件。")
+        preview_region_blur(video, args.preview_at, data, preview_output)
+        print(f"打码预览帧已导出：{preview_output}")
+
+    export_region_blur(video, data, output)
+    print(f"模糊视频副本已导出（固定区域不跟踪移动目标）：{output}")
+    return 0
+
+
 def _silence_plan(args: argparse.Namespace) -> int:
     """检测静音，或根据可编辑计划剪掉选中的候选区间。"""
 
@@ -448,9 +479,10 @@ def _chapters(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="captioncut",
-        description="在本机编辑字幕、按章节切分视频并批量导出。",
+        description="在本机编辑字幕、按章节切分视频、固定区域打码并导出。",
         epilog=(
             "示例：captioncut serve；"
+            "captioncut region-blur video.mp4 --regions regions.json -o blurred.mp4；"
             "captioncut crop video.mp4 --ratio 9:16 --horizontal 70 -o vertical.mp4；"
             "captioncut crop video.mp4 --ratio 9:16 --mode blur -s captions.srt -o vertical.mp4；"
             "captioncut render video.mp4 -s captions.srt -o output.mp4"
@@ -463,6 +495,28 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8765, help="网页监听端口，默认 8765")
     serve.add_argument("--workspace", help="项目文件目录，默认当前目录下的 .captioncut")
     serve.set_defaults(run=_serve)
+
+    region_blur = commands.add_parser(
+        "region-blur",
+        help="按固定矩形区域打码并导出视频副本",
+        description=(
+            "根据 JSON 中的源画面像素坐标和生效时间模糊最多 5 个矩形区域。"
+            "区域固定在画面位置，不会跟踪移动目标。"
+        ),
+        epilog=(
+            "区域计划可以是对象数组，或包含 regions 数组的对象；每个区域包含 x、y、width、height、start、end，"
+            "并可选 strength（1–50）。坐标以源视频左上角为原点，时间单位为秒。\n"
+            "示例：\n"
+            "  captioncut region-blur input.mp4 --regions regions.json --preview-at 1.5 --preview-output preview.jpg -o blurred.mp4"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    region_blur.add_argument("video", help="输入视频文件")
+    region_blur.add_argument("--regions", required=True, metavar="JSON文件", help="模糊区域计划，最多 5 个固定矩形")
+    region_blur.add_argument("-o", "--output", required=True, help="模糊视频副本的输出路径，不会修改原视频")
+    region_blur.add_argument("--preview-at", type=float, metavar="秒", help="同时生成此时间点应用真实滤镜后的预览帧")
+    region_blur.add_argument("--preview-output", default="打码预览.jpg", metavar="图片文件", help="预览帧输出路径，默认打码预览.jpg")
+    region_blur.set_defaults(run=_region_blur)
 
     retime = commands.add_parser(
         "retime",
