@@ -13,6 +13,8 @@ from pathlib import Path
 from .aspect_crop import export_crop
 from .audio_ducking import probe_audio_streams, render_audio_ducking_preview
 from .audio_export import AudioExportError, audio_duration, export_audio
+from .bilingual_tracks import BilingualTrack
+from .bilingual_tracks.export import export_bilingual_video
 from .region_blur import export_video as export_region_blur
 from .region_blur import preview_frame as preview_region_blur
 from .silence_cut import detect_silence, export_kept_segments, select_keep_segments
@@ -43,6 +45,90 @@ def _position(value: str) -> int | str:
     return percent
 
 
+def _pair_indexes(value: str) -> tuple[int, int]:
+    try:
+        primary, secondary = (int(part) for part in value.split(":", 1))
+    except (ValueError, TypeError) as error:
+        raise argparse.ArgumentTypeError("匹配格式应为 主字幕序号:第二语言序号，例如 1:2") from error
+    if primary < 1 or secondary < 1:
+        raise argparse.ArgumentTypeError("字幕序号从 1 开始")
+    return primary - 1, secondary - 1
+
+
+def _positive_index(value: str) -> int:
+    try:
+        index = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("字幕序号必须为正整数") from error
+    if index < 1:
+        raise argparse.ArgumentTypeError("字幕序号从 1 开始")
+    return index - 1
+
+
+def _bilingual_track(primary: str | Path, args: argparse.Namespace) -> BilingualTrack:
+    secondary = Path(args.secondary_subtitles).expanduser()
+    track = BilingualTrack.from_files(Path(primary).expanduser(), secondary)
+    for index in args.unpair_primary or []:
+        track.unpair(primary_index=index)
+    for index in args.unpair_secondary or []:
+        track.unpair(secondary_index=index)
+    for primary_index, secondary_index in args.pair or []:
+        track.pair(primary_index, secondary_index)
+    return track
+
+
+def _print_alignment(track: BilingualTrack) -> None:
+    for row in track.rows:
+        primary_index = "—" if row.primary_index is None else str(row.primary_index + 1)
+        secondary_index = "—" if row.secondary_index is None else str(row.secondary_index + 1)
+        primary_text = row.primary.text.replace("\n", " / ") if row.primary else "（未匹配）"
+        secondary_text = row.secondary.text.replace("\n", " / ") if row.secondary else "（未匹配）"
+        status = "已匹配" if row.matched else "未匹配"
+        print(
+            f"{status} {row.start:.3f}–{row.end:.3f} 秒 | "
+            f"主字幕 {primary_index}: {primary_text} | 第二语言 {secondary_index}: {secondary_text}"
+        )
+
+
+def _add_bilingual_options(command: argparse.ArgumentParser, *, required: bool = False) -> None:
+    command.add_argument(
+        "--secondary-subtitles",
+        required=required,
+        metavar="SRT文件",
+        help="可选，导入第二语言 SRT，与主字幕按时间重叠对齐",
+    )
+    command.add_argument(
+        "--subtitle-mode",
+        choices=("bilingual", "primary", "secondary"),
+        default="bilingual",
+        help="双语导出时显示两行，或只显示主字幕/第二语言；默认 bilingual",
+    )
+    command.add_argument(
+        "--pair",
+        action="append",
+        type=_pair_indexes,
+        default=[],
+        metavar="主序号:副序号",
+        help="手动匹配字幕序号（从 1 开始），可重复指定",
+    )
+    command.add_argument(
+        "--unpair-primary",
+        action="append",
+        type=_positive_index,
+        default=[],
+        metavar="序号",
+        help="解除指定主字幕的匹配，可重复指定",
+    )
+    command.add_argument(
+        "--unpair-secondary",
+        action="append",
+        type=_positive_index,
+        default=[],
+        metavar="序号",
+        help="解除指定第二语言字幕的匹配，可重复指定",
+    )
+
+
 def _crop_position(value: str) -> int:
     try:
         percent = int(value)
@@ -59,13 +145,29 @@ def _render(args: argparse.Namespace) -> int:
     output = Path(args.output).expanduser()
     srt_output = Path(args.srt_output).expanduser() if args.srt_output else None
 
-    cues = shift_cues(read_srt(subtitles), args.offset)
+    track = None
+    if args.secondary_subtitles:
+        track = _bilingual_track(subtitles, args)
+        if args.offset:
+            track.primary = shift_cues(track.primary, args.offset)
+        cues = track.visible_cues(args.subtitle_mode)
+    else:
+        if args.pair or args.unpair_primary or args.unpair_secondary:
+            raise ValueError("手动匹配需要同时指定 --secondary-subtitles。")
+        if args.subtitle_mode != "bilingual":
+            raise ValueError("--subtitle-mode 需要同时指定 --secondary-subtitles。")
+        cues = shift_cues(read_srt(subtitles), args.offset)
     clipped = clip_cues(cues, 0 if args.start is None else args.start, args.end)
     if srt_output is not None:
         protected_files = {video.resolve(), subtitles.resolve(), output.resolve()}
+        if args.secondary_subtitles:
+            protected_files.add(Path(args.secondary_subtitles).expanduser().resolve())
         if srt_output.resolve() in protected_files:
             raise ValueError("SRT 输出路径不能覆盖输入视频、输入字幕或视频成片。")
-    if output.resolve() in {video.resolve(), subtitles.resolve()}:
+    protected_sources = {video.resolve(), subtitles.resolve()}
+    if args.secondary_subtitles:
+        protected_sources.add(Path(args.secondary_subtitles).expanduser().resolve())
+    if output.resolve() in protected_sources:
         raise ValueError("视频输出路径不能覆盖输入视频或输入字幕文件。")
 
     style = None
@@ -73,24 +175,51 @@ def _render(args: argparse.Namespace) -> int:
         style_path = Path(args.style_file).expanduser()
         style = json.loads(style_path.read_text(encoding="utf-8"))
 
-    render_video(
-        video,
-        cues,
-        output,
-        start=args.start,
-        end=args.end,
-        font_size=args.font_size,
-        position=args.position,
-        burn_subtitles=True,
-        style=style,
-    )
-
-    if srt_output is not None:
-        write_srt(clipped, srt_output)
+    if track is not None:
+        export_bilingual_video(
+            video,
+            track,
+            output,
+            mode=args.subtitle_mode,
+            subtitles_output=srt_output,
+            start=args.start,
+            end=args.end,
+            font_size=args.font_size,
+            position=args.position,
+            style=style,
+        )
+    else:
+        render_video(
+            video,
+            cues,
+            output,
+            start=args.start,
+            end=args.end,
+            font_size=args.font_size,
+            position=args.position,
+            burn_subtitles=True,
+            style=style,
+        )
+        if srt_output is not None:
+            write_srt(clipped, srt_output)
 
     print(f"视频已导出：{output}")
     if srt_output is not None:
-        print(f"裁剪字幕已导出：{srt_output}")
+        print(f"字幕文件已导出：{srt_output}")
+    return 0
+
+
+def _bilingual_align(args: argparse.Namespace) -> int:
+    primary = Path(args.subtitles).expanduser()
+    track = _bilingual_track(primary, args)
+    _print_alignment(track)
+    if args.srt_output:
+        output = Path(args.srt_output).expanduser()
+        protected = {primary.resolve(), Path(args.secondary_subtitles).expanduser().resolve()}
+        if output.resolve() in protected:
+            raise ValueError("合并字幕输出路径不能覆盖导入的原字幕文件。")
+        track.write_srt(output, args.subtitle_mode)
+        print(f"合并字幕已导出：{output}")
     return 0
 
 
@@ -479,9 +608,11 @@ def _chapters(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="captioncut",
-        description="在本机编辑字幕、按章节切分视频、固定区域打码并导出。",
+        description="在本机编辑字幕、预览双语字幕、按章节切分视频并导出。",
         epilog=(
             "示例：captioncut serve；"
+            "captioncut bilingual-align 主字幕.srt --secondary-subtitles 译文.srt；"
+            "captioncut render input.mp4 -s 主字幕.srt --secondary-subtitles 译文.srt -o 双语.mp4；"
             "captioncut region-blur video.mp4 --regions regions.json -o blurred.mp4；"
             "captioncut crop video.mp4 --ratio 9:16 --horizontal 70 -o vertical.mp4；"
             "captioncut crop video.mp4 --ratio 9:16 --mode blur -s captions.srt -o vertical.mp4；"
@@ -552,7 +683,21 @@ def build_parser() -> argparse.ArgumentParser:
         default=8,
         help="字幕位置：距画面底边百分比（0–100）或 bottom、center、top，默认 8",
     )
+    _add_bilingual_options(render)
     render.set_defaults(run=_render)
+
+    bilingual_align = commands.add_parser(
+        "bilingual-align",
+        help="检查或修正两份 SRT 的时间对应关系，并可导出合并字幕",
+        description=(
+            "按字幕时间重叠自动匹配两种语言，显示尚未匹配的片段；"
+            "可用 --pair 修正匹配，并用 --srt-output 导出合并字幕。序号从 1 开始。"
+        ),
+    )
+    bilingual_align.add_argument("subtitles", metavar="主字幕.srt", help="主字幕 SRT 文件")
+    _add_bilingual_options(bilingual_align, required=True)
+    bilingual_align.add_argument("--srt-output", metavar="合并字幕.srt", help="可选，导出当前显示模式的合并 SRT")
+    bilingual_align.set_defaults(run=_bilingual_align)
 
     chapters = commands.add_parser("chapters", help="按字幕章节或时间点切分视频并批量导出")
     chapters.add_argument("video", help="输入视频文件")
