@@ -450,7 +450,8 @@
             </div>
           </div>
           <div class="style-editor">
-            <label>字体<input id="styleFontFamily" type="text" maxlength="100" value="Noto Sans CJK SC"></label>
+            <label>内置样式<select id="captionStyleSelect"><option value="">选择样式</option></select></label>
+            <label>字体<input id="styleFontFamily" type="text" list="captionFontFamilies" maxlength="100" value="Noto Sans CJK SC"><datalist id="captionFontFamilies"></datalist></label>
             <label>字号（像素）<input id="styleFontSize" type="number" min="12" max="160" value="40"></label>
             <label>文字颜色<input id="styleColor" type="color" value="#ffffff"></label>
             <label>描边颜色<input id="styleOutlineColor" type="color" value="#101010"></label>
@@ -675,6 +676,7 @@
       position_x: document.querySelector('#stylePositionX'),
       position_y: document.querySelector('#stylePositionY')
     };
+    const captionStyleSelect = document.querySelector('#captionStyleSelect');
     const presetSelect = document.querySelector('#presetSelect');
     const projectSelect = document.querySelector('#projectSelect');
     let videoName = '';
@@ -700,6 +702,7 @@
     let montagePreviewStart = 0;
     let montagePreviewEnd = 0;
     const montageSelectedIndices = new Set();
+    let captionStyles = [];
     let presets = [];
     let defaultPresetId = null;
     let projectSaveTimer = 0;
@@ -1496,6 +1499,7 @@
     }
 
     function applyStyle(style = {}) {
+      captionStyleSelect.value = '';
       const values = { ...defaultStyle, ...style };
       for (const [key, control] of Object.entries(styleControls)) {
         control.value = String(values[key]);
@@ -1736,6 +1740,17 @@
         chapterExports.append(row);
       }
       chapterExports.hidden = false;
+    }
+
+    async function refreshCaptionStyles() {
+      const result = await request('/api/caption-styles');
+      captionStyles = result.styles;
+      captionStyleSelect.replaceChildren(new Option('选择样式', ''));
+      for (const style of captionStyles) {
+        captionStyleSelect.add(new Option(style.name, style.id));
+      }
+      const fontFamilies = document.querySelector('#captionFontFamilies');
+      fontFamilies.replaceChildren(...result.fonts.map(font => new Option(font, font)));
     }
 
     async function refreshPresets(selectedId = '') {
@@ -2624,10 +2639,19 @@
     });
     for (const control of Object.values(styleControls)) {
       control.addEventListener('input', () => {
+        captionStyleSelect.value = '';
         syncStylePreview();
         scheduleProjectSave();
       });
     }
+    captionStyleSelect.addEventListener('change', () => {
+      const selected = captionStyles.find(style => style.id === captionStyleSelect.value);
+      if (!selected) return;
+      applyStyle(selected.style);
+      captionStyleSelect.value = selected.id;
+      scheduleProjectSave();
+      report(`已套用字幕样式“${selected.name}”。`);
+    });
     document.querySelector('#projectName').addEventListener('input', scheduleProjectSave);
     window.addEventListener('resize', updatePreview);
     presetSelect.addEventListener('change', updatePresetButtons);
@@ -2829,6 +2853,7 @@
       finally { gifExportButton.disabled = false; }
     });
 
+    refreshCaptionStyles().catch(error => report(error.message, true));
     refreshPresets().catch(error => report(error.message, true));
     refreshProjects().catch(error => report(error.message, true));
   </script>

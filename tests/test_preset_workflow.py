@@ -76,6 +76,46 @@ def _probe(path: Path) -> dict:
     return json.loads(result.stdout)
 
 
+def _caption_pixels(path: Path, style: dict) -> bytes:
+    size = style["font_size"]
+    top = round(720 * style["position_y"] / 100) - size
+    return subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-ss", "1", "-i", str(path),
+            "-vf", f"crop=iw:{size * 2}:0:{top}", "-frames:v", "1",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+
+
+def _color_count(pixels: bytes, color: tuple[int, ...], tolerance: int = 25) -> int:
+    return sum(
+        all(abs(actual - expected) <= tolerance for actual, expected in zip(pixel, color))
+        for pixel in zip(pixels[::3], pixels[1::3], pixels[2::3])
+    )
+
+
+def _blended_background_count(
+    rendered: bytes,
+    original: bytes,
+    color: tuple[int, ...],
+    opacity: float,
+) -> int:
+    rendered_pixels = zip(rendered[::3], rendered[1::3], rendered[2::3])
+    original_pixels = zip(original[::3], original[1::3], original[2::3])
+    count = 0
+    for rendered_pixel, original_pixel in zip(rendered_pixels, original_pixels):
+        expected = tuple(
+            round(background * opacity + source * (1 - opacity))
+            for background, source in zip(color, original_pixel)
+        )
+        if all(abs(actual - blended) <= 18 for actual, blended in zip(rendered_pixel, expected)):
+            count += 1
+    return count
+
+
 def test_browser_applies_two_presets_and_exports_real_sample_video(tmp_path: Path) -> None:
     from playwright.sync_api import sync_playwright
 
@@ -96,6 +136,29 @@ def test_browser_applies_two_presets_and_exports_real_sample_video(tmp_path: Pat
             page.wait_for_function("() => document.querySelector('#video').videoWidth === 1280")
             page.locator("#subtitleFile").set_input_files(str(SUBTITLES))
             page.wait_for_function("() => document.querySelectorAll('#segments .segment').length === 2")
+            original_fields = page.locator("#segments input[type=number], #segments textarea").evaluate_all(
+                "elements => elements.map(element => element.value)"
+            )
+            styles = _json_get(f"{base_url}/api/caption-styles")["styles"]
+            assert {style["id"] for style in styles} == {"classic", "yellow", "soft-box", "solid-box"}
+            soft_box = next(style["style"] for style in styles if style["id"] == "soft-box")
+            page.locator("#captionStyleSelect").select_option("soft-box")
+            ui_style_fields = page.evaluate(
+                "() => Object.keys(window.captionCutCropState.subtitleStyle())"
+            )
+            preview_style = {key: soft_box[key] for key in ui_style_fields}
+            page.wait_for_function(
+                "expected => Object.entries(expected).every(([key, value]) => "
+                "window.captionCutCropState.subtitleStyle()[key] === value)",
+                arg=preview_style,
+            )
+            assert page.locator("#captionFontFamilies option").count() >= 3
+            assert page.locator("#captionPreview").evaluate(
+                "element => element.style.backgroundColor"
+            ) != "transparent"
+            assert page.locator("#segments input[type=number], #segments textarea").evaluate_all(
+                "elements => elements.map(element => element.value)"
+            ) == original_fields
             page.locator("#projectName").fill("双预设真实视频导出验证")
 
             presets_to_export = [
@@ -213,11 +276,20 @@ def test_browser_applies_two_presets_and_exports_real_sample_video(tmp_path: Pat
                 "() => document.querySelector('#captionPreview').textContent "
                 "=== '拖动取景框，让黄色人物留在画面中'"
             )
-            for index, (preset_name, expected_style) in enumerate(presets_to_export, start=1):
+            export_styles = [
+                ("半透明底板", preview_style, "soft-box"),
+                ("青色底框", presets_to_export[1][1], "青色底框"),
+            ]
+            for index, (style_name, expected_style, selected_style) in enumerate(
+                export_styles, start=1
+            ):
                 page.locator("#styleFontSize").fill("24")
                 page.wait_for_function("() => window.captionCutCropState.subtitleStyle().font_size === 24")
-                page.locator("#presetSelect").select_option(label=preset_name)
-                page.locator("#applyPreset").click()
+                if selected_style == "soft-box":
+                    page.locator("#captionStyleSelect").select_option(selected_style)
+                else:
+                    page.locator("#presetSelect").select_option(label=selected_style)
+                    page.locator("#applyPreset").click()
                 page.wait_for_function(
                     "expected => JSON.stringify(window.captionCutCropState.subtitleStyle()) "
                     "=== JSON.stringify(expected)",
@@ -308,9 +380,22 @@ def test_browser_applies_two_presets_and_exports_real_sample_video(tmp_path: Pat
                 assert (video_stream["width"], video_stream["height"]) == (1280, 720)
                 assert float(metadata["format"]["duration"]) == pytest.approx(8, abs=0.15)
                 assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
+                frame = _caption_pixels(downloaded, expected_style)
+                original_frame = _caption_pixels(VIDEO, expected_style)
+                color = tuple(int(expected_style["color"][offset:offset + 2], 16) for offset in (1, 3, 5))
+                assert _color_count(frame, color) > _color_count(original_frame, color) + 100
+                if expected_style["background_opacity"]:
+                    opacity = expected_style["background_opacity"] / 100
+                    background_color = tuple(
+                        int(expected_style["background_color"][offset:offset + 2], 16)
+                        for offset in (1, 3, 5)
+                    )
+                    assert _blended_background_count(
+                        frame, original_frame, background_color, opacity
+                    ) > 500
                 assert "带字幕视频已导出" in page.locator("#status").text_content()
                 print(
-                    f"{preset_name}: preview and export style matched; exported "
+                    f"{style_name}: preview and export style matched; exported "
                     f"{downloaded.stat().st_size} bytes, "
                     f"{video_stream['width']}x{video_stream['height']} MP4, "
                     f"{float(metadata['format']['duration']):.2f}s with audio."

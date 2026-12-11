@@ -23,6 +23,7 @@ from ..audio_ducking import AudioDuckingError, probe_audio_streams, render_audio
 from ..audio_export import AudioExportError, audio_duration, export_audio
 from ..batch_caption_replace import apply_replacements, preview_replacements
 from ..bilingual_tracks import BilingualTrack
+from ..caption_styles import available_fonts, list_styles
 from ..caption_style_presets import PresetStore
 from ..caption_search import search_captions
 from ..region_blur import (
@@ -445,6 +446,9 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         presets = preset_store.list()
                         default_id = preset_store.default_id()
                     self._json({"presets": presets, "default_id": default_id})
+                    return
+                if parsed.path == "/api/caption-styles":
+                    self._json({"styles": list_styles(), "fonts": available_fonts()})
                     return
                 if parsed.path == "/api/audio-tracks":
                     video = self._video(parse_qs(parsed.query).get("video", [""])[0])
