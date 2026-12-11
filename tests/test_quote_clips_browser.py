@@ -22,7 +22,7 @@ VIDEO = ROOT / "examples" / "subtitle_chapters" / "original.mp4"
 SUBTITLES = ROOT / "examples" / "chapters.srt"
 
 
-def test_browser_searches_previews_and_exports_two_quote_clips(tmp_path: Path) -> None:
+def test_browser_exports_contiguous_quote_cues_with_clip_relative_srt(tmp_path: Path) -> None:
     from playwright.sync_api import sync_playwright
 
     with socket.socket() as listener:
@@ -91,10 +91,10 @@ def test_browser_searches_previews_and_exports_two_quote_clips(tmp_path: Path) -
                 page.locator("#subtitleFile").set_input_files(str(SUBTITLES))
                 page.wait_for_function("() => document.querySelectorAll('#segments .segment').length === 5")
 
-                page.locator("#captionSearchInput").fill("章")
+                page.locator("#captionSearchInput").fill("画")
                 try:
                     page.wait_for_function(
-                        "() => document.querySelector('#captionSearchStatus').textContent.includes('命中 3 条')",
+                        "() => document.querySelector('#captionSearchStatus').textContent.includes('命中 2 条')",
                         timeout=10000,
                     )
                 except Exception as error:
@@ -106,15 +106,14 @@ def test_browser_searches_previews_and_exports_two_quote_clips(tmp_path: Path) -
                         f"浏览器错误={browser_errors!r}"
                     ) from error
                 results = page.locator(".caption-search-result")
-                assert results.count() == 3
+                assert results.count() == 2
                 assert results.nth(0).get_attribute("data-index") == "0"
-                assert results.nth(1).get_attribute("data-index") == "2"
-                assert results.nth(2).get_attribute("data-index") == "3"
+                assert results.nth(1).get_attribute("data-index") == "1"
                 results.nth(0).click()
                 page.wait_for_function("() => document.querySelector('#video').currentTime < 0.5")
                 results.nth(1).click()
                 page.wait_for_function(
-                    "() => Math.abs(document.querySelector('#video').currentTime - 3.5) < 0.5"
+                    "() => Math.abs(document.querySelector('#video').currentTime - 1.5) < 0.5"
                 )
 
                 checkboxes = page.locator("#captionSearchResults .quote-clip-select")
@@ -122,62 +121,59 @@ def test_browser_searches_previews_and_exports_two_quote_clips(tmp_path: Path) -
                 checkboxes.nth(1).check()
                 page.locator("#quoteClipCreate").click()
                 clips = page.locator("#quoteClipList .quote-clip-item")
-                assert clips.count() == 2
-                clips.nth(0).locator("input").nth(0).fill("0.2")
-                clips.nth(0).locator("input").nth(1).fill("1.3")
-                clips.nth(1).locator("input").nth(0).fill("3.8")
-                clips.nth(1).locator("input").nth(1).fill("5.7")
+                assert clips.count() == 1, "两条连续字幕应组成同一个片段"
+                assert "第1章：让画面开始" in clips.nth(0).locator("strong").inner_text()
+                clips.nth(0).locator("input").nth(0).fill("0.4")
+                clips.nth(0).locator("input").nth(1).fill("2.4")
 
-                for index, start, end in ((0, 0.2, 1.3), (1, 3.8, 5.7)):
-                    clips.nth(index).get_by_role("button", name="试听此段").click()
-                    page.wait_for_function(
-                        f"() => Math.abs(document.querySelector('#video').currentTime - {start}) < 0.15"
-                    )
-                    page.wait_for_function(
-                        f"() => !document.querySelector('#video').paused && document.querySelector('#video').currentTime > {start}"
-                    )
-                    page.wait_for_function("() => document.querySelector('#video').paused")
-                    assert page.locator("#video").evaluate("video => video.currentTime") == pytest.approx(
-                        end, abs=0.12
-                    )
+                clips.nth(0).get_by_role("button", name="试听此段").click()
+                page.wait_for_function(
+                    "() => Math.abs(document.querySelector('#video').currentTime - 0.4) < 0.15"
+                )
+                page.wait_for_function(
+                    "() => !document.querySelector('#video').paused && document.querySelector('#video').currentTime > 0.4"
+                )
+                page.wait_for_function("() => document.querySelector('#video').paused")
+                assert page.locator("#video").evaluate("video => video.currentTime") == pytest.approx(
+                    2.4, abs=0.12
+                )
 
                 page.locator("#quoteClipExport").click()
                 page.wait_for_function(
-                    "() => document.querySelector('#quoteClipStatus').textContent.includes('已导出 2 个 MP4')",
+                    "() => document.querySelector('#quoteClipStatus').textContent.includes('已导出 1 个 MP4')",
                     timeout=60000,
                 )
                 exported_rows = page.locator(".quote-clip-export-item")
-                assert exported_rows.count() == 2
+                assert exported_rows.count() == 1
+                row = exported_rows.nth(0)
+                video_link = row.get_by_role("link", name="下载 MP4")
+                subtitle_link = row.get_by_role("link", name="下载 SRT")
+                assert video_link.get_attribute("href")
+                assert subtitle_link.get_attribute("href")
+                with page.expect_download() as download_info:
+                    video_link.click()
+                video_download = download_info.value
+                exported_video = tmp_path / video_download.suggested_filename
+                video_download.save_as(exported_video)
+                with page.expect_download() as download_info:
+                    subtitle_link.click()
+                subtitle_download = download_info.value
+                exported_subtitle = tmp_path / subtitle_download.suggested_filename
+                subtitle_download.save_as(exported_subtitle)
 
-                for index, expected_duration in enumerate((1.1, 1.9)):
-                    row = exported_rows.nth(index)
-                    video_url = row.locator("a").nth(0).get_attribute("href")
-                    subtitle_url = row.locator("a").nth(1).get_attribute("href")
-                    assert video_url and subtitle_url
-                    with urllib.request.urlopen(base_url + video_url) as response:
-                        exported_video = tmp_path / f"片段{index + 1}.mp4"
-                        exported_video.write_bytes(response.read())
-                    with urllib.request.urlopen(base_url + subtitle_url) as response:
-                        exported_subtitle = tmp_path / f"片段{index + 1}.srt"
-                        exported_subtitle.write_bytes(response.read())
-
-                    duration = ffprobe_duration(exported_video)
-                    assert duration == pytest.approx(expected_duration, abs=0.12)
-                    cues = read_srt(exported_subtitle)
-                    assert cues
-                    assert min(cue.start for cue in cues) == 0
-                    assert max(cue.end for cue in cues) <= duration + 0.02
-                    if index == 0:
-                        assert cues[0].text == "第1章：让画面开始"
-                        assert cues[0].end == pytest.approx(1.1)
-                    else:
-                        assert cues[0].text == "一个想法，从这里延续到下一章。"
-                        assert cues[0].end == pytest.approx(0.7)
-                    subprocess.run(
-                        ["ffmpeg", "-v", "error", "-xerror", "-i", str(exported_video), "-f", "null", "-"],
-                        check=True,
-                        capture_output=True,
-                    )
+                duration = ffprobe_duration(exported_video)
+                assert duration == pytest.approx(2.0, abs=0.12)
+                cues = read_srt(exported_subtitle)
+                assert [(cue.text, cue.start, cue.end) for cue in cues] == [
+                    ("第1章：让画面开始", pytest.approx(0), pytest.approx(1.1)),
+                    ("金色方块与绿色长条，在深蓝色画布中相遇。", pytest.approx(1.1), pytest.approx(2.0)),
+                ]
+                assert max(cue.end for cue in cues) <= duration + 0.02
+                subprocess.run(
+                    ["ffmpeg", "-v", "error", "-xerror", "-i", str(exported_video), "-f", "null", "-"],
+                    check=True,
+                    capture_output=True,
+                )
             finally:
                 browser.close()
     finally:
