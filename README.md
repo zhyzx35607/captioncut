@@ -167,15 +167,16 @@ captioncut serve
 
 导入样例后设置“最短静音”为 1.5 秒、“音量阈值”为 -35 dB，并按需要调整剪辑边界前后的保留时长，再点击“检测静音”。在时间轴试听检测区间，点击中间区间的“保留此段”，再点击“预览紧凑成片”检查结果，最后点击“导出紧凑视频”。
 
-网页中的前后保留时长可单独调整。命令行 `captioncut silence-cut` 沿用原有静音检测边界，当前不提供前后保留时长参数；仍可先生成计划、编辑要剪除的区间，再导出：
+命令行也可在生成静音检测计划时设置区间前后保留时长。`--keep-before` 和 `--keep-after` 的默认值均为 0.15 秒，表示静音候选边界两侧保留的时长：
 
 ```bash
 captioncut silence-cut examples/silence_trimmer/sample.mp4 \
   --min-duration 1.5 --noise-db -35 \
+  --keep-before 0.2 --keep-after 0.25 \
   --plan-output examples/silence_trimmer/plan.json --dry-run
 ```
 
-在 JSON 计划中将要保留的静音段 `remove` 改为 `false`，再按计划导出：
+计划生成后，可在 JSON 中将要保留的静音段 `remove` 改为 `false`，再通过 `--segments` 导出。编辑后的区间边界会作为最终选择使用，CLI 不会在导出时再次应用前后保留时长：
 
 ```bash
 captioncut silence-cut examples/silence_trimmer/sample.mp4 \

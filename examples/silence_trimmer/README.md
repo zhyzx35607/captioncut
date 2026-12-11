@@ -9,15 +9,16 @@ python3 examples/silence_trimmer/generate_sample.py \
 
 启动 `captioncut serve` 并导入样例，设置最短静音为 1.5 秒、音量阈值为 -35 dB。“前保留（秒）”和“后保留（秒）”默认各为 0.15 秒，可在 0 至 5 秒间以 0.05 秒步进调整。点击检测后，时间轴会标出候选静音。点击“试听本段”检查内容，将一段改为保留，再预览并导出紧凑视频。字幕会按剪后时间轴调整，导出使用现有 FFmpeg 流程。
 
-网页可调节静音区间前后的保留时长。命令行 `captioncut silence-cut` 使用原有检测边界，当前没有前后保留时长参数。下面先保存可编辑的检测计划：
+命令行 `captioncut silence-cut` 也可在生成检测计划时设置静音区间前后的保留时长。`--keep-before` 和 `--keep-after` 默认各为 0.15 秒。下面将前保留设为 0.2 秒、后保留设为 0.25 秒，并保存可编辑的检测计划：
 
 ```bash
 captioncut silence-cut examples/silence_trimmer/sample.mp4 \
   --min-duration 1.5 --noise-db -35 \
+  --keep-before 0.2 --keep-after 0.25 \
   --plan-output examples/silence_trimmer/plan.json --dry-run
 ```
 
-编辑计划 JSON，将一段的 `remove` 改为 `false`，再导出：
+编辑计划 JSON，将一段的 `remove` 改为 `false`，再通过 `--segments` 导出。计划中编辑后的区间边界视为最终选择，导出时不会再次应用前后保留时长：
 
 ```bash
 captioncut silence-cut examples/silence_trimmer/sample.mp4 \

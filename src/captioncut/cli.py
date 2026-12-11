@@ -17,6 +17,7 @@ from .bilingual_tracks import BilingualTrack
 from .bilingual_tracks.export import export_bilingual_video
 from .region_blur import export_video as export_region_blur
 from .region_blur import preview_frame as preview_region_blur
+from .silence_trim import trim_silence_segments
 from .silence_cut import detect_silence, export_kept_segments, select_keep_segments
 from .subtitle_chapters import (
     Segment,
@@ -63,6 +64,16 @@ def _positive_index(value: str) -> int:
     if index < 1:
         raise argparse.ArgumentTypeError("字幕序号从 1 开始")
     return index - 1
+
+
+def _non_negative_duration(value: str) -> float:
+    try:
+        duration = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("保留时长必须是大于或等于 0 的有限数值") from error
+    if not math.isfinite(duration) or duration < 0:
+        raise argparse.ArgumentTypeError("保留时长必须是大于或等于 0 的有限数值")
+    return duration
 
 
 def _bilingual_track(primary: str | Path, args: argparse.Namespace) -> BilingualTrack:
@@ -445,9 +456,14 @@ def _silence_plan(args: argparse.Namespace) -> int:
         detected = detect_silence(
             video, noise_db=args.noise_db, min_duration=args.min_duration
         )
+        removable = trim_silence_segments(
+            detected,
+            keep_before=args.keep_before,
+            keep_after=args.keep_after,
+        )
         segments = [
             {"start": item.start, "end": item.end, "duration": item.duration, "remove": True}
-            for item in detected
+            for item in removable
         ]
     else:
         try:
@@ -495,6 +511,8 @@ def _silence_plan(args: argparse.Namespace) -> int:
                     "duration": duration,
                     "noise_db": args.noise_db,
                     "min_duration": args.min_duration,
+                    "keep_before": args.keep_before,
+                    "keep_after": args.keep_after,
                     "segments": segments,
                 },
                 ensure_ascii=False,
@@ -805,12 +823,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="检测长静音、编辑剪除计划并导出紧凑视频",
         description=(
             "分析视频真实音轨中的长静音。先用 --plan-output 和 --dry-run 保存可编辑计划，"
-            "将不想剪掉的区间设为 remove=false，再用 --segments 和 -o 导出。"
+            "前后保留时长默认各 0.15 秒。将不想剪掉的区间设为 remove=false，"
+            "再用 --segments 和 -o 导出。"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "示例：\n"
-            "  captioncut silence-cut input.mp4 --min-duration 1.5 --noise-db -35 --plan-output plan.json --dry-run\n"
+            "  captioncut silence-cut input.mp4 --min-duration 1.5 --noise-db -35 --keep-before 0.2 --keep-after 0.3 --plan-output plan.json --dry-run\n"
             "  # 在 plan.json 中把要保留的区间改为 \"remove\": false\n"
             "  captioncut silence-cut input.mp4 --segments plan.json -o compact.mp4"
         ),
@@ -822,6 +841,18 @@ def build_parser() -> argparse.ArgumentParser:
     plan_source.add_argument("--plan-output", metavar="JSON文件", help="保存包含 start、end、remove 的可编辑静音计划")
     silence.add_argument("--noise-db", type=float, default=-35, help="低于此音量阈值即视为静音，范围 -100 到 0 dB，默认 -35")
     silence.add_argument("--min-duration", type=float, default=1.0, help="静音区间的最短时长（秒），默认 1")
+    silence.add_argument(
+        "--keep-before",
+        type=_non_negative_duration,
+        default=0.15,
+        help="每段静音开始处保留的时长（秒），默认 0.15；仅用于自动检测生成计划",
+    )
+    silence.add_argument(
+        "--keep-after",
+        type=_non_negative_duration,
+        default=0.15,
+        help="每段静音结束处保留的时长（秒），默认 0.15；仅用于自动检测生成计划",
+    )
     silence.add_argument("--dry-run", action="store_true", help="只检测并显示计划，不导出视频")
     silence.set_defaults(run=_silence_plan)
     return parser

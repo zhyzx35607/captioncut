@@ -56,16 +56,21 @@ def test_cli_detects_two_gaps_keeps_one_and_exports_playable_video(tmp_path: Pat
 
     assert main([
         "silence-cut", str(source), "--noise-db", "-35", "--min-duration", "1.5",
+        "--keep-before", "0.25", "--keep-after", "0.4",
         "--plan-output", str(plan_path), "--dry-run",
     ]) == 0
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     assert len(plan["segments"]) == 2
+    assert plan["keep_before"] == 0.25
+    assert plan["keep_after"] == 0.4
+    assert all(1.0 < segment["duration"] < 1.5 for segment in plan["segments"])
+    removed_duration = plan["segments"][0]["duration"]
     plan["segments"][1]["remove"] = False
     plan_path.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
 
     assert main(["silence-cut", str(source), "--segments", str(plan_path), "-o", str(output)]) == 0
     output_duration = _duration(output)
-    assert source_duration - 2.7 < output_duration < source_duration - 1.3
+    assert abs(source_duration - output_duration - removed_duration) < 0.2
     subprocess.run(
         ["ffmpeg", "-v", "error", "-xerror", "-i", str(output), "-f", "null", "-"],
         check=True,
