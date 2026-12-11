@@ -123,18 +123,25 @@ def audio_ducking_graph(
     recovery_seconds: float = 0.6,
     *,
     attack_ms: float = 20,
+    music_input_index: int = 0,
+    music_volume: float = 1.0,
+    music_fade_in: float = 0,
+    music_fade_out: float = 0,
+    clip_duration: float | None = None,
     output_label: str = "audio_ducked",
 ) -> str:
     """生成可传给 FFmpeg ``-filter_complex`` 的旁白压低混音图。
 
-    ``voice_track`` 和 ``music_tracks`` 是输入中从 0 开始的音频流序号。
-    图会保留旁白，把所有背景轨先混音，再由旁白作 sidechain 控制背景压缩，
-    最终将旁白和压低后的背景混为一个输出。FFmpeg 应将 ``[output_label]``
-    映射为成片音轨。压低幅度映射为 compressor ratio（1 到 20），实际增益
-    还会随旁白响度变化；恢复时长直接对应压缩器 release。
+    ``voice_track`` 和 ``music_tracks`` 是音频流序号；旁白来自输入 0，背景
+    音乐默认也来自输入 0，外部音乐文件可指定 ``music_input_index=1``。
+    图先混合背景轨并应用音量及渐变，再由旁白作 sidechain 控制背景压缩，
+    最终将旁白和压低后的背景混为一个输出。压低幅度映射为 compressor ratio
+    （1 到 20），实际增益还会随旁白响度变化；恢复时长对应压缩器 release。
+    背景音乐音量是 0 到 2 的线性倍率；渐变秒数按输出片段时间轴计算。
     """
 
     voice = _track_index(voice_track, "旁白轨道序号")
+    music_input = _track_index(music_input_index, "背景音乐输入序号")
     if isinstance(music_tracks, (str, bytes)) or not isinstance(music_tracks, Sequence):
         raise AudioDuckingError("背景音乐轨道必须是音轨序号列表。")
     music = [_track_index(index, "背景音乐轨道序号") for index in music_tracks]
@@ -142,7 +149,7 @@ def audio_ducking_graph(
         raise AudioDuckingError("自动压低需要至少一条独立的背景音乐轨道。")
     if len(set(music)) != len(music):
         raise AudioDuckingError("背景音乐轨道不能重复选择。")
-    if voice in music:
+    if music_input == 0 and voice in music:
         raise AudioDuckingError("旁白轨道不能同时作为背景音乐轨道。")
 
     amount = _number(amount_db, "压低幅度")
@@ -155,25 +162,47 @@ def audio_ducking_graph(
     attack = _number(attack_ms, "压低启动时长")
     if not 1 <= attack <= 2000:
         raise AudioDuckingError("压低启动时长必须在 1 到 2000 毫秒之间。")
+    volume = _number(music_volume, "背景音乐音量")
+    if not 0 <= volume <= 2:
+        raise AudioDuckingError("背景音乐音量必须在 0 到 2 之间。")
+    fade_in = _number(music_fade_in, "背景音乐淡入时长")
+    fade_out = _number(music_fade_out, "背景音乐淡出时长")
+    if fade_in < 0 or fade_out < 0:
+        raise AudioDuckingError("背景音乐淡入淡出时长不能小于 0 秒。")
+    duration = None if clip_duration is None else _number(clip_duration, "成片片段时长")
+    if (fade_in or fade_out) and (duration is None or duration <= 0):
+        raise AudioDuckingError("设置背景音乐淡入淡出时必须提供大于 0 的成片片段时长。")
+    if duration is not None and (duration <= 0 or fade_in + fade_out > duration + 0.001):
+        raise AudioDuckingError("背景音乐淡入和淡出时长之和不能超过成片片段时长。")
     output = _label(output_label)
 
     prefix = f"duck_{output}"
     voice_main, voice_sidechain = f"{prefix}_voice", f"{prefix}_sc"
-    music_input, music_ducked = f"{prefix}_music", f"{prefix}_reduced"
+    music_source, music_controlled, music_ducked = (
+        f"{prefix}_music", f"{prefix}_levelled", f"{prefix}_reduced"
+    )
     parts = [f"[0:a:{voice}]asplit=2[{voice_main}][{voice_sidechain}]"]
+    music_streams = "".join(f"[{music_input}:a:{index}]" for index in music)
     if len(music) == 1:
-        parts.append(f"[0:a:{music[0]}]anull[{music_input}]")
+        parts.append(f"{music_streams}anull[{music_source}]")
     else:
-        music_inputs = "".join(f"[0:a:{index}]" for index in music)
         parts.append(
-            f"{music_inputs}amix=inputs={len(music)}:duration=longest:normalize=0[{music_input}]"
+            f"{music_streams}amix=inputs={len(music)}:duration=longest:normalize=0[{music_source}]"
         )
+
+    music_filters = [f"volume={volume:.6f}"]
+    if fade_in:
+        music_filters.append(f"afade=t=in:st=0:d={fade_in:.3f}")
+    if fade_out:
+        assert duration is not None
+        music_filters.append(f"afade=t=out:st={duration - fade_out:.3f}:d={fade_out:.3f}")
+    parts.append(f"[{music_source}]{','.join(music_filters)}[{music_controlled}]")
 
     # sidechaincompress 的 threshold=0.03（约 -30 dBFS）适用于常见旁白响度；
     # 将 dB 调节映射到 1..20 的压缩比，避免越过 FFmpeg 的 ratio 上限。
     ratio = min(20.0, 10 ** (amount / 20))
     parts.append(
-        f"[{music_input}][{voice_sidechain}]sidechaincompress="
+        f"[{music_controlled}][{voice_sidechain}]sidechaincompress="
         f"threshold=0.03:ratio={ratio:.6f}:attack={attack:.3f}:"
         f"release={recovery * 1000:.3f}:makeup=1:knee=2.828:detection=rms"
         f"[{music_ducked}]"
@@ -217,32 +246,39 @@ def render_audio_ducking_preview(
     recovery_seconds: float = 0.6,
     *,
     attack_ms: float = 20,
+    music_file: str | os.PathLike[str] | None = None,
+    music_volume: float = 1.0,
+    music_fade_in: float = 0,
+    music_fade_out: float = 0,
 ) -> Path:
-    """导出应用当前自动压低参数的 AAC 试听片段，输入素材保持不变。"""
+    """导出当前旁白和背景音乐设置的 AAC 试听片段，输入素材保持不变。
+
+    ``music_file`` 可指定额外音乐文件；该音频会循环铺满试听片段。
+    未指定时，从视频内选择背景音乐音轨。
+    """
 
     source = Path(video).expanduser()
     target = Path(output).expanduser()
+    external_music = Path(music_file).expanduser() if music_file is not None else None
     if not source.is_file():
         raise AudioDuckingError(f"媒体文件不存在：{source}")
+    if external_music is not None and not external_music.is_file():
+        raise AudioDuckingError(f"背景音乐文件不存在：{external_music}")
     if target.resolve() == source.resolve() or (
         target.exists() and os.path.samefile(source, target)
     ):
         raise AudioDuckingError("试听文件路径不能与输入媒体相同。")
+    if external_music is not None and target.resolve() == external_music.resolve():
+        raise AudioDuckingError("试听文件路径不能与背景音乐文件相同。")
 
-    streams = probe_audio_streams(source)
+    voice_streams = probe_audio_streams(source)
+    music_streams = probe_audio_streams(external_music) if external_music is not None else voice_streams
     if music_tracks is None:
-        music_tracks = [stream.index for stream in streams if stream.index != voice_track]
-    graph = audio_ducking_graph(
-        voice_track,
-        music_tracks,
-        amount_db,
-        recovery_seconds,
-        attack_ms=attack_ms,
-        output_label="audio_ducked",
-    )
-    if any(index >= len(streams) for index in [voice_track, *music_tracks]):
-        raise AudioDuckingError("选择的音轨不存在，请重新选择旁白和背景音乐轨道。")
-
+        music_tracks = (
+            [music_stream.index for music_stream in music_streams]
+            if external_music is not None
+            else [stream.index for stream in voice_streams if stream.index != voice_track]
+        )
     duration = _media_duration(source)
     try:
         clip_start = 0.0 if start is None else float(start)
@@ -254,6 +290,24 @@ def render_audio_ducking_preview(
     if not math.isfinite(clip_end) or clip_end <= clip_start or clip_end > duration + 0.001:
         raise AudioDuckingError(f"试听终点必须大于起点且不超过媒体时长 {duration:.3f} 秒。")
 
+    graph = audio_ducking_graph(
+        voice_track,
+        music_tracks,
+        amount_db,
+        recovery_seconds,
+        attack_ms=attack_ms,
+        music_input_index=1 if external_music is not None else 0,
+        music_volume=music_volume,
+        music_fade_in=music_fade_in,
+        music_fade_out=music_fade_out,
+        clip_duration=clip_end - clip_start,
+        output_label="audio_ducked",
+    )
+    voice_index = _track_index(voice_track, "旁白轨道序号")
+    music_indices = [_track_index(index, "背景音乐轨道序号") for index in music_tracks]
+    if voice_index >= len(voice_streams) or any(index >= len(music_streams) for index in music_indices):
+        raise AudioDuckingError("选择的音轨不存在，请重新选择旁白和背景音乐轨道。")
+
     ffmpeg = _binary("ffmpeg")
     target.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(
@@ -264,9 +318,11 @@ def render_audio_ducking_preview(
     command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
     if clip_start:
         command.extend(["-ss", f"{clip_start:.3f}"])
+    command.extend(["-i", str(source.resolve())])
+    if external_music is not None:
+        command.extend(["-stream_loop", "-1", "-i", str(external_music.resolve())])
     command.extend(
         [
-            "-i", str(source.resolve()),
             "-t", f"{clip_end - clip_start:.3f}",
             "-filter_complex", graph,
             "-map", "[audio_ducked]",

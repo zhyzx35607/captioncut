@@ -272,6 +272,10 @@ def render_video(
     duck_voice_track: int | None = None,
     duck_amount_db: float = 12,
     duck_recovery_seconds: float = 0.6,
+    music_file: str | os.PathLike[str] | None = None,
+    music_volume: float = 1.0,
+    music_fade_in: float = 0,
+    music_fade_out: float = 0,
 ) -> Path:
     """裁剪并导出 H.264/AAC 视频，可按时间范围将字幕烧录进画面。
 
@@ -297,20 +301,49 @@ def render_video(
         raise VideoError("裁剪起点必须是大于或等于 0 的有效秒数。")
     if not math.isfinite(clip_end) or clip_end <= clip_start or clip_end > duration + 0.001:
         raise VideoError(f"裁剪终点必须大于起点且不超过视频时长 {duration:.3f} 秒。")
+    external_music = Path(music_file).expanduser() if music_file is not None else None
+    if external_music is not None:
+        if not external_music.is_file():
+            raise VideoError(f"背景音乐文件不存在：{external_music}")
+        if external_music.resolve() == source.resolve():
+            raise VideoError("背景音乐文件不能与输入视频相同。")
+        if external_music.resolve() == target.resolve():
+            raise VideoError("成片输出路径不能与背景音乐文件相同，以免覆盖背景音乐。")
+
     try:
         audio_filter = audio_fade_filter(clip_end - clip_start, audio_fade_in, audio_fade_out)
     except AudioFadeError as error:
         raise VideoError(str(error)) from error
     duck_graph = None
-    if duck_voice_track is not None:
+    if external_music is not None or duck_voice_track is not None:
         try:
             audio_streams = probe_audio_streams(source)
-            music_tracks = [stream.index for stream in audio_streams if stream.index != duck_voice_track]
+            # When a music file is supplied, use the first source audio track as
+            # the voice sidechain by default. Existing callers can still opt in
+            # to ducking the video's own additional audio tracks explicitly.
+            voice_track = 0 if duck_voice_track is None else duck_voice_track
+            if voice_track >= len(audio_streams):
+                raise AudioDuckingError("选择的旁白音轨不存在，请重新选择旁白音轨。")
+            music_streams = (
+                probe_audio_streams(external_music)
+                if external_music is not None
+                else audio_streams
+            )
+            music_tracks = (
+                [stream.index for stream in music_streams]
+                if external_music is not None
+                else [stream.index for stream in music_streams if stream.index != voice_track]
+            )
             duck_graph = audio_ducking_graph(
-                duck_voice_track,
+                voice_track,
                 music_tracks,
                 duck_amount_db,
                 duck_recovery_seconds,
+                music_input_index=1 if external_music is not None else 0,
+                music_volume=music_volume,
+                music_fade_in=music_fade_in,
+                music_fade_out=music_fade_out,
+                clip_duration=clip_end - clip_start,
                 output_label="audio_ducked_base" if audio_filter else "audio_ducked",
             )
         except AudioDuckingError as error:
@@ -337,10 +370,13 @@ def render_video(
     command = [_binary("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error"]
     if clip_start:
         command.extend(["-ss", f"{clip_start:.3f}"])
+    command.extend(["-i", str(source.resolve())])
+    if external_music is not None:
+        # An independent looped input keeps short music tracks playing through
+        # the whole selected video range without changing the source file.
+        command.extend(["-stream_loop", "-1", "-i", str(external_music.resolve())])
     command.extend(
         [
-            "-i",
-            str(source.resolve()),
             "-t",
             f"{clip_end - clip_start:.3f}",
             "-map",

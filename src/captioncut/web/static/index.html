@@ -417,8 +417,22 @@
         <section class="audio-ducking" aria-labelledby="audioDuckingHeading">
           <div class="audio-ducking-heading">
             <h3 id="audioDuckingHeading">旁白出现时压低背景音乐</h3>
-            <p>选择旁白所在音轨；旁白保持原音量，其余音轨在说话时降低并平滑恢复。压低强度通过侧链压缩控制，实际衰减会随旁白响度变化。</p>
+            <p>压低由所选旁白音轨的实际响度触发，旁白保持原音量，背景音乐在说话时降低并平滑恢复；触发时段来自人声声音，不按字幕时间判断。</p>
           </div>
+          <label for="backgroundMusicFile">添加背景音乐
+            <input id="backgroundMusicFile" type="file" accept="audio/*">
+          </label>
+          <button id="removeBackgroundMusicButton" type="button" disabled>移除背景音乐</button>
+          <p id="backgroundMusicName" class="audio-ducking-summary" aria-live="polite">尚未添加背景音乐。</p>
+          <label for="musicVolume">背景音乐音量（倍）
+            <input id="musicVolume" type="number" min="0" max="2" step="0.05" value="1">
+          </label>
+          <label for="musicFadeIn">音乐淡入时长（秒）
+            <input id="musicFadeIn" type="number" min="0" step="0.1" value="0">
+          </label>
+          <label for="musicFadeOut">音乐淡出时长（秒）
+            <input id="musicFadeOut" type="number" min="0" step="0.1" value="0">
+          </label>
           <label for="duckVoiceTrack">旁白/主音轨
             <select id="duckVoiceTrack" disabled><option value="0">导入视频后读取音轨</option></select>
           </label>
@@ -608,6 +622,12 @@
     const audioFadePreviewButton = document.querySelector('#audioFadePreviewButton');
     const audioFadePreviewPlayer = document.querySelector('#audioFadePreviewPlayer');
     const audioFadePreviewStatus = document.querySelector('#audioFadePreviewStatus');
+    const backgroundMusicFile = document.querySelector('#backgroundMusicFile');
+    const backgroundMusicName = document.querySelector('#backgroundMusicName');
+    const removeBackgroundMusicButton = document.querySelector('#removeBackgroundMusicButton');
+    const musicVolume = document.querySelector('#musicVolume');
+    const musicFadeIn = document.querySelector('#musicFadeIn');
+    const musicFadeOut = document.querySelector('#musicFadeOut');
     const duckVoiceTrack = document.querySelector('#duckVoiceTrack');
     const duckAmountDb = document.querySelector('#duckAmountDb');
     const duckRecoverySeconds = document.querySelector('#duckRecoverySeconds');
@@ -694,6 +714,10 @@
     let audioInfoToken = 0;
     let audioTracks = [];
     let audioTracksToken = 0;
+    let backgroundMusic = '';
+    let backgroundMusicDisplayName = '';
+    let backgroundMusicBusy = false;
+    let backgroundMusicUploadToken = 0;
     let audioFadePreviewToken = 0;
     let audioDuckingPreviewToken = 0;
     let videoExportBusy = false;

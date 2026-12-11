@@ -54,6 +54,7 @@ from ..vertical_reframe import (
 from ..video.render import VideoError, ffprobe_duration, render_video
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
+_AUDIO_SUFFIXES = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus", ".wma"}
 _SRT_SUFFIXES = {".srt"}
 
 
@@ -111,6 +112,29 @@ def _project_ducking(value: Mapping[str, object]) -> dict[str, object]:
         "duck_voice_track": voice_track,
         "duck_amount_db": amount,
         "duck_recovery_seconds": recovery,
+    }
+
+
+def _project_music(value: Mapping[str, object]) -> dict[str, object]:
+    volume = _seconds(value.get("music_volume"), "背景音乐音量", 1)
+    fade_in = _seconds(value.get("music_fade_in"), "背景音乐淡入时长", 0)
+    fade_out = _seconds(value.get("music_fade_out"), "背景音乐淡出时长", 0)
+    volume = 1 if volume is None else volume
+    fade_in = 0 if fade_in is None else fade_in
+    fade_out = 0 if fade_out is None else fade_out
+    if not 0 <= volume <= 2:
+        raise ValueError("背景音乐音量必须在 0 到 2 之间")
+    if fade_in < 0 or fade_out < 0:
+        raise ValueError("背景音乐淡入淡出时长不能小于 0 秒")
+    music = value.get("music")
+    music_key = _safe_filename(str(music)) if music not in (None, "") else None
+    music_name = _safe_filename(str(value.get("music_name") or ""), "") if music_key else ""
+    return {
+        "music": music_key,
+        "music_name": music_name,
+        "music_volume": volume,
+        "music_fade_in": fade_in,
+        "music_fade_out": fade_out,
     }
 
 
@@ -283,10 +307,12 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
     static_dir = package_dir / "static"
     root = Path(workspace or Path.cwd() / ".captioncut").expanduser().resolve()
     uploads = root / "uploads"
+    music_uploads = root / "music"
     projects = root / "projects"
     project_state = root / "project_state"
     preset_store = PresetStore(root / "subtitle-style-presets.json")
     uploads.mkdir(parents=True, exist_ok=True)
+    music_uploads.mkdir(parents=True, exist_ok=True)
     projects.mkdir(parents=True, exist_ok=True)
     project_state.mkdir(parents=True, exist_ok=True)
     state_lock = threading.Lock()
@@ -342,6 +368,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 "style": dict(default_preset["style"] if default_preset else DEFAULT_STYLE),
                 "reframe": _project_reframe(),
                 **_project_ducking({}),
+                **_project_music({}),
             }
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or data.get("video") != video_name:
@@ -356,6 +383,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
             "style": normalize_style(data.get("style", DEFAULT_STYLE)),
             "reframe": _project_reframe(data.get("reframe")),
             **_project_ducking(data),
+            **_project_music(data),
         }
 
     class Handler(BaseHTTPRequestHandler):
@@ -381,6 +409,15 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
             path = (uploads / safe).resolve()
             if path.parent != uploads.resolve() or not path.is_file():
                 raise ValueError("请先导入视频文件")
+            return path
+
+        def _music(self, name: object) -> Path | None:
+            if name in (None, ""):
+                return None
+            safe = _safe_filename(str(name))
+            path = (music_uploads / safe).resolve()
+            if path.parent != music_uploads.resolve() or not path.is_file():
+                raise ValueError("请先导入背景音乐文件")
             return path
 
         def _multipart_file(self):
@@ -619,6 +656,17 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self._json({"video": stored_name, "name": original_name, "url": f"/media/{quote(stored_name)}"})
                     return
 
+                if parsed.path == "/api/audio/upload":
+                    original_name, payload = self._multipart_file()
+                    if Path(original_name).suffix.lower() not in _AUDIO_SUFFIXES:
+                        raise ValueError("背景音乐格式支持 MP3、M4A、AAC、WAV、FLAC、OGG、Opus 和 WMA")
+                    if not payload:
+                        raise ValueError("背景音乐文件为空")
+                    stored_name = f"{secrets.token_hex(4)}_{original_name}"
+                    (music_uploads / stored_name).write_bytes(payload)
+                    self._json({"music": stored_name, "name": original_name})
+                    return
+
                 if parsed.path == "/api/silence/detect":
                     data = self._body_json()
                     video = self._video(data.get("video"))
@@ -697,11 +745,15 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     data = self._body_json()
                     video = self._video(data.get("video"))
                     options = _project_ducking(data)
+                    music_options = _project_music(data)
+                    music_file = self._music(music_options["music"])
                     voice_track = options["duck_voice_track"]
+                    if voice_track is None and music_file is not None:
+                        voice_track = 0
                     if voice_track is None:
                         raise ValueError("请选择旁白音轨")
                     tracks = probe_audio_streams(video)
-                    if len(tracks) < 2:
+                    if music_file is None and len(tracks) < 2:
                         raise ValueError("至少需要两条独立音轨，才能自动压低背景音乐")
                     if voice_track >= len(tracks):
                         raise ValueError("选择的旁白音轨不存在，请重新选择")
@@ -714,9 +766,16 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         start=start,
                         end=end,
                         voice_track=voice_track,
-                        music_tracks=[track.index for track in tracks if track.index != voice_track],
+                        music_tracks=(
+                            None if music_file is not None
+                            else [track.index for track in tracks if track.index != voice_track]
+                        ),
                         amount_db=options["duck_amount_db"],
                         recovery_seconds=options["duck_recovery_seconds"],
+                        music_file=music_file,
+                        music_volume=music_options["music_volume"],
+                        music_fade_in=music_options["music_fade_in"],
+                        music_fade_out=music_options["music_fade_out"],
                     )
                     self._json({"name": output.name, "url": f"/audio-preview/{quote(output.name)}"})
                     return
@@ -867,6 +926,13 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                                 "duck_recovery_seconds": data.get(
                                     "duck_recovery_seconds", previous.get("duck_recovery_seconds")
                                 ),
+                            }),
+                            **_project_music({
+                                "music": data.get("music", previous.get("music")),
+                                "music_name": data.get("music_name", previous.get("music_name")),
+                                "music_volume": data.get("music_volume", previous.get("music_volume")),
+                                "music_fade_in": data.get("music_fade_in", previous.get("music_fade_in")),
+                                "music_fade_out": data.get("music_fade_out", previous.get("music_fade_out")),
                             }),
                         }
                         write_json(project_path(video_name), project)
@@ -1109,11 +1175,17 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     fade_in = _seconds(data.get("audio_fade_in"), "淡入时长", 0) or 0
                     fade_out = _seconds(data.get("audio_fade_out"), "淡出时长", 0) or 0
                     ducking_options: dict[str, object] = {}
+                    music_options = _project_music(data)
+                    music_file = self._music(music_options["music"])
                     voice_track = _audio_track_index(data.get("duck_voice_track"))
-                    if voice_track is not None:
+                    if voice_track is None and music_file is not None:
+                        voice_track = 0
+                    if voice_track is not None or music_file is not None:
                         audio_tracks = probe_audio_streams(video)
-                        if len(audio_tracks) < 2:
+                        if music_file is None and len(audio_tracks) < 2:
                             raise ValueError("至少需要两条独立音轨，才能自动压低背景音乐")
+                        if music_file is not None and not audio_tracks:
+                            raise ValueError("视频中没有可用于自动压低的旁白音轨")
                         if voice_track >= len(audio_tracks):
                             raise ValueError("选择的旁白音轨不存在，请重新选择")
                         ducking = _project_ducking(data)
@@ -1121,6 +1193,10 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             "duck_voice_track": voice_track,
                             "duck_amount_db": ducking["duck_amount_db"],
                             "duck_recovery_seconds": ducking["duck_recovery_seconds"],
+                            "music_file": music_file,
+                            "music_volume": music_options["music_volume"],
+                            "music_fade_in": music_options["music_fade_in"],
+                            "music_fade_out": music_options["music_fade_out"],
                         }
                     if start is not None and start < 0:
                         raise ValueError("裁剪起点不能小于 0")
