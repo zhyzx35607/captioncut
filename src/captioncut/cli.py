@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from .aspect_crop import export_crop
+from .audio_ducking import probe_audio_streams, render_audio_ducking_preview
 from .audio_export import AudioExportError, audio_duration, export_audio
 from .silence_trimmer import detect_silence, export_kept_segments
 from .subtitle_chapters import (
@@ -184,6 +185,55 @@ def _audio_export(args: argparse.Namespace) -> int:
         print(f"正在导出：{source}（音轨时长 {duration:.2f} 秒，目标格式 {audio_format.upper()}）")
         export_audio(source, target, format=audio_format)
         print(f"音轨已导出：{target}")
+    return 0
+
+
+def _audio_duck(args: argparse.Namespace) -> int:
+    video = Path(args.video).expanduser()
+    if args.list_tracks:
+        for stream in probe_audio_streams(video):
+            details = [stream.codec]
+            if stream.title:
+                details.append(stream.title)
+            if stream.language:
+                details.append(stream.language)
+            print(f"音轨 {stream.index}：{' · '.join(details)}")
+        return 0
+
+    if not args.output:
+        raise ValueError("导出时请指定 -o 输出路径。")
+    output = Path(args.output).expanduser()
+    if output.resolve() == video.resolve():
+        raise ValueError("自动压低输出路径不能覆盖输入视频。")
+
+    print(
+        f"自动压低参数：旁白轨道 {args.voice_track}，背景降低 {args.amount_db:g} dB，"
+        f"恢复时长 {args.recovery_seconds:g} 秒"
+    )
+    if args.preview:
+        render_audio_ducking_preview(
+            video,
+            output,
+            start=args.start,
+            end=args.end,
+            voice_track=args.voice_track,
+            amount_db=args.amount_db,
+            recovery_seconds=args.recovery_seconds,
+        )
+        print(f"自动压低试听已导出：{output}")
+    else:
+        render_video(
+            video,
+            [],
+            output,
+            start=args.start,
+            end=args.end,
+            burn_subtitles=False,
+            duck_voice_track=args.voice_track,
+            duck_amount_db=args.amount_db,
+            duck_recovery_seconds=args.recovery_seconds,
+        )
+        print(f"自动压低成片已导出：{output}")
     return 0
 
 
@@ -502,6 +552,29 @@ def build_parser() -> argparse.ArgumentParser:
     audio.add_argument("-o", "--output", required=True, help="单文件输出路径；批量处理时为输出目录")
     audio.add_argument("-f", "--format", choices=("wav", "mp3", "aac"), help="音频格式：wav、mp3 或 aac；默认从单文件扩展名推断，否则为 mp3")
     audio.set_defaults(run=_audio_export)
+
+    duck = commands.add_parser(
+        "audio-duck",
+        help="旁白出现时自动压低背景音，并试听或导出成片",
+        description="旁白轨道作为压缩器控制信号，其余音轨作为背景音；恢复时长控制说话结束后的平滑恢复速度。",
+        epilog=(
+            "示例：\n"
+            "  captioncut audio-duck input.mp4 --list-tracks\n"
+            "  captioncut audio-duck input.mp4 --voice-track 0 --amount-db 18 --recovery 0.6 --preview -o preview.m4a\n"
+            "  captioncut audio-duck input.mp4 --voice-track 0 --amount-db 18 --recovery 0.6 -o ducked.mp4"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    duck.add_argument("video", help="包含旁白和背景音音轨的输入视频")
+    duck.add_argument("-o", "--output", help="试听输出 .m4a，或自动压低成片 .mp4")
+    duck.add_argument("--voice-track", type=int, default=0, help="旁白音轨序号，从 0 开始，默认 0")
+    duck.add_argument("--amount-db", type=float, default=12, help="背景压低幅度，0 到 30 dB，默认 12")
+    duck.add_argument("--recovery", dest="recovery_seconds", type=float, default=0.6, help="说话结束后的恢复时长，0.05 到 9 秒，默认 0.6")
+    duck.add_argument("--start", type=float, help="可选，处理片段起点（秒）")
+    duck.add_argument("--end", type=float, help="可选，处理片段终点（秒）")
+    duck.add_argument("--preview", action="store_true", help="仅生成应用当前参数的音频试听，不导出视频")
+    duck.add_argument("--list-tracks", action="store_true", help="列出输入视频的音轨序号、编码和标签")
+    duck.set_defaults(run=_audio_duck)
 
     silence = commands.add_parser(
         "silence-cut",

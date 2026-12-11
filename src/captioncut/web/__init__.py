@@ -1004,15 +1004,16 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     voice_track = _audio_track_index(data.get("duck_voice_track"))
                     if voice_track is not None:
                         audio_tracks = probe_audio_streams(video)
-                        if len(audio_tracks) > 1:
-                            if voice_track >= len(audio_tracks):
-                                raise ValueError("选择的旁白音轨不存在，请重新选择")
-                            ducking = _project_ducking(data)
-                            ducking_options = {
-                                "duck_voice_track": voice_track,
-                                "duck_amount_db": ducking["duck_amount_db"],
-                                "duck_recovery_seconds": ducking["duck_recovery_seconds"],
-                            }
+                        if len(audio_tracks) < 2:
+                            raise ValueError("至少需要两条独立音轨，才能自动压低背景音乐")
+                        if voice_track >= len(audio_tracks):
+                            raise ValueError("选择的旁白音轨不存在，请重新选择")
+                        ducking = _project_ducking(data)
+                        ducking_options = {
+                            "duck_voice_track": voice_track,
+                            "duck_amount_db": ducking["duck_amount_db"],
+                            "duck_recovery_seconds": ducking["duck_recovery_seconds"],
+                        }
                     if start is not None and start < 0:
                         raise ValueError("裁剪起点不能小于 0")
                     if end is not None and end <= (start or 0):
