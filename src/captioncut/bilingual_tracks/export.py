@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from ..subtitles import clip_cues, write_srt
+from ..subtitles import clip_cues, shift_cues, write_srt
 from ..video.render import render_video
 from . import BilingualTrack, DisplayMode
 
@@ -17,6 +17,7 @@ def export_bilingual_video(
     *,
     mode: DisplayMode = "bilingual",
     subtitles_output: str | os.PathLike[str] | None = None,
+    offset: float = 0,
     start: float | None = None,
     end: float | None = None,
     font_size: int = 40,
@@ -27,7 +28,7 @@ def export_bilingual_video(
     """将已对齐的双语轨道烧录到视频，并可另存合并后的 SRT。
 
     双语条目以一条 SRT 字幕中的两行表示，第一语言在上、第二语言在下。
-    输入字幕轨道和源视频只读，导出路径必须另行指定。
+    对齐完成后统一应用时间偏移。输入字幕轨道和源视频只读，导出路径必须另行指定。
     """
 
     if mode not in {"primary", "secondary", "bilingual"}:
@@ -46,7 +47,7 @@ def export_bilingual_video(
         if srt_target.resolve() in protected:
             raise ValueError("合并字幕输出路径不能覆盖输入视频、导入字幕或视频成片。")
 
-    cues = track.visible_cues(mode)
+    cues = shift_cues(track.visible_cues(mode), offset)
     render_video(
         source,
         cues,
