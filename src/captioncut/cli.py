@@ -22,6 +22,7 @@ from .subtitle_chapters import (
     segments_from_chapters,
     segments_from_points,
 )
+from .two_point_retiming import apply_two_point_retiming
 from .subtitles import clip_cues, read_srt, shift_cues, write_srt
 from .vertical_reframe import export_reframe
 from .video.render import VideoError, ffprobe_duration, render_video
@@ -132,6 +133,26 @@ def _serve(args: argparse.Namespace) -> int:
     from .web import serve
 
     serve(host=args.host, port=args.port, workspace=args.workspace)
+    return 0
+
+
+def _retime(args: argparse.Namespace) -> int:
+    """按两处对白对齐点调整字幕时间，并写入新的 SRT 文件。"""
+
+    subtitles = Path(args.subtitles).expanduser()
+    output = Path(args.output).expanduser()
+    if subtitles.resolve() == output.resolve():
+        raise ValueError("字幕输出路径不能覆盖导入的原字幕文件。")
+
+    cues = apply_two_point_retiming(
+        read_srt(subtitles),
+        args.source_a,
+        args.target_a,
+        args.source_b,
+        args.target_b,
+    )
+    write_srt(cues, output)
+    print(f"调整后的字幕已导出：{output}")
     return 0
 
 
@@ -451,6 +472,20 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8765, help="网页监听端口，默认 8765")
     serve.add_argument("--workspace", help="项目文件目录，默认当前目录下的 .captioncut")
     serve.set_defaults(run=_serve)
+
+    retime = commands.add_parser(
+        "retime",
+        help="用两处对白对齐点修正字幕时间并导出新 SRT",
+        description="按原字幕与视频中的两处对应时间线性调整字幕，不覆盖导入文件。",
+        epilog="整体偏移时，可将两处对白分别设为相同的偏移量。",
+    )
+    retime.add_argument("subtitles", help="输入 SRT 字幕文件")
+    retime.add_argument("-o", "--output", required=True, help="调整后 SRT 文件的输出路径")
+    retime.add_argument("--source-a", type=float, required=True, help="第一处对白在原字幕中的时间（秒）")
+    retime.add_argument("--target-a", type=float, required=True, help="第一处对白在视频中的目标时间（秒）")
+    retime.add_argument("--source-b", type=float, required=True, help="第二处对白在原字幕中的时间（秒）")
+    retime.add_argument("--target-b", type=float, required=True, help="第二处对白在视频中的目标时间（秒）")
+    retime.set_defaults(run=_retime)
 
     render = commands.add_parser("render", help="按片段范围裁剪视频并烧录字幕")
     render.add_argument("video", help="输入视频文件")
