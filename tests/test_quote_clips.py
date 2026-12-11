@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from captioncut.quote_clips import Segment, clip_quote_cues, export_quote_clips
-from captioncut.subtitles import SubtitleCue, read_srt
+from captioncut.subtitles import SubtitleCue, parse_srt, read_srt
 from captioncut.video.render import ffprobe_duration
 
 
@@ -140,7 +140,7 @@ def test_web_export_applies_subtitle_offset_to_video_and_srt(tmp_path: Path) -> 
         file = result["files"][0]
         assert file["start"] == pytest.approx(1.3)
         assert file["end"] == pytest.approx(2.05)
-        subtitle = read_srt(fetch(file["subtitle_url"]).decode("utf-8"))
+        subtitle = parse_srt(fetch(file["subtitle_url"]).decode("utf-8"))
         assert [(cue.start, cue.end, cue.text) for cue in subtitle] == [
             (pytest.approx(0), pytest.approx(0.3), "偏移后的第一句"),
             (pytest.approx(0.4), pytest.approx(0.75), "偏移后的第二句"),

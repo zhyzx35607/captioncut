@@ -2005,7 +2005,7 @@
       montagePreviewEnd = 0;
       quoteClipPreviewEnd = playerEnd;
       video.currentTime = playerStart;
-      quoteClipStatus.textContent = `正在试听“${clip.title}”，至 ${end.toFixed(2)} 秒自动暂停。`;
+      quoteClipStatus.textContent = `正在试听“${clip.title}”，至 ${playerEnd.toFixed(2)} 秒自动暂停。`;
       video.play().catch(() => {
         quoteClipPreviewEnd = 0;
         quoteClipStatus.textContent = '无法播放此片段，请检查浏览器媒体解码支持。';

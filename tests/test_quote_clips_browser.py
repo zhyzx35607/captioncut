@@ -88,8 +88,14 @@ def test_browser_exports_contiguous_quote_cues_with_clip_relative_srt(tmp_path: 
                 page.goto(base_url, wait_until="domcontentloaded")
                 page.locator("#videoFile").set_input_files(str(VIDEO))
                 page.wait_for_function("() => document.querySelector('#video').readyState >= 2")
+                page.wait_for_function(
+                    "() => document.querySelector('#status').textContent.includes('已导入 original.mp4')"
+                )
                 page.locator("#subtitleFile").set_input_files(str(SUBTITLES))
                 page.wait_for_function("() => document.querySelectorAll('#segments .segment').length === 5")
+                page.wait_for_function(
+                    "() => document.querySelector('#status').textContent.includes('共 5 条字幕')"
+                )
 
                 page.locator("#captionSearchInput").fill("画")
                 try:
