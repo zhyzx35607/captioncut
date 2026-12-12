@@ -438,7 +438,7 @@
         <section class="audio-ducking" aria-labelledby="audioDuckingHeading">
           <div class="audio-ducking-heading">
             <h3 id="audioDuckingHeading">旁白出现时压低背景音乐</h3>
-            <p>压低由所选旁白音轨的实际响度触发，旁白保持原音量，背景音乐在说话时降低并平滑恢复；触发时段来自人声声音，不按字幕时间判断。</p>
+            <p>选择按字幕时间或旁白音量触发压低。旁白保持原音量，背景音乐在触发期间降低并平滑恢复。</p>
           </div>
           <label for="backgroundMusicFile">添加背景音乐
             <input id="backgroundMusicFile" type="file" accept="audio/*">
@@ -456,6 +456,12 @@
           </label>
           <label for="duckVoiceTrack">旁白/主音轨
             <select id="duckVoiceTrack" disabled><option value="0">导入视频后读取音轨</option></select>
+          </label>
+          <label for="duckTrigger">触发方式
+            <select id="duckTrigger" disabled>
+              <option value="subtitles">按字幕时间</option>
+              <option value="volume">按旁白音量</option>
+            </select>
           </label>
           <label for="duckAmountDb">压低强度（dB）
             <input id="duckAmountDb" type="number" min="0" max="30" step="1" value="12" disabled>
@@ -671,6 +677,7 @@
     const musicFadeIn = document.querySelector('#musicFadeIn');
     const musicFadeOut = document.querySelector('#musicFadeOut');
     const duckVoiceTrack = document.querySelector('#duckVoiceTrack');
+    const duckTrigger = document.querySelector('#duckTrigger');
     const duckAmountDb = document.querySelector('#duckAmountDb');
     const duckRecoverySeconds = document.querySelector('#duckRecoverySeconds');
     const audioDuckingSummary = document.querySelector('#audioDuckingSummary');
@@ -852,6 +859,7 @@
 
     function audioDuckingOptions() {
       return {
+        duck_trigger: duckTrigger.value || 'subtitles',
         duck_voice_track: audioTracks.length > 1 || (backgroundMusic && audioTracks.length)
           ? Number(duckVoiceTrack.value || 0)
           : null,
@@ -868,6 +876,7 @@
         && Number.isFinite(values.duck_amount_db) && values.duck_amount_db >= 0 && values.duck_amount_db <= 30
         && Number.isFinite(values.duck_recovery_seconds) && values.duck_recovery_seconds >= 0.05 && values.duck_recovery_seconds <= 9;
       duckVoiceTrack.disabled = !available;
+      duckTrigger.disabled = !available;
       duckAmountDb.disabled = !available;
       duckRecoverySeconds.disabled = !available;
       audioDuckingPreviewButton.disabled = !available || !valid || backgroundMusicBusy;
@@ -878,9 +887,10 @@
         : (backgroundMusicUploadError
           ? `背景音乐上传失败：${backgroundMusicUploadError}`
           : (backgroundMusic ? `已添加背景音乐：${backgroundMusicDisplayName}` : '尚未添加背景音乐。'));
+      const triggerLabel = values.duck_trigger === 'subtitles' ? '按字幕时间' : '按旁白音量';
       if (audioTracks.length < 2) {
         audioDuckingSummary.textContent = videoName && backgroundMusic && audioTracks.length
-          ? `旁白：${audioTracks[0].label} · 压低强度 ${values.duck_amount_db} dB · 结束后 ${values.duck_recovery_seconds} 秒恢复`
+          ? `${triggerLabel} · 旁白：${audioTracks[0].label} · 压低强度 ${values.duck_amount_db} dB · 结束后 ${values.duck_recovery_seconds} 秒恢复`
           : videoName
           ? '需要至少两条独立音轨，才能保留旁白并自动压低其他音轨。'
           : '导入含有独立旁白和背景音乐音轨的视频后可设置自动压低。';
@@ -888,7 +898,7 @@
       }
       const voice = audioTracks.find(track => Number(track.index) === values.duck_voice_track);
       const voiceLabel = voice ? voice.label : '未选择音轨';
-      audioDuckingSummary.textContent = `旁白：${voiceLabel} · 压低强度 ${values.duck_amount_db} dB · 结束后 ${values.duck_recovery_seconds} 秒恢复`;
+      audioDuckingSummary.textContent = `${triggerLabel} · 旁白：${voiceLabel} · 压低强度 ${values.duck_amount_db} dB · 结束后 ${values.duck_recovery_seconds} 秒恢复`;
     }
 
     function clearAudioDuckingPreview() {
@@ -906,6 +916,7 @@
       audioTracks = [];
       duckVoiceTrack.replaceChildren(new Option('正在读取音轨…', ''));
       duckVoiceTrack.disabled = true;
+      duckTrigger.disabled = true;
       duckAmountDb.disabled = true;
       duckRecoverySeconds.disabled = true;
       clearAudioDuckingPreview();
@@ -944,6 +955,11 @@
             start: clipStartInput.value,
             end: clipEndInput.value,
             ...audioDuckingOptions(),
+            segments,
+            secondary_segments: secondarySegments,
+            subtitle_mode: subtitleMode.value,
+            pairs: subtitlePairs,
+            offset: offsetValue(),
             ...backgroundMusicOptions()
           })
         });
@@ -965,6 +981,11 @@
     audioDuckingPreviewPlayer.addEventListener('play', () => video.pause());
     video.addEventListener('play', () => audioDuckingPreviewPlayer.pause());
     duckVoiceTrack.addEventListener('change', () => {
+      clearAudioDuckingPreview();
+      updateAudioDuckingControls();
+      scheduleProjectSave();
+    });
+    duckTrigger.addEventListener('change', () => {
       clearAudioDuckingPreview();
       updateAudioDuckingControls();
       scheduleProjectSave();
@@ -1202,6 +1223,7 @@
         });
         if (token !== replacementPreviewToken) return;
         segments = result.segments;
+        clearAudioDuckingPreview();
         render();
         scheduleProjectSave();
         report(`已替换 ${result.applied.length} 条字幕，修改已同步到视频预览和导出。`);
@@ -1774,6 +1796,7 @@
         if (Number(key) === primaryIndex || subtitlePairs[key] === secondaryIndex) delete subtitlePairs[key];
       });
       if (secondaryIndex !== null) subtitlePairs[primaryIndex] = secondaryIndex;
+      clearAudioDuckingPreview();
       render();
       scheduleProjectSave();
     }
@@ -2244,6 +2267,7 @@
     }
 
     async function restoreAudioDuckingSettings(project) {
+      duckTrigger.value = project.duck_trigger ?? 'volume';
       duckAmountDb.value = project.duck_amount_db ?? 12;
       duckRecoverySeconds.value = project.duck_recovery_seconds ?? 0.6;
       ++backgroundMusicUploadToken;
@@ -2569,6 +2593,7 @@
         input.setAttribute('aria-label', `${secondary ? '第二语言' : ''}第 ${index + 1} 条字幕${label}时间（秒）`);
         input.addEventListener('input', () => {
           cue[field] = input.value === '' ? 0 : Number(input.value);
+          clearAudioDuckingPreview();
           if (!secondary) {
             clearReplacePreview(); clearMontageResults(); refreshCaptionSearch(); updateMontageControls();
           }
@@ -2581,6 +2606,7 @@
       text.setAttribute('aria-label', `${secondary ? '第二语言' : ''}第 ${index + 1} 条字幕文本`);
       text.addEventListener('input', () => {
         cue.text = text.value;
+        clearAudioDuckingPreview();
         if (!secondary) {
           clearReplacePreview(); clearMontageResults(); refreshCaptionSearch(); updateExportControls(); updateMontageControls();
         }
@@ -2955,6 +2981,7 @@
       if (!retimePreview) return;
       retimeUndoSegments = segments.map(cue => ({ ...cue }));
       segments = retimePreview.segments;
+      clearAudioDuckingPreview();
       retimePreview = null;
       retimeTargetA.value = '';
       retimeTargetB.value = '';
@@ -2966,6 +2993,7 @@
     retimeUndoButton.addEventListener('click', () => {
       if (!retimeUndoSegments) return;
       segments = retimeUndoSegments;
+      clearAudioDuckingPreview();
       retimeUndoSegments = null;
       retimePreview = null;
       retimeCueA.value = '';
@@ -3000,14 +3028,14 @@
           const start = document.createElement('input');
           start.type = 'number'; start.min = '0'; start.step = '0.01'; start.value = Number(segment.start).toFixed(2);
           start.setAttribute('aria-label', `第 ${index + 1} 条字幕开始时间（秒）`);
-          start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
+          start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); clearAudioDuckingPreview(); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
           const end = document.createElement('input');
           end.type = 'number'; end.min = '0'; end.step = '0.01'; end.value = Number(segment.end).toFixed(2);
           end.setAttribute('aria-label', `第 ${index + 1} 条字幕结束时间（秒）`);
-          end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
+          end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); clearAudioDuckingPreview(); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
           const text = document.createElement('textarea'); text.value = segment.text;
           text.setAttribute('aria-label', `第 ${index + 1} 条字幕文本`);
-          text.addEventListener('input', () => { segment.text = text.value; clearMontageResults(); clearReplacePreview(); updateExportControls(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
+          text.addEventListener('input', () => { segment.text = text.value; clearAudioDuckingPreview(); clearMontageResults(); clearReplacePreview(); updateExportControls(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
           const seek = document.createElement('button'); seek.textContent = '定位预览';
           seek.setAttribute('aria-label', `预览第 ${index + 1} 条字幕对应片段`);
           seek.addEventListener('click', () => {
@@ -3090,6 +3118,7 @@
       try {
         const form = new FormData(); form.append('file', file);
         const result = await request('/api/subtitles/import', { method: 'POST', body: form });
+        clearAudioDuckingPreview();
         segments = result.segments;
         subtitlePairs = {};
         await alignSubtitleTracks();
@@ -3109,6 +3138,7 @@
       try {
         const form = new FormData(); form.append('file', file);
         const result = await request('/api/subtitles/import', { method: 'POST', body: form });
+        clearAudioDuckingPreview();
         secondarySegments = result.segments;
         subtitlePairs = {};
         await alignSubtitleTracks();
@@ -3121,6 +3151,7 @@
     });
 
     subtitleMode.addEventListener('change', () => {
+      clearAudioDuckingPreview();
       updatePreview(); updateExportControls(); scheduleProjectSave();
     });
 
@@ -3128,6 +3159,7 @@
       realignSubtitlesButton.disabled = true;
       try {
         await alignSubtitleTracks();
+        clearAudioDuckingPreview();
         scheduleProjectSave();
         report('已按两轨字幕的时间重叠重新匹配，请检查未匹配片段。');
       } catch (error) { report(error.message, true); }
@@ -3136,6 +3168,7 @@
 
     addCueButton.addEventListener('click', () => {
       const start = Math.max(0, video.currentTime - offsetValue());
+      clearAudioDuckingPreview();
       clearReplacePreview();
       segments.push({ start: Number(start.toFixed(2)), end: Number((start + 2).toFixed(2)), text: '' });
       render();
@@ -3263,6 +3296,7 @@
       video.play().catch(() => report('无法播放所选片段，请检查浏览器媒体解码支持。', true));
     });
     document.querySelector('#offset').addEventListener('input', () => {
+      clearAudioDuckingPreview();
       clearMontageResults();
       updateMontageControls();
       updatePreview();

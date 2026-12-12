@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -276,6 +276,7 @@ def render_video(
     music_volume: float = 1.0,
     music_fade_in: float = 0,
     music_fade_out: float = 0,
+    speech_intervals: Sequence[tuple[float, float]] | None = None,
 ) -> Path:
     """裁剪并导出 H.264/AAC 视频，可按时间范围将字幕烧录进画面。
 
@@ -344,6 +345,7 @@ def render_video(
                 music_fade_in=music_fade_in,
                 music_fade_out=music_fade_out,
                 clip_duration=clip_end - clip_start,
+                speech_intervals=speech_intervals,
                 output_label="audio_ducked_base" if audio_filter else "audio_ducked",
             )
         except AudioDuckingError as error:
@@ -384,7 +386,7 @@ def render_video(
         ]
     )
     if duck_graph:
-        command.extend(["-filter_complex", duck_graph, "-map", "[audio_ducked]"])
+        command.extend(["-filter_complex_script", "pipe:0", "-map", "[audio_ducked]"])
     else:
         command.extend(["-map", "0:a?"])
     if audio_filter and not duck_graph:
@@ -417,7 +419,9 @@ def render_video(
                     ]
                 )
                 command.extend(["-c:a", "aac", "-movflags", "+faststart", str(temporary_output)])
-                result = subprocess.run(command, check=False, capture_output=True, text=True)
+                result = subprocess.run(
+                    command, input=duck_graph, check=False, capture_output=True, text=True
+                )
         else:
             command.extend(
                 [
@@ -434,7 +438,9 @@ def render_video(
                     str(temporary_output),
                 ]
             )
-            result = subprocess.run(command, check=False, capture_output=True, text=True)
+            result = subprocess.run(
+                command, input=duck_graph, check=False, capture_output=True, text=True
+            )
         if result.returncode != 0:
             raise VideoError(f"FFmpeg 导出失败：{result.stderr.strip()}")
         if not temporary_output.is_file() or temporary_output.stat().st_size == 0:

@@ -103,6 +103,7 @@ def _audio_track_index(value: object, label: str = "旁白轨道") -> int | None
 
 def _project_ducking(value: Mapping[str, object]) -> dict[str, object]:
     voice_track = _audio_track_index(value.get("duck_voice_track"))
+    trigger = value.get("duck_trigger", "volume")
     amount = _seconds(value.get("duck_amount_db"), "压低幅度", 12)
     recovery = _seconds(value.get("duck_recovery_seconds"), "恢复时长", 0.6)
     amount = 12 if amount is None else amount
@@ -111,7 +112,10 @@ def _project_ducking(value: Mapping[str, object]) -> dict[str, object]:
         raise ValueError("压低幅度必须在 0 到 30 dB 之间")
     if not 0.05 <= recovery <= 9:
         raise ValueError("恢复时长必须在 0.05 到 9 秒之间")
+    if trigger not in ("volume", "subtitles"):
+        raise ValueError("压低触发方式请选择旁白音量或字幕区间")
     return {
+        "duck_trigger": trigger,
         "duck_voice_track": voice_track,
         "duck_amount_db": amount,
         "duck_recovery_seconds": recovery,
@@ -191,6 +195,28 @@ def _segments(values: object):
 
 def _shifted(cues, offset: float):
     return shift_cues(cues, offset)
+
+
+def _export_cues(data: Mapping[str, object]):
+    if "secondary_segments" in data:
+        track = _bilingual_track(data)
+        cues = track.visible_cues(data.get("subtitle_mode", "bilingual"))
+    else:
+        cues = _segments(data.get("segments", []))
+    return _shifted(cues, _seconds(data.get("offset"), "字幕偏移", 0) or 0)
+
+
+def _speech_intervals(cues, start: float | None, end: float | None):
+    """将已偏移的源时钟字幕裁到片段并转换为片段相对时钟。"""
+    if cues is None:
+        return None
+    clip_start = 0.0 if start is None else start
+    clip_end = math.inf if end is None else end
+    return [
+        (max(cue.start, clip_start) - clip_start, min(cue.end, clip_end) - clip_start)
+        for cue in cues
+        if min(cue.end, clip_end) > max(cue.start, clip_start)
+    ]
 
 
 def _clip_to_srt(cues, start: float | None, end: float | None):
@@ -370,7 +396,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 "offset": 0,
                 "style": dict(default_preset["style"] if default_preset else DEFAULT_STYLE),
                 "reframe": _project_reframe(),
-                **_project_ducking({}),
+                **_project_ducking({"duck_trigger": "subtitles"}),
                 **_project_music({}),
             }
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -717,12 +743,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     if len(remove_segments) > 1000:
                         raise ValueError("一次最多处理 1000 个静音区间")
                     keep_segments = select_keep_segments(duration, remove_segments)
-                    if "secondary_segments" in data:
-                        track = _bilingual_track(data)
-                        cues = track.visible_cues(data.get("subtitle_mode", "bilingual"))
-                    else:
-                        cues = _segments(data.get("segments", []))
-                    cues = _shifted(cues, _seconds(data.get("offset"), "字幕偏移", 0) or 0)
+                    cues = _export_cues(data)
                     fade_in = _seconds(data.get("audio_fade_in"), "淡入时长", 0) or 0
                     fade_out = _seconds(data.get("audio_fade_out"), "淡出时长", 0) or 0
                     ducking_options: dict[str, object] = {}
@@ -731,6 +752,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     voice_track = _audio_track_index(data.get("duck_voice_track"))
                     if voice_track is None and music_file is not None:
                         voice_track = 0
+                    compacted_cues = _compact_subtitles(cues, keep_segments)
                     if voice_track is not None or music_file is not None:
                         audio_tracks = probe_audio_streams(video)
                         if music_file is None and len(audio_tracks) < 2:
@@ -744,6 +766,11 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             "duck_voice_track": voice_track,
                             "duck_amount_db": ducking["duck_amount_db"],
                             "duck_recovery_seconds": ducking["duck_recovery_seconds"],
+                            "speech_intervals": (
+                                _speech_intervals(compacted_cues, None, None)
+                                if ducking["duck_trigger"] == "subtitles"
+                                else None
+                            ),
                             "music_file": music_file,
                             "music_volume": music_options["music_volume"],
                             "music_fade_in": music_options["music_fade_in"],
@@ -756,7 +783,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         export_kept_segments(video, compacted, keep_segments)
                         render_video(
                             compacted,
-                            _compact_subtitles(cues, keep_segments),
+                            compacted_cues,
                             output,
                             font_size=int(data.get("font_size", 40)),
                             position=int(data.get("position", 8)),
@@ -805,6 +832,11 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         raise ValueError("选择的旁白音轨不存在，请重新选择")
                     start = _seconds(data.get("start"), "试听起点")
                     end = _seconds(data.get("end"), "试听终点")
+                    speech_intervals = (
+                        _speech_intervals(_export_cues(data), start, end)
+                        if options["duck_trigger"] == "subtitles"
+                        else None
+                    )
                     output = _unique_path(projects, f"{video.stem}_自动压低试听", ".m4a")
                     render_audio_ducking_preview(
                         video,
@@ -822,6 +854,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         music_volume=music_options["music_volume"],
                         music_fade_in=music_options["music_fade_in"],
                         music_fade_out=music_options["music_fade_out"],
+                        speech_intervals=speech_intervals,
                     )
                     self._json({"name": output.name, "url": f"/audio-preview/{quote(output.name)}"})
                     return
@@ -967,6 +1000,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             "style": normalize_style(data.get("style", DEFAULT_STYLE)),
                             "reframe": _project_reframe(data.get("reframe", previous["reframe"])),
                             **_project_ducking({
+                                "duck_trigger": data.get("duck_trigger", previous.get("duck_trigger", "volume")),
                                 "duck_voice_track": data.get("duck_voice_track", previous.get("duck_voice_track")),
                                 "duck_amount_db": data.get("duck_amount_db", previous.get("duck_amount_db")),
                                 "duck_recovery_seconds": data.get(
@@ -1263,12 +1297,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 data = self._body_json()
                 if parsed.path in ("/api/subtitles/export", "/api/video/export"):
                     video = self._video(data.get("video"))
-                    if "secondary_segments" in data:
-                        track = _bilingual_track(data)
-                        cues = track.visible_cues(data.get("subtitle_mode", "bilingual"))
-                    else:
-                        cues = _segments(data.get("segments"))
-                    cues = _shifted(cues, _seconds(data.get("offset"), "字幕偏移", 0) or 0)
+                    cues = _export_cues(data)
                     if parsed.path == "/api/subtitles/export" and not cues:
                         raise ValueError("至少需要一条有文字内容的字幕")
                     start = _seconds(data.get("start"), "裁剪起点")
@@ -1294,6 +1323,11 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             "duck_voice_track": voice_track,
                             "duck_amount_db": ducking["duck_amount_db"],
                             "duck_recovery_seconds": ducking["duck_recovery_seconds"],
+                            "speech_intervals": (
+                                _speech_intervals(cues, start, end)
+                                if ducking["duck_trigger"] == "subtitles"
+                                else None
+                            ),
                             "music_file": music_file,
                             "music_volume": music_options["music_volume"],
                             "music_fade_in": music_options["music_fade_in"],

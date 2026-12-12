@@ -10,6 +10,7 @@ import sys
 import time
 from pathlib import Path
 from urllib.parse import urljoin
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
@@ -54,11 +55,11 @@ def _make_voice_only_video(path: Path) -> None:
     )
 
 
-def _make_music_track(path: Path) -> None:
+def _make_music_track(path: Path, frequency: int = 440, duration: int = 3) -> None:
     subprocess.run(
         [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+            "-f", "lavfi", "-i", f"sine=frequency={frequency}:sample_rate=48000:duration={duration}",
             "-af", "volume=0.4", "-c:a", "pcm_s16le", str(path),
         ],
         check=True,
@@ -73,8 +74,11 @@ def _post_json(base_url: str, endpoint: str, value: dict[str, object], timeout: 
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read())
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read())
+    except HTTPError as error:
+        raise AssertionError(f"{endpoint} returned {error.code}: {error.read().decode()}") from error
 
 
 def _get_json(base_url: str, endpoint: str) -> dict:
@@ -123,11 +127,11 @@ def _download(base_url: str, result: dict, target: Path) -> Path:
     return target
 
 
-def _music_rms(path: Path, start: float, end: float) -> float:
+def _music_rms(path: Path, start: float, end: float, frequency: int = 440) -> float:
     audio = subprocess.check_output(
         [
             "ffmpeg", "-v", "error", "-i", str(path), "-vn",
-            "-af", "bandpass=f=440:width_type=h:width=100,aresample=48000",
+            "-af", f"bandpass=f={frequency}:width_type=h:width=100,aresample=48000",
             "-ac", "1", "-f", "f32le", "pipe:1",
         ]
     )
@@ -170,6 +174,21 @@ def _assert_external_music_controls(path: Path) -> None:
         check=True,
         capture_output=True,
     )
+
+
+def _assert_subtitle_ducking_timeline(ducked: Path, baseline: Path) -> None:
+    # The edited cue [1, 2] plus a 0.5s offset becomes [1.5, 2.5] on the
+    # source clock. Trimming the clip to [1, 4] makes it [0.5, 1.5] locally.
+    for start, end in ((0.1, 0.3), (0.8, 1.2), (2.2, 2.5)):
+        expected = _music_rms(baseline, start, end, frequency=660)
+        measured = _music_rms(ducked, start, end, frequency=660)
+        assert expected > 0.02
+        if start < 0.5:
+            assert measured > expected * 0.8
+        elif start < 1.5:
+            assert measured < expected * 0.6
+        else:
+            assert measured > expected * 0.8
 
 
 def test_web_previews_and_exports_ducked_background_music(tmp_path: Path) -> None:
@@ -344,11 +363,28 @@ def test_web_previews_and_exports_external_music_with_volume_fades_and_ducking(
         assert {stream["codec_type"] for stream in metadata["streams"]} == {"audio", "video"}
         _assert_external_music_controls(export_file)
 
+        example_music_source = tmp_path / "example-background.wav"
+        _make_music_track(example_music_source, frequency=660, duration=6)
+        example_music = _upload_music(base_url, example_music_source)
         example_video = _upload(base_url, ROOT / "examples/audio_export/sample.mp4")
-        example_options = {**options, "video": example_video, "end": 6}
+        example_options = {
+            **options,
+            "video": example_video,
+            "music": example_music,
+            "end": 6,
+            "duck_amount_db": 30,
+        }
         example_preview = _post_json(base_url, "/api/audio-ducking/preview", example_options)
         example_preview_file = _download(
             base_url, example_preview, tmp_path / "example-preview.m4a"
+        )
+        example_preview_baseline = _post_json(
+            base_url,
+            "/api/audio-ducking/preview",
+            {**example_options, "duck_amount_db": 0},
+        )
+        example_preview_baseline_file = _download(
+            base_url, example_preview_baseline, tmp_path / "example-preview-baseline.m4a"
         )
         example_export = _post_json(
             base_url,
@@ -358,16 +394,91 @@ def test_web_previews_and_exports_external_music_with_volume_fades_and_ducking(
         example_export_file = _download(
             base_url, example_export, tmp_path / "example-export.mp4"
         )
+        example_export_baseline = _post_json(
+            base_url,
+            "/api/video/export",
+            {
+                **example_options,
+                "duck_amount_db": 0,
+                "segments": [{"start": 1, "end": 3, "text": "示例字幕"}],
+            },
+        )
+        example_export_baseline_file = _download(
+            base_url, example_export_baseline, tmp_path / "example-export-baseline.mp4"
+        )
+        for ducked_path, baseline_path in (
+            (example_preview_file, example_preview_baseline_file),
+            (example_export_file, example_export_baseline_file),
+        ):
+            ducked_music = _music_rms(ducked_path, 2.5, 3.5, frequency=660)
+            baseline_music = _music_rms(baseline_path, 2.5, 3.5, frequency=660)
+            assert baseline_music > 0.02
+            assert ducked_music < baseline_music * 0.7
+
+        subtitle_options = {
+            **example_options,
+            "start": 1,
+            "end": 4,
+            "offset": 0.5,
+            "duck_trigger": "subtitles",
+            "music_fade_in": 0,
+            "music_fade_out": 0,
+            "segments": [{"start": 1, "end": 2, "text": "编辑后的字幕"}],
+        }
+        subtitle_preview = _post_json(
+            base_url, "/api/audio-ducking/preview", subtitle_options
+        )
+        subtitle_preview_file = _download(
+            base_url, subtitle_preview, tmp_path / "subtitle-preview.m4a"
+        )
+        subtitle_preview_baseline = _post_json(
+            base_url,
+            "/api/audio-ducking/preview",
+            {**subtitle_options, "duck_amount_db": 0},
+        )
+        subtitle_preview_baseline_file = _download(
+            base_url,
+            subtitle_preview_baseline,
+            tmp_path / "subtitle-preview-baseline.m4a",
+        )
+
+        subtitle_export = _post_json(
+            base_url,
+            "/api/video/export",
+            subtitle_options,
+        )
+        subtitle_export_file = _download(
+            base_url, subtitle_export, tmp_path / "subtitle-export.mp4"
+        )
+        subtitle_export_baseline = _post_json(
+            base_url,
+            "/api/video/export",
+            {**subtitle_options, "duck_amount_db": 0},
+        )
+        subtitle_export_baseline_file = _download(
+            base_url,
+            subtitle_export_baseline,
+            tmp_path / "subtitle-export-baseline.mp4",
+        )
+        for ducked_path, baseline_path in (
+            (subtitle_preview_file, subtitle_preview_baseline_file),
+            (subtitle_export_file, subtitle_export_baseline_file),
+        ):
+            _assert_subtitle_ducking_timeline(ducked_path, baseline_path)
+
         for path, expected_types in (
             (example_preview_file, {"audio"}),
             (example_export_file, {"audio", "video"}),
+            (subtitle_preview_file, {"audio"}),
+            (subtitle_export_file, {"audio", "video"}),
         ):
             metadata = json.loads(subprocess.check_output([
                 "ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
                 "-show_entries", "format=duration", "-of", "json", str(path),
             ]))
             assert {stream["codec_type"] for stream in metadata["streams"]} == expected_types
-            assert abs(float(metadata["format"]["duration"]) - 6) < 0.25
+            expected_duration = 3 if path in (subtitle_preview_file, subtitle_export_file) else 6
+            assert abs(float(metadata["format"]["duration"]) - expected_duration) < 0.25
             subprocess.run(
                 ["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "null", "-"],
                 check=True,

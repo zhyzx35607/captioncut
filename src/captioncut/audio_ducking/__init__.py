@@ -118,6 +118,39 @@ def _label(value: str) -> str:
     return value
 
 
+def _speech_intervals(
+    value: Sequence[tuple[float, float]] | None,
+    duration: float | None,
+) -> list[tuple[float, float]] | None:
+    if value is None:
+        return None
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        raise AudioDuckingError("字幕人声区间必须是起点和终点组成的列表。")
+    if duration is None:
+        raise AudioDuckingError("按字幕区间压低时必须提供成片片段时长。")
+
+    clipped: list[tuple[float, float]] = []
+    for interval in value:
+        if isinstance(interval, (str, bytes)) or not isinstance(interval, Sequence) or len(interval) != 2:
+            raise AudioDuckingError("每个字幕人声区间都必须包含起点和终点。")
+        start = _number(interval[0], "字幕人声区间起点")
+        end = _number(interval[1], "字幕人声区间终点")
+        if end <= start:
+            raise AudioDuckingError("字幕人声区间终点必须大于起点。")
+        visible_start = max(0.0, start)
+        visible_end = min(duration, end)
+        if visible_end > visible_start:
+            clipped.append((visible_start, visible_end))
+
+    merged: list[tuple[float, float]] = []
+    for start, end in sorted(clipped):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 def audio_ducking_graph(
     voice_track: int,
     music_tracks: Sequence[int],
@@ -130,6 +163,7 @@ def audio_ducking_graph(
     music_fade_in: float = 0,
     music_fade_out: float = 0,
     clip_duration: float | None = None,
+    speech_intervals: Sequence[tuple[float, float]] | None = None,
     output_label: str = "audio_ducked",
 ) -> str:
     """生成可传给 FFmpeg ``-filter_complex`` 的旁白压低混音图。
@@ -174,8 +208,9 @@ def audio_ducking_graph(
     duration = None if clip_duration is None else _number(clip_duration, "成片片段时长")
     if (fade_in or fade_out) and (duration is None or duration <= 0):
         raise AudioDuckingError("设置背景音乐淡入淡出时必须提供大于 0 的成片片段时长。")
-    if duration is not None and (duration <= 0 or fade_in + fade_out > duration + 0.001):
+    if duration is not None and (duration <= 0 or fade_in + fade_out > duration + 1e-9):
         raise AudioDuckingError("背景音乐淡入和淡出时长之和不能超过成片片段时长。")
+    intervals = _speech_intervals(speech_intervals, duration)
     output = _label(output_label)
 
     prefix = f"duck_{output}"
@@ -183,7 +218,10 @@ def audio_ducking_graph(
     music_source, music_controlled, music_ducked = (
         f"{prefix}_music", f"{prefix}_levelled", f"{prefix}_reduced"
     )
-    parts = [f"[0:a:{voice}]asplit=2[{voice_main}][{voice_sidechain}]"]
+    if intervals is None:
+        parts = [f"[0:a:{voice}]asplit=2[{voice_main}][{voice_sidechain}]"]
+    else:
+        parts = [f"[0:a:{voice}]anull[{voice_main}]"]
     music_streams = "".join(f"[{music_input}:a:{index}]" for index in music)
     if len(music) == 1:
         parts.append(f"{music_streams}anull[{music_source}]")
@@ -198,19 +236,51 @@ def audio_ducking_graph(
     if fade_out:
         assert duration is not None
         music_filters.append(
-            f"afade=t=out:st={duration - fade_out:.6f}:d={fade_out:.6f}"
+            f"afade=t=out:st={max(0.0, duration - fade_out):.6f}:d={fade_out:.6f}"
         )
     parts.append(f"[{music_source}]{','.join(music_filters)}[{music_controlled}]")
 
-    # sidechaincompress 的 threshold=0.03（约 -30 dBFS）适用于常见旁白响度；
-    # 将 dB 调节映射到 1..20 的压缩比，避免越过 FFmpeg 的 ratio 上限。
-    ratio = min(20.0, 10 ** (amount / 20))
-    parts.append(
-        f"[{music_controlled}][{voice_sidechain}]sidechaincompress="
-        f"threshold=0.03:ratio={ratio:.6f}:attack={attack:.3f}:"
-        f"release={recovery * 1000:.3f}:makeup=1:knee=2.828:detection=rms"
-        f"[{music_ducked}]"
-    )
+    # Keep the automatic level detector unchanged when no subtitle timeline is supplied.
+    if intervals is None:
+        # Threshold is about -30 dBFS. The amount maps to a 1..20 ratio.
+        ratio = min(20.0, 10 ** (amount / 20))
+        parts.append(
+            f"[{music_controlled}][{voice_sidechain}]sidechaincompress="
+            f"threshold=0.03:ratio={ratio:.6f}:attack={attack:.3f}:"
+            f"release={recovery * 1000:.3f}:makeup=1:knee=2.828:detection=rms"
+            f"[{music_ducked}]"
+        )
+    elif not intervals:
+        parts.append(f"[{music_controlled}]anull[{music_ducked}]")
+    else:
+        assert duration is not None
+        ratio = 20.0
+        threshold = 0.03
+        # Calibrate the cue level so a steady control signal produces the
+        # requested attenuation under the compressor's ratio curve.
+        cue_level = threshold * 10 ** (
+            amount / (20 * (1 - 1 / ratio))
+        )
+        if cue_level > 64:
+            raise AudioDuckingError("压低幅度超出 FFmpeg 支持的侧链控制范围。")
+        commands = ";".join(
+            command
+            for start, end in intervals
+            for command in (
+                f"{start:.6f} volume@caption_cue volume {cue_level:.6f}",
+                f"{end:.6f} volume@caption_cue volume 0",
+            )
+        )
+        parts.append(
+            f"aevalsrc=1:s=48000:n=480:d={duration:.6f}:c=mono,"
+            f"asendcmd=c='{commands}',volume@caption_cue=0[{voice_sidechain}]"
+        )
+        parts.append(
+            f"[{music_controlled}][{voice_sidechain}]sidechaincompress="
+            f"threshold={threshold:.6f}:ratio={ratio:.6f}:attack={attack:.3f}:"
+            f"release={recovery * 1000:.3f}:makeup=1:knee=1:detection=peak"
+            f"[{music_ducked}]"
+        )
     parts.append(
         f"[{voice_main}][{music_ducked}]amix=inputs=2:duration=longest:normalize=0[{output}]"
     )
@@ -254,6 +324,7 @@ def render_audio_ducking_preview(
     music_volume: float = 1.0,
     music_fade_in: float = 0,
     music_fade_out: float = 0,
+    speech_intervals: Sequence[tuple[float, float]] | None = None,
 ) -> Path:
     """导出当前旁白和背景音乐设置的 AAC 试听片段，输入素材保持不变。
 
@@ -305,6 +376,7 @@ def render_audio_ducking_preview(
         music_fade_in=music_fade_in,
         music_fade_out=music_fade_out,
         clip_duration=clip_end - clip_start,
+        speech_intervals=speech_intervals,
         output_label="audio_ducked",
     )
     voice_index = _track_index(voice_track, "旁白轨道序号")
@@ -328,7 +400,7 @@ def render_audio_ducking_preview(
     command.extend(
         [
             "-t", f"{clip_end - clip_start:.6f}",
-            "-filter_complex", graph,
+            "-filter_complex_script", "pipe:0",
             "-map", "[audio_ducked]",
             "-c:a", "aac", "-b:a", "192k",
             "-movflags", "+faststart",
@@ -336,7 +408,7 @@ def render_audio_ducking_preview(
         ]
     )
     try:
-        result = subprocess.run(command, check=False, capture_output=True, text=True)
+        result = subprocess.run(command, input=graph, check=False, capture_output=True, text=True)
         if result.returncode:
             raise AudioDuckingError(f"生成自动压低试听失败：{result.stderr.strip() or 'FFmpeg 执行失败'}")
         if not temporary_output.is_file() or temporary_output.stat().st_size == 0:

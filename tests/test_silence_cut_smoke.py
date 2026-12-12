@@ -123,7 +123,7 @@ def _duration(path: Path) -> float:
     return float(metadata["format"]["duration"])
 
 
-def test_web_detects_and_removes_real_spoken_silence(tmp_path: Path) -> None:
+def test_silence_export_without_ducking_removes_detected_silence(tmp_path: Path) -> None:
     source = tmp_path / "spoken-with-silence.mp4"
     _spoken_video(source)
     source_duration = _duration(source)
@@ -193,7 +193,7 @@ def test_web_detects_and_removes_real_spoken_silence(tmp_path: Path) -> None:
             f"{base_url}/api/silence/export",
             {
                 "video": video_name,
-                # 只选择讲话间的候选区间剪除；另一个检测结果由用户手动保留。
+                # 请求不包含 ducking 设置，只剪除讲话间的候选区间。
                 "remove_segments": [{"start": removable["start"], "end": removable["end"]}],
             },
         )
