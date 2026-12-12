@@ -768,6 +768,7 @@
     let backgroundMusic = '';
     let backgroundMusicDisplayName = '';
     let backgroundMusicBusy = false;
+    let backgroundMusicUploadError = '';
     let backgroundMusicUploadToken = 0;
     let audioFadePreviewToken = 0;
     let audioDuckingPreviewToken = 0;
@@ -869,12 +870,14 @@
       duckVoiceTrack.disabled = !available;
       duckAmountDb.disabled = !available;
       duckRecoverySeconds.disabled = !available;
-      audioDuckingPreviewButton.disabled = !available || !valid;
+      audioDuckingPreviewButton.disabled = !available || !valid || backgroundMusicBusy;
       removeBackgroundMusicButton.disabled = !backgroundMusic || backgroundMusicBusy;
       backgroundMusicFile.disabled = !videoName || backgroundMusicBusy;
       backgroundMusicName.textContent = backgroundMusicBusy
         ? '正在上传背景音乐…'
-        : (backgroundMusic ? `已添加背景音乐：${backgroundMusicDisplayName}` : '尚未添加背景音乐。');
+        : (backgroundMusicUploadError
+          ? `背景音乐上传失败：${backgroundMusicUploadError}`
+          : (backgroundMusic ? `已添加背景音乐：${backgroundMusicDisplayName}` : '尚未添加背景音乐。'));
       if (audioTracks.length < 2) {
         audioDuckingSummary.textContent = videoName && backgroundMusic && audioTracks.length
           ? `旁白：${audioTracks[0].label} · 压低强度 ${values.duck_amount_db} dB · 结束后 ${values.duck_recovery_seconds} 秒恢复`
@@ -988,7 +991,11 @@
       const requestedVideo = videoName;
       const token = ++backgroundMusicUploadToken;
       backgroundMusicBusy = true;
+      backgroundMusicUploadError = '';
+      clearAudioDuckingPreview();
       updateAudioDuckingControls();
+      updateExportControls();
+      updateSilenceControls();
       try {
         const form = new FormData();
         form.append('file', file);
@@ -996,17 +1003,20 @@
         if (token !== backgroundMusicUploadToken || requestedVideo !== videoName) return;
         backgroundMusic = result.music;
         backgroundMusicDisplayName = result.name || file.name;
+        backgroundMusicUploadError = '';
         clearAudioDuckingPreview();
         scheduleProjectSave();
       } catch (error) {
         if (token === backgroundMusicUploadToken) {
-          backgroundMusicName.textContent = `背景音乐上传失败：${error.message}`;
+          backgroundMusicUploadError = error.message;
           backgroundMusicFile.value = '';
         }
       } finally {
         if (token === backgroundMusicUploadToken) {
           backgroundMusicBusy = false;
           updateAudioDuckingControls();
+          updateExportControls();
+          updateSilenceControls();
         }
       }
     });
@@ -1015,6 +1025,7 @@
       ++backgroundMusicUploadToken;
       backgroundMusic = '';
       backgroundMusicDisplayName = '';
+      backgroundMusicUploadError = '';
       backgroundMusicFile.value = '';
       backgroundMusicBusy = false;
       clearAudioDuckingPreview();
@@ -1480,7 +1491,7 @@
       const hasVideo = Boolean(videoName);
       const hasSuggestions = silenceSegments.length > 0;
       const canCompact = hasVideo && hasSuggestions && selectedSilenceRemovals().length > 0
-        && selectedSilenceKeepSegments().length > 0 && !silenceBusy;
+        && selectedSilenceKeepSegments().length > 0 && !silenceBusy && !backgroundMusicBusy;
       silenceNoiseDb.disabled = !hasVideo || silenceBusy;
       silenceMinDuration.disabled = !hasVideo || silenceBusy;
       silenceKeepBefore.disabled = !hasVideo || silenceBusy;
@@ -2237,6 +2248,7 @@
       duckRecoverySeconds.value = project.duck_recovery_seconds ?? 0.6;
       ++backgroundMusicUploadToken;
       backgroundMusicBusy = false;
+      backgroundMusicUploadError = '';
       backgroundMusicFile.value = '';
       backgroundMusic = project.music || '';
       backgroundMusicDisplayName = project.music_name || '';
@@ -3019,7 +3031,7 @@
       const hasSubtitles = visibleSubtitleCues().some(item => String(item.text).trim());
       const previewPending = Boolean(retimePreview);
       exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending;
-      exportVideoButton.disabled = !videoName || videoExportBusy || previewPending;
+      exportVideoButton.disabled = !videoName || videoExportBusy || previewPending || backgroundMusicBusy;
       exportVideoButton.textContent = hasSubtitles ? '导出带字幕视频' : '导出视频';
       exportSrtButton.textContent = subtitleMode.value === 'bilingual' ? '导出合并双语 SRT' : '导出 SRT 字幕';
     }

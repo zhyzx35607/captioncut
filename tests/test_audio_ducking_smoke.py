@@ -343,6 +343,36 @@ def test_web_previews_and_exports_external_music_with_volume_fades_and_ducking(
         ]))
         assert {stream["codec_type"] for stream in metadata["streams"]} == {"audio", "video"}
         _assert_external_music_controls(export_file)
+
+        example_video = _upload(base_url, ROOT / "examples/audio_export/sample.mp4")
+        example_options = {**options, "video": example_video, "end": 6}
+        example_preview = _post_json(base_url, "/api/audio-ducking/preview", example_options)
+        example_preview_file = _download(
+            base_url, example_preview, tmp_path / "example-preview.m4a"
+        )
+        example_export = _post_json(
+            base_url,
+            "/api/video/export",
+            {**example_options, "segments": [{"start": 1, "end": 3, "text": "示例字幕"}]},
+        )
+        example_export_file = _download(
+            base_url, example_export, tmp_path / "example-export.mp4"
+        )
+        for path, expected_types in (
+            (example_preview_file, {"audio"}),
+            (example_export_file, {"audio", "video"}),
+        ):
+            metadata = json.loads(subprocess.check_output([
+                "ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
+                "-show_entries", "format=duration", "-of", "json", str(path),
+            ]))
+            assert {stream["codec_type"] for stream in metadata["streams"]} == expected_types
+            assert abs(float(metadata["format"]["duration"]) - 6) < 0.25
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "null", "-"],
+                check=True,
+                capture_output=True,
+            )
     finally:
         server.terminate()
         try:

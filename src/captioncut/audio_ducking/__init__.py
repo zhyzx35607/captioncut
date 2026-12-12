@@ -101,9 +101,11 @@ def _track_index(value: object, name: str) -> int:
 
 
 def _number(value: object, name: str) -> float:
+    if isinstance(value, bool):
+        raise AudioDuckingError(f"{name}必须是数字。")
     try:
         number = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError) as error:
+    except (TypeError, ValueError, OverflowError) as error:
         raise AudioDuckingError(f"{name}必须是数字。") from error
     if not math.isfinite(number):
         raise AudioDuckingError(f"{name}必须是有效的有限数值。")
@@ -192,10 +194,12 @@ def audio_ducking_graph(
 
     music_filters = [f"volume={volume:.6f}"]
     if fade_in:
-        music_filters.append(f"afade=t=in:st=0:d={fade_in:.3f}")
+        music_filters.append(f"afade=t=in:st=0:d={fade_in:.6f}")
     if fade_out:
         assert duration is not None
-        music_filters.append(f"afade=t=out:st={duration - fade_out:.3f}:d={fade_out:.3f}")
+        music_filters.append(
+            f"afade=t=out:st={duration - fade_out:.6f}:d={fade_out:.6f}"
+        )
     parts.append(f"[{music_source}]{','.join(music_filters)}[{music_controlled}]")
 
     # sidechaincompress 的 threshold=0.03（约 -30 dBFS）适用于常见旁白响度；
@@ -268,7 +272,10 @@ def render_audio_ducking_preview(
         target.exists() and os.path.samefile(source, target)
     ):
         raise AudioDuckingError("试听文件路径不能与输入媒体相同。")
-    if external_music is not None and target.resolve() == external_music.resolve():
+    if external_music is not None and (
+        target.resolve() == external_music.resolve()
+        or (target.exists() and os.path.samefile(target, external_music))
+    ):
         raise AudioDuckingError("试听文件路径不能与背景音乐文件相同。")
 
     voice_streams = probe_audio_streams(source)
@@ -280,11 +287,8 @@ def render_audio_ducking_preview(
             else [stream.index for stream in voice_streams if stream.index != voice_track]
         )
     duration = _media_duration(source)
-    try:
-        clip_start = 0.0 if start is None else float(start)
-        clip_end = duration if end is None else float(end)
-    except (TypeError, ValueError) as error:
-        raise AudioDuckingError("试听起止时间必须是数字。") from error
+    clip_start = 0.0 if start is None else _number(start, "试听起点")
+    clip_end = duration if end is None else _number(end, "试听终点")
     if not math.isfinite(clip_start) or clip_start < 0:
         raise AudioDuckingError("试听起点必须是大于或等于 0 的有效秒数。")
     if not math.isfinite(clip_end) or clip_end <= clip_start or clip_end > duration + 0.001:
@@ -317,13 +321,13 @@ def render_audio_ducking_preview(
     temporary_output = Path(temporary_name)
     command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
     if clip_start:
-        command.extend(["-ss", f"{clip_start:.3f}"])
+        command.extend(["-ss", f"{clip_start:.6f}"])
     command.extend(["-i", str(source.resolve())])
     if external_music is not None:
         command.extend(["-stream_loop", "-1", "-i", str(external_music.resolve())])
     command.extend(
         [
-            "-t", f"{clip_end - clip_start:.3f}",
+            "-t", f"{clip_end - clip_start:.6f}",
             "-filter_complex", graph,
             "-map", "[audio_ducked]",
             "-c:a", "aac", "-b:a", "192k",
