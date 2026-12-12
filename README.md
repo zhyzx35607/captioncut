@@ -8,7 +8,7 @@ CaptionCut 面向已有 SRT 字幕的视频：在本机导入视频和字幕，�
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y ffmpeg fonts-noto-cjk
+sudo apt-get install -y ffmpeg fonts-noto-cjk python3-venv
 ```
 
 macOS 可用 Homebrew 安装 FFmpeg（并确保系统有中文字体）：

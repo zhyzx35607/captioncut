@@ -283,34 +283,6 @@
       </div>
     </section>
     <div class="status" id="status" role="status" aria-live="polite">先选择视频，再导入 SRT 或新增字幕。</div>
-    <section class="gif-workspace panel" aria-labelledby="gifHeading">
-      <h2 id="gifHeading">截取片段并导出 GIF</h2>
-      <div class="gif-layout">
-        <div class="gif-controls">
-          <p>拖动滑块选择视频片段，可先播放选段，再导出清晰、体积更小的动图。</p>
-          <label class="range-control">片段起点
-            <input id="gifStartRange" type="range" min="0" max="0" step="0.01" value="0" disabled>
-            <output id="gifStartValue">0.00 秒</output>
-          </label>
-          <label class="range-control">片段终点
-            <input id="gifEndRange" type="range" min="0" max="0" step="0.01" value="0" disabled>
-            <output id="gifEndValue">0.00 秒</output>
-          </label>
-          <div class="gif-options">
-            <label>输出宽度（像素）<input id="gifWidth" type="number" min="80" max="1920" step="10" value="480"></label>
-            <label>帧率（帧/秒）<input id="gifFps" type="number" min="1" max="30" step="1" value="12"></label>
-            <button id="gifPreviewButton" disabled>播放所选片段</button>
-            <button id="gifExportButton" class="primary" disabled>导出 GIF</button>
-          </div>
-        </div>
-        <div class="gif-result">
-          <div class="empty" id="gifEmpty">导出后将在此预览 GIF</div>
-          <img id="gifPreview" alt="导出的 GIF 动图预览" hidden>
-          <p class="gif-meta" id="gifMeta"></p>
-          <a id="gifDownload" class="gif-download" hidden>下载 GIF</a>
-        </div>
-      </div>
-    </section>
     <section class="work">
       <div class="panel">
         <h2>预览与导出</h2>
@@ -626,6 +598,34 @@
         <div id="segments" class="segment-list"><div class="empty">导入 SRT 或定位播放位置后新增字幕。</div></div>
       </div>
     </section>
+    <section class="gif-workspace panel" aria-labelledby="gifHeading">
+      <h2 id="gifHeading">截取片段并导出 GIF</h2>
+      <div class="gif-layout">
+        <div class="gif-controls">
+          <p>拖动滑块选择视频片段，可先播放选段，再导出清晰、体积更小的动图。</p>
+          <label class="range-control">片段起点
+            <input id="gifStartRange" type="range" min="0" max="0" step="0.01" value="0" disabled>
+            <output id="gifStartValue">0.00 秒</output>
+          </label>
+          <label class="range-control">片段终点
+            <input id="gifEndRange" type="range" min="0" max="0" step="0.01" value="0" disabled>
+            <output id="gifEndValue">0.00 秒</output>
+          </label>
+          <div class="gif-options">
+            <label>输出宽度（像素）<input id="gifWidth" type="number" min="80" max="1920" step="10" value="480"></label>
+            <label>帧率（帧/秒）<input id="gifFps" type="number" min="1" max="30" step="1" value="12"></label>
+            <button id="gifPreviewButton" disabled>播放所选片段</button>
+            <button id="gifExportButton" class="primary" disabled>导出 GIF</button>
+          </div>
+        </div>
+        <div class="gif-result">
+          <div class="empty" id="gifEmpty">导出后将在此预览 GIF</div>
+          <img id="gifPreview" alt="导出的 GIF 动图预览" hidden>
+          <p class="gif-meta" id="gifMeta"></p>
+          <a id="gifDownload" class="gif-download" hidden>下载 GIF</a>
+        </div>
+      </div>
+    </section>
   </main>
   <script>
     const videoInput = document.querySelector('#videoFile');
@@ -783,6 +783,7 @@
     let projectSaveTimer = 0;
     let projectSaveQueue = Promise.resolve();
     let projectLoadToken = 0;
+    let projectLoading = false;
     let silenceSegments = [];
     let silenceDuration = 0;
     let silenceBusy = false;
@@ -2212,7 +2213,22 @@
         projectSelect.add(option);
       }
       if (selectedVideo) projectSelect.value = selectedVideo;
-      document.querySelector('#loadProject').disabled = !projectSelect.value;
+      updateProjectLoadControls();
+    }
+
+    function setProjectLoading(loading) {
+      projectLoading = loading;
+      updateProjectLoadControls();
+    }
+
+    function updateProjectLoadControls() {
+      videoInput.disabled = projectLoading;
+      subtitleInput.disabled = projectLoading;
+      secondarySubtitleInput.disabled = projectLoading;
+      projectSelect.disabled = projectLoading;
+      document.querySelector('#projectName').disabled = projectLoading;
+      document.querySelector('#loadProject').disabled = projectLoading || !projectSelect.value;
+      addCueButton.disabled = projectLoading || !videoName;
     }
 
     function projectData() {
@@ -3027,6 +3043,7 @@
     videoInput.addEventListener('change', async () => {
       const file = videoInput.files[0];
       if (!file) return;
+      setProjectLoading(true);
       resetMontageSelection();
       clearReplacePreview('视频切换后，请重新预览批量替换。');
       report('正在导入视频…');
@@ -3066,6 +3083,7 @@
         await saveProject();
         report(`已导入 ${result.name}，可导入 SRT 或新增字幕。`);
       } catch (error) { report(error.message, true); }
+      finally { setProjectLoading(false); }
     });
 
     subtitleInput.addEventListener('change', async () => {
@@ -3277,7 +3295,7 @@
     window.addEventListener('resize', updatePreview);
     presetSelect.addEventListener('change', updatePresetButtons);
     projectSelect.addEventListener('change', () => {
-      document.querySelector('#loadProject').disabled = !projectSelect.value;
+      updateProjectLoadControls();
     });
 
     document.querySelector('#applyPreset').addEventListener('click', () => {
@@ -3343,9 +3361,11 @@
 
     document.querySelector('#loadProject').addEventListener('click', async () => {
       const option = projectSelect.selectedOptions[0];
-      if (!projectSelect.value || !option) return;
+      if (projectLoading || !projectSelect.value || !option) return;
+      setProjectLoading(true);
       try { await openProject(projectSelect.value, option.dataset.url); }
       catch (error) { report(error.message, true); }
+      finally { setProjectLoading(false); }
     });
 
     function exportOptions() {
