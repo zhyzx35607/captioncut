@@ -1,0 +1,37 @@
+{
+  "video": "37f4f948_sample.mp4",
+  "name": "37f4f948_sample",
+  "segments": [],
+  "secondary_segments": [],
+  "pairs": {},
+  "subtitle_mode": "bilingual",
+  "chapters": [],
+  "offset": 0,
+  "style": {
+    "font_family": "Noto Sans CJK SC",
+    "font_size": 40,
+    "color": "#FFFFFF",
+    "outline_color": "#101010",
+    "outline_width": 2.5,
+    "background_color": "#000000",
+    "background_opacity": 0,
+    "margin_horizontal": 10,
+    "margin_vertical": 4,
+    "position_x": 50,
+    "position_y": 92
+  },
+  "reframe": {
+    "aspect_ratio": "9:16",
+    "mode": "crop",
+    "horizontal": 50.0,
+    "vertical": 50.0
+  },
+  "duck_voice_track": null,
+  "duck_amount_db": 12.0,
+  "duck_recovery_seconds": 0.6,
+  "music": null,
+  "music_name": "",
+  "music_volume": 1.0,
+  "music_fade_in": 0.0,
+  "music_fade_out": 0.0
+}

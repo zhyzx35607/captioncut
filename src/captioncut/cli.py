@@ -15,6 +15,7 @@ from .audio_ducking import probe_audio_streams, render_audio_ducking_preview
 from .audio_export import AudioExportError, audio_duration, export_audio
 from .bilingual_tracks import BilingualTrack
 from .bilingual_tracks.export import export_bilingual_video
+from .highlight_reel import MontageError, export_montage
 from .region_blur import export_video as export_region_blur
 from .region_blur import preview_frame as preview_region_blur
 from .silence_trim import trim_silence_segments
@@ -64,6 +65,19 @@ def _positive_index(value: str) -> int:
     if index < 1:
         raise argparse.ArgumentTypeError("字幕序号从 1 开始")
     return index - 1
+
+
+def _selected_indexes(value: str) -> tuple[int, ...]:
+    parts = [part.strip() for part in value.split(",")]
+    if not parts or any(not part for part in parts):
+        raise argparse.ArgumentTypeError("字幕序号请用逗号分隔，例如 1,3")
+    try:
+        indexes = [int(part) for part in parts]
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("字幕序号请用逗号分隔正整数，例如 1,3") from error
+    if any(index < 1 for index in indexes):
+        raise argparse.ArgumentTypeError("字幕序号从 1 开始")
+    return tuple(index - 1 for index in indexes)
 
 
 def _non_negative_duration(value: str) -> float:
@@ -294,6 +308,32 @@ def _retime(args: argparse.Namespace) -> int:
     )
     write_srt(cues, output)
     print(f"调整后的字幕已导出：{output}")
+    return 0
+
+
+def _highlight_reel(args: argparse.Namespace) -> int:
+    video = Path(args.video).expanduser()
+    subtitles = Path(args.subtitles).expanduser()
+    output = Path(args.output).expanduser()
+    srt_output = Path(args.srt_output).expanduser()
+    protected_sources = {video.resolve(), subtitles.resolve()}
+    if output.resolve() in protected_sources:
+        raise ValueError("合集视频输出路径不能覆盖输入视频或字幕文件。")
+    if srt_output.resolve() in protected_sources | {output.resolve()}:
+        raise ValueError("合集字幕输出路径不能覆盖输入文件或合集视频。")
+
+    selected = [index for group in args.select for index in group]
+    plan = export_montage(
+        video,
+        read_srt(subtitles),
+        selected,
+        output,
+        srt_output,
+        pre_roll=args.padding,
+        post_roll=args.padding,
+    )
+    print(f"精彩合集已导出，预计时长 {plan.duration:.3f} 秒：{output}")
+    print(f"重新计时的字幕已导出：{srt_output}")
     return 0
 
 
@@ -629,6 +669,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "示例：captioncut serve；"
             "captioncut bilingual-align 主字幕.srt --secondary-subtitles 译文.srt；"
+            "captioncut highlight-reel input.mp4 -s captions.srt --select 1,3 --padding 0.15 -o highlights.mp4 --srt-output highlights.srt；"
             "captioncut render input.mp4 -s 主字幕.srt --secondary-subtitles 译文.srt -o 双语.mp4；"
             "captioncut region-blur video.mp4 --regions regions.json -o blurred.mp4；"
             "captioncut crop video.mp4 --ratio 9:16 --horizontal 70 -o vertical.mp4；"
@@ -679,6 +720,32 @@ def build_parser() -> argparse.ArgumentParser:
     retime.add_argument("--source-b", type=float, required=True, help="第二处对白在原字幕中的时间（秒）")
     retime.add_argument("--target-b", type=float, required=True, help="第二处对白在视频中的目标时间（秒）")
     retime.set_defaults(run=_retime)
+
+    highlight_reel = commands.add_parser(
+        "highlight-reel",
+        help="勾选字幕片段并按原顺序导出精彩合集",
+        description="按字幕序号选择片段，设置统一的前后留白，自动合并重叠区间并重排 SRT 时间轴。",
+        epilog=(
+            "示例：\n"
+            "  captioncut highlight-reel input.mp4 -s captions.srt --select 1,3 --padding 0.15 "
+            "-o highlights.mp4 --srt-output highlights.srt"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    highlight_reel.add_argument("video", help="输入视频文件")
+    highlight_reel.add_argument("-s", "--subtitles", required=True, metavar="SRT文件", help="输入字幕文件")
+    highlight_reel.add_argument(
+        "--select",
+        action="append",
+        type=_selected_indexes,
+        required=True,
+        metavar="序号列表",
+        help="要保留的字幕序号，从 1 开始，逗号分隔，例如 1,3；可重复指定",
+    )
+    highlight_reel.add_argument("--padding", type=_non_negative_duration, default=0.0, metavar="秒", help="每个片段前后统一增加的留白，默认 0 秒")
+    highlight_reel.add_argument("-o", "--output", required=True, metavar="视频文件", help="精彩合集视频输出路径")
+    highlight_reel.add_argument("--srt-output", required=True, metavar="SRT文件", help="按合集新时间轴重排的字幕输出路径")
+    highlight_reel.set_defaults(run=_highlight_reel)
 
     render = commands.add_parser("render", help="按片段范围裁剪视频并烧录字幕")
     render.add_argument("video", help="输入视频文件")
@@ -862,7 +929,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.run(args))
-    except (OSError, ValueError, IndexError, VideoError, AudioExportError) as error:
+    except (OSError, ValueError, IndexError, VideoError, AudioExportError, MontageError) as error:
         print(f"错误：{error}", file=sys.stderr)
         return 1
 

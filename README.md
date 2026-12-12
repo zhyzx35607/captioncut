@@ -7,6 +7,7 @@ CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可
 - 本地网页预览视频，导入并逐条编辑 SRT 字幕。
 - 导入主字幕和第二语言 SRT，按时间重叠自动对齐，在同一时间轴检查双语条目、修正未匹配项，并预览或导出上下双行字幕；原字幕文件保持不变。
 - 搜索字幕关键词并定位命中内容；勾选连续字幕组成独立视频片段，调整每段起止时间、逐段预览，并分别导出 MP4 和对应 SRT。
+- 在真实字幕列表中多选想保留的句子，设置统一的片段前后留白，预览预计合集时长并按原视频顺序导出视频和重新计时的 SRT；相互重叠的留白区间会自动合并。
 - 用两个对白时间点校准越播越偏的字幕，在整条字幕轨预览后应用或撤销，并导出校准后的 SRT；导入的原字幕文件保持不变。
 - 按 SRT 中的章节标题或指定时间点创建短片段，编辑名称、起止时间和顺序，逐段预览后批量导出视频及对应 SRT。
 - 调整字幕整体偏移和视频片段起止时间，并编辑字体、字号、文字颜色、描边、背景与屏幕位置。
@@ -62,6 +63,31 @@ captioncut serve
 ```
 
 在浏览器打开终端显示的本地地址，选择 `/tmp/captioncut-demo.mp4` 和 `examples/sample.srt`。播放视频或点击字幕定位，修改字幕文本和时间，设置片段范围、字幕字号及位置，然后分别导出 SRT 和带字幕视频。按 `Ctrl-C` 停止服务。
+
+## 勾选字幕导出精彩合集
+
+导入视频和 SRT 后，在字幕列表中勾选需要保留的句子。网页会按原视频时间顺序排列已选内容，显示合并后的区间和预计合集时长。可以统一设置“片段前保留”和“片段后保留”秒数，再点击选中字幕旁的预览按钮检查每段画面。前后留白造成的重叠区间只会拼接一次。
+
+点击“导出精华视频和字幕”后，CaptionCut 会调用真实 FFmpeg 裁切并拼接视频和音轨，并生成一份从 0 秒开始重新计时的 SRT。导出的字幕文件可以继续用于现有的“导出带字幕视频”入口。原视频和原字幕不会被修改。
+
+仓库提供了三段画面和声音各不相同的原创样例，适合验证第一段与第三段的选择、顺序、时长和字幕重排：
+
+```bash
+python3 examples/highlight_reel/generate_sample.py \
+  --output /tmp/captioncut-highlight-reel.mp4
+captioncut serve
+```
+
+在网页中导入 `/tmp/captioncut-highlight-reel.mp4` 与 `examples/highlight_reel/sample.srt`，勾选第一条和第三条字幕后导出。完整复现步骤见[字幕精华样例说明](examples/highlight_reel/README.md)。
+
+也可以在命令行中按 SRT 序号导出，`--padding` 设置每段统一的前后留白秒数：
+
+```bash
+captioncut highlight-reel /tmp/captioncut-highlight-reel.mp4 \
+  --subtitles examples/highlight_reel/sample.srt --select 1,3 --padding 0.25 \
+  --output /tmp/captioncut-highlight-reel-highlights.mp4 \
+  --srt-output /tmp/captioncut-highlight-reel-highlights.srt
+```
 
 想先试用局部打码，可生成一段带固定文字和移动色块的原创短片，再启动同一个网页编辑器：
 
