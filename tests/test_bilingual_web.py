@@ -26,6 +26,7 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
 
     root = Path(__file__).resolve().parents[1]
     source = root / "tests" / "fixtures" / "sample.mp4"
+    font_size, position_y = 22, 80
     primary = tmp_path / "原文.srt"
     secondary = tmp_path / "译文.srt"
     primary.write_text(
@@ -96,9 +97,10 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
                     page.locator("#subtitleMode").select_option(mode)
                     expect(page.locator("#captionPreview")).to_have_text(text)
 
-                page.locator("#styleFontSize").fill("22")
+                page.locator("#styleFontSize").fill(str(font_size))
                 page.locator("#stylePositionY").evaluate(
-                    "input => { input.value = '80'; input.dispatchEvent(new Event('input', {bubbles: true})); }"
+                    "(input, y) => { input.value = y; input.dispatchEvent(new Event('input', {bubbles: true})); }",
+                    position_y,
                 )
                 with page.expect_response(
                     lambda response: response.url.endswith("/api/project")
@@ -146,13 +148,14 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
         render_video(source, [], baseline)
         plain, rendered = _frame(baseline), _frame(output)
         assert len(plain) == len(rendered) == 320 * 180 * 3
-        for top, bottom in ((90, 123), (124, 150)):
-            changed = sum(
-                abs(plain[offset] - rendered[offset]) > 20
-                for y in range(top, bottom)
-                for offset in range(y * 320 * 3, (y + 1) * 320 * 3)
+        center = 180 * position_y // 100
+        gap = font_size // 4
+        for top, bottom in ((center - font_size, center - gap), (center + gap, center + font_size)):
+            white_pixels = sum(
+                min(rendered[offset:offset + 3]) > 180 and min(plain[offset:offset + 3]) < 80
+                for offset in range(top * 320 * 3, bottom * 320 * 3, 3)
             )
-            assert changed > 100, "上下两行字幕都应真实烧录到视频画面"
+            assert white_pixels > 100, "上下两行字幕都应真实烧录到视频画面"
         subprocess.run([
             "ffmpeg", "-y", "-v", "error", "-ss", "0.9", "-i", str(output),
             "-frames:v", "1", str(evidence / "网页双语烧录画面.png"),

@@ -1746,9 +1746,9 @@
       return `rgba(${red}, ${green}, ${blue}, ${opacity / 100})`;
     }
 
-    function bilingualRows() {
+    function bilingualRows(primaryCues = segments) {
       const used = new Set(Object.values(subtitlePairs).map(Number));
-      const rows = segments.map((primary, primaryIndex) => {
+      const rows = primaryCues.map((primary, primaryIndex) => {
         const secondaryIndex = subtitlePairs[primaryIndex];
         return { primary, primaryIndex, secondary: secondarySegments[secondaryIndex], secondaryIndex };
       });
@@ -1766,11 +1766,11 @@
       return Math.max(...[row.primary, row.secondary].filter(Boolean).map(cue => Number(cue.end)));
     }
 
-    function visibleSubtitleCues() {
+    function visibleSubtitleCues(primaryCues = segments) {
       const hasText = cue => cue && String(cue.text).trim();
-      if (subtitleMode.value === 'primary') return segments.filter(hasText);
+      if (subtitleMode.value === 'primary') return primaryCues.filter(hasText);
       if (subtitleMode.value === 'secondary') return secondarySegments.filter(hasText);
-      return bilingualRows().flatMap(row => {
+      return bilingualRows(primaryCues).flatMap(row => {
         const cues = [row.primary, row.secondary].filter(hasText);
         return cues.length ? [{
           start: Math.min(...cues.map(cue => Number(cue.start))),
@@ -1810,9 +1810,10 @@
 
     function updatePreview() {
       const offset = offsetValue();
-      const currentIndex = segments.findIndex(item => video.currentTime >= Math.max(0, Number(item.start) + offset)
+      const primaryCues = retimePreview?.byIndex ?? segments;
+      const currentIndex = primaryCues.findIndex(item => item && video.currentTime >= Math.max(0, Number(item.start) + offset)
         && video.currentTime < Math.max(0, Number(item.end) + offset) && String(item.text).trim());
-      captionPreview.textContent = visibleSubtitleCues()
+      captionPreview.textContent = visibleSubtitleCues(primaryCues)
         .filter(cue => video.currentTime >= Math.max(0, Number(cue.start) + offset)
           && video.currentTime < Math.max(0, Number(cue.end) + offset) && String(cue.text).trim())
         .map(cue => cue.text).join('\n');
@@ -2321,10 +2322,6 @@
       secondarySegments = [];
       subtitlePairs = {};
       resetChapters();
-      video.src = mediaUrl;
-      video.load();
-      window.dispatchEvent(new Event('captioncut:video-changed'));
-      loadAudioInfo(videoName);
       clearAudioDuckingPreview();
       await restoreAudioDuckingSettings(project);
       document.querySelector('#projectName').value = project.name;
@@ -2334,6 +2331,10 @@
       chapters = project.chapters || [];
       applyStyle(project.style);
       restoreProjectReframe(project.reframe);
+      video.src = mediaUrl;
+      video.load();
+      window.dispatchEvent(new Event('captioncut:video-changed'));
+      loadAudioInfo(videoName);
       subtitleInput.disabled = false;
       secondarySubtitleInput.disabled = false;
       addCueButton.disabled = false;
@@ -2892,6 +2893,12 @@
     }
 
     function updateRetimingPreview() {
+      buildRetimingPreview();
+      updateExportControls();
+      updatePreview();
+    }
+
+    function buildRetimingPreview() {
       retimePreview = null;
       retimeComparison.replaceChildren();
       retimeComparison.hidden = true;
@@ -2901,10 +2908,7 @@
       const indexA = retimeCueA.value === '' ? -1 : Number(retimeCueA.value);
       const indexB = retimeCueB.value === '' ? -1 : Number(retimeCueB.value);
       if (indexA < 0 || indexB < 0 || retimeTargetA.value === '' || retimeTargetB.value === '') {
-        retimeStatus.textContent = segments.length
-          ? '导入字幕后选择两句对白，并录入它们在视频中的实际时间。'
-          : '导入字幕后选择两句对白，并录入它们在视频中的实际时间。';
-        updateExportControls();
+        retimeStatus.textContent = '导入字幕后选择两句对白，并录入它们在视频中的实际时间。';
         return;
       }
 
@@ -2917,7 +2921,6 @@
       if (!cueA || !cueB || indexA === indexB || ![sourceA, sourceB, targetA, targetB].every(Number.isFinite)
           || sourceA < 0 || sourceB <= sourceA || targetA < 0 || targetB <= targetA) {
         retimeStatus.textContent = '请选取时间递增的两句对白，并填写递增且不小于 0 的实际时间。';
-        updateExportControls();
         return;
       }
 
@@ -2927,7 +2930,7 @@
         const end = targetA + (Number(cue.end) - sourceA) * scale;
         return end <= 0 ? null : { ...cue, start: Math.max(0, start), end };
       });
-      retimePreview = { segments: mapped.filter(Boolean) };
+      retimePreview = { byIndex: mapped, segments: mapped.filter(Boolean) };
 
       const table = document.createElement('table');
       const head = document.createElement('thead');
@@ -2962,7 +2965,6 @@
       retimeComparison.hidden = false;
       retimeStatus.textContent = `预览已就绪：全轨线性倍率 ${scale.toFixed(4)}，共保留 ${retimePreview.segments.length} 条字幕。确认前不会修改原字幕。`;
       retimeApplyButton.disabled = retimePreview.segments.length === 0;
-      updateExportControls();
     }
 
     retimeCueA.addEventListener('change', updateRetimingPreview);
@@ -3047,10 +3049,8 @@
         }));
       }
       refreshRetimingCues();
-      updateExportControls();
       updateMontageControls();
       renderChapterList();
-      updatePreview();
       updateChapterControls();
       refreshCaptionSearch();
     }
@@ -3082,10 +3082,6 @@
         subtitlePairs = {};
         ++alignmentRequestToken;
         resetChapters();
-        video.src = result.url;
-        video.load();
-        window.dispatchEvent(new Event('captioncut:video-changed'));
-        loadAudioInfo(videoName);
         gifStartRange.value = '0';
         gifEndRange.value = '0';
         updateGifControls();
@@ -3099,6 +3095,10 @@
         chapters = project.chapters || [];
         applyStyle(project.style);
         restoreProjectReframe(project.reframe);
+        video.src = result.url;
+        video.load();
+        window.dispatchEvent(new Event('captioncut:video-changed'));
+        loadAudioInfo(videoName);
         subtitleInput.disabled = false;
         secondarySubtitleInput.disabled = false;
         addCueButton.disabled = false;

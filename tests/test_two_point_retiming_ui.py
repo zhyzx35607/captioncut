@@ -99,9 +99,15 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                 )
                 assert page.locator("#video").get_attribute("src") == video_url
 
+                def start_times() -> list[float]:
+                    starts = page.get_by_role("spinbutton", name="字幕开始时间（秒）")
+                    return starts.evaluate_all("inputs => inputs.map(input => input.valueAsNumber)")
+
+                original = [0.5, 2, 5, 7, 10, 12, 16]
+                assert start_times() == original
                 page.locator("#retimeApply").click()
                 page.wait_for_function("() => !document.querySelector('#exportSrt').disabled")
-                assert page.locator("#segments .segment input").nth(6).input_value() == "19.8"
+                assert start_times() == [1.2, 3, 6.6, 9, 12.6, 15, 19.8]
 
                 with page.expect_response(lambda response: response.url.endswith("/api/subtitles/export")) as exported:
                     page.locator("#exportSrt").click()
@@ -116,13 +122,7 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                 assert cues[6].start == 19.8
 
                 page.locator("#retimeUndo").click()
-                page.wait_for_function(
-                    "() => document.querySelector('#segments .segment input').value === '0.5'"
-                )
-                assert [
-                    float(row.locator("input").first.input_value())
-                    for row in page.locator("#segments .segment").all()
-                ] == [0.5, 2, 5, 7, 10, 12, 16]
+                assert start_times() == original
                 assert page.locator("#retimeUndo").is_hidden()
             finally:
                 browser.close()
