@@ -1,6 +1,60 @@
 # CaptionCut 本地字幕剪辑台
 
-CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可以编辑字幕、设置片段范围和样式并导出新视频，也可以在真实预览画面上框出手机号、地址等敏感区域，设置生效时间，检查实际模糊预览帧后导出打码副本。原始文件会保留，所有处理都在本机完成；局部打码使用固定区域，不会跟踪移动目标。首版不包含语音识别或云服务。
+CaptionCut 面向已有 SRT 字幕的视频：在本机导入视频和字幕，校对文字与时间、调整样式和片段，再导出新视频或字幕文件。它也提供双语对齐、精彩合集、竖屏裁切、静音剪辑和固定区域打码等工具。原始素材不会被覆盖，媒体处理在本机完成；局部打码使用固定区域，不会跟踪移动目标。CaptionCut 不提供语音识别或云端处理，需要导入 SRT 或手动新增字幕。
+
+## 快速开始：安装、启动、首次导出
+
+需要 Python 3.10 或更高版本，以及在终端中可运行的 `ffmpeg` 和 `ffprobe`。烧录中文字幕还需要系统安装中文字体。Ubuntu 或 Debian 可安装 FFmpeg 和思源黑体：
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ffmpeg fonts-noto-cjk
+```
+
+macOS 可用 Homebrew 安装 FFmpeg（并确保系统有中文字体）：
+
+```bash
+brew install ffmpeg
+```
+
+Windows 用户需安装 FFmpeg，将其 `bin` 目录加入 `PATH`，并安装思源黑体或其他中文字体。确认 `ffmpeg` 和 `ffprobe` 都能在终端运行后，在仓库根目录安装 CaptionCut。
+
+Linux 或 macOS：
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+```
+
+Windows PowerShell：
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+```
+
+生成仓库附带的原创示例视频。Linux 或 macOS：
+
+```bash
+python examples/generate_sample.py --output /tmp/captioncut-demo.mp4
+```
+
+Windows PowerShell：
+
+```powershell
+.\.venv\Scripts\python.exe examples\generate_sample.py --output "$env:TEMP\captioncut-demo.mp4"
+```
+
+在同一终端启动本地网页编辑器：
+
+```bash
+captioncut serve
+```
+
+Windows PowerShell 请运行 `.\.venv\Scripts\captioncut.exe serve`。终端会显示访问地址，默认是 `http://127.0.0.1:8765`。在网页顶部依次选择刚生成的示例视频和 `examples/sample.srt`，检查字幕后点击“导出带字幕视频”；也可点击“导出裁剪后 SRT”。浏览器会下载导出文件，源视频和 SRT 保持不变。按 `Ctrl-C` 停止服务。
+
+如果只想直接用命令行烧录字幕，可在仓库根目录运行 `captioncut render --help` 查看参数；Windows PowerShell 请运行 `& ./.venv/Scripts/captioncut.exe render --help`。完整示例见[命令行导出](#命令行导出)。
 
 ## 功能
 
@@ -24,45 +78,6 @@ CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可
 - 根据真实音轨检测长静音，可调节音量阈值、最短静音时长和剪辑边界前后的保留时长，在时间轴逐段试听、选择保留或剪除，再沿用现有字幕与音频设置通过 FFmpeg 导出紧凑视频。
 - 提供 `captioncut render` 命令行入口，使用与网页相同的字幕时间换算和 FFmpeg 导出实现。
 - 附带原创短视频生成脚本和中文字幕样例，无需下载素材。
-
-## 安装
-
-需要 Python 3.10 或更高版本，以及包含 `ffmpeg` 和 `ffprobe` 命令的 FFmpeg。烧录中文字幕还需要系统中安装中文字体。Ubuntu 或 Debian 可以运行：
-
-```bash
-sudo apt-get update
-sudo apt-get install -y ffmpeg fonts-noto-cjk
-```
-
-macOS 可以用 Homebrew 安装 FFmpeg，并确保系统中有中文字体：
-
-```bash
-brew install ffmpeg
-```
-
-Windows 用户可安装 FFmpeg 并将其 `bin` 目录加入 `PATH`，再安装思源黑体或其他中文字体。建议确认 `ffmpeg`、`ffprobe` 在终端中都能运行。
-
-在仓库根目录创建虚拟环境并安装 CaptionCut：
-
-```bash
-python3 -m venv "${TMPDIR:-/tmp}/venv"
-source "${TMPDIR:-/tmp}/venv/bin/activate"
-python -m pip install --upgrade pip
-python -m pip install .
-```
-
-Windows PowerShell 可将虚拟环境路径改为 `$env:TEMP\venv`，并用 `& "$env:TEMP\venv\Scripts\Activate.ps1"` 激活。之后可在任意目录运行 `captioncut`。
-
-## 一分钟上手
-
-生成一段原创几何动画短片，然后启动网页编辑器：
-
-```bash
-python examples/generate_sample.py --output /tmp/captioncut-demo.mp4
-captioncut serve
-```
-
-在浏览器打开终端显示的本地地址，选择 `/tmp/captioncut-demo.mp4` 和 `examples/sample.srt`。播放视频或点击字幕定位，修改字幕文本和时间，设置片段范围、字幕字号及位置，然后分别导出 SRT 和带字幕视频。按 `Ctrl-C` 停止服务。
 
 ## 勾选字幕导出精彩合集
 
