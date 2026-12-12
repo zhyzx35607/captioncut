@@ -2301,9 +2301,6 @@
       secondarySegments = [];
       subtitlePairs = {};
       resetChapters();
-      video.src = mediaUrl;
-      video.load();
-      window.dispatchEvent(new Event('captioncut:video-changed'));
       loadAudioInfo(videoName);
       clearAudioDuckingPreview();
       await restoreAudioDuckingSettings(project);
@@ -2317,6 +2314,9 @@
       subtitleInput.disabled = false;
       secondarySubtitleInput.disabled = false;
       addCueButton.disabled = false;
+      video.src = mediaUrl;
+      video.load();
+      window.dispatchEvent(new Event('captioncut:video-changed'));
       updateGifControls();
       clearGifResult();
       render();
@@ -3059,9 +3059,6 @@
         subtitlePairs = {};
         ++alignmentRequestToken;
         resetChapters();
-        video.src = result.url;
-        video.load();
-        window.dispatchEvent(new Event('captioncut:video-changed'));
         loadAudioInfo(videoName);
         gifStartRange.value = '0';
         gifEndRange.value = '0';
@@ -3081,6 +3078,9 @@
         addCueButton.disabled = false;
         render();
         await saveProject();
+        video.src = result.url;
+        video.load();
+        window.dispatchEvent(new Event('captioncut:video-changed'));
         report(`已导入 ${result.name}，可导入 SRT 或新增字幕。`);
       } catch (error) { report(error.message, true); }
       finally { setProjectLoading(false); }
