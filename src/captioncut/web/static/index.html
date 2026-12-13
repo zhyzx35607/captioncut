@@ -1782,6 +1782,9 @@
         .filter(cue => video.currentTime >= Math.max(0, Number(cue.start) + offset)
           && video.currentTime < Math.max(0, Number(cue.end) + offset) && String(cue.text).trim())
         .map(cue => cue.text).join('\n');
+      captionPreview.style.transform = captionPreview.textContent.includes('\n')
+        ? 'translate(-50%, -100%)'
+        : 'translate(-50%, -50%)';
       const style = currentStyle();
       const scale = video.videoWidth ? video.clientWidth / video.videoWidth : 1;
       captionPreview.style.fontFamily = `"${style.font_family.replaceAll('"', '')}", sans-serif`;
@@ -2232,7 +2235,7 @@
       };
     }
 
-    async function restoreAudioDuckingSettings(project) {
+    function restoreAudioDuckingSettings(project) {
       duckAmountDb.value = project.duck_amount_db ?? 12;
       duckRecoverySeconds.value = project.duck_recovery_seconds ?? 0.6;
       ++backgroundMusicUploadToken;
@@ -2243,7 +2246,7 @@
       musicVolume.value = project.music_volume ?? 1;
       musicFadeIn.value = project.music_fade_in ?? 0;
       musicFadeOut.value = project.music_fade_out ?? 0;
-      await loadAudioTracks(videoName, project.duck_voice_track ?? 0);
+      loadAudioTracks(videoName, project.duck_voice_track ?? 0);
     }
 
     function restoreProjectReframe(settings) {
@@ -2290,7 +2293,7 @@
       window.dispatchEvent(new Event('captioncut:video-changed'));
       loadAudioInfo(videoName);
       clearAudioDuckingPreview();
-      await restoreAudioDuckingSettings(project);
+      restoreAudioDuckingSettings(project);
       document.querySelector('#projectName').value = project.name;
       document.querySelector('#offset').value = project.offset;
       segments = project.segments;
@@ -3051,7 +3054,7 @@
         updateGifControls();
         clearGifResult();
         const project = await request(`/api/project?video=${encodeURIComponent(result.video)}`);
-        await restoreAudioDuckingSettings(project);
+        restoreAudioDuckingSettings(project);
         document.querySelector('#projectName').value = project.name || result.name.replace(/\.[^.]+$/, '');
         document.querySelector('#offset').value = project.offset;
         segments = project.segments;

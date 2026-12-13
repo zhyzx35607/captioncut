@@ -86,9 +86,11 @@ uv run captioncut render /tmp/captioncut-demo.mp4 \
   --output /tmp/captioncut-demo-captioned.mp4 \
   --srt-output /tmp/captioncut-demo-clipped.srt \
   --start 1 --end 6 --offset 0.2 --font-size 36 --position bottom
+test -s /tmp/captioncut-demo-captioned.mp4
+test -s /tmp/captioncut-demo-clipped.srt
 ffprobe -v error -show_entries format=duration:stream=codec_type,width,height \
   -of json /tmp/captioncut-demo-captioned.mp4
-ffmpeg -v error -i /tmp/captioncut-demo-captioned.mp4 -f null -
+ffmpeg -v error -xerror -i /tmp/captioncut-demo-captioned.mp4 -f null -
 ```
 
 在已安装 Chromium 的开发环境中，可运行一条端到端浏览器冒烟测试。它会启动本地服务，导入视频与 SRT，预览并导出 MP4 和重新计时的 SRT：
@@ -465,6 +467,8 @@ uv run captioncut audio-export --help
 uv run captioncut audio-duck --help
 uv run captioncut silence-cut --help
 uv run captioncut retime --help
+uv run captioncut highlight-reel --help
+uv run captioncut region-blur --help
 uv run python -m captioncut.gif_export --help
 uv run pytest -q
 ```
@@ -476,3 +480,10 @@ uv run pytest -q tests/test_audio_ducking_smoke.py
 ```
 
 该冒烟测试会用 FFmpeg 生成人声视频和独立音乐，启动本地网页服务，上传音乐、试听混音并导出 MP4，检查说话时压低、恢复、淡入淡出和导出音轨。其余测试也会生成并导出真实视频，检查画幅、时长、字幕烧录、网页预览与下载。项目不依赖语音识别模型、API 密钥或外部素材。
+
+### 故障排查
+
+- 找不到 `ffmpeg` 或 `ffprobe`：安装 FFmpeg 并确认两个命令都在 `PATH` 中。Ubuntu 或 Debian 可运行 `sudo apt-get install -y ffmpeg fonts-noto-cjk espeak-ng`；macOS 可运行 `brew install ffmpeg`。中文字幕烧录需要中文字体，测试样片生成需要 `espeak-ng`。
+- Playwright 提示找不到 Chromium，或浏览器因缺少系统库无法启动：在已安装开发依赖的环境中重新运行 `uv run python -m playwright install --with-deps chromium`。Linux 上若系统依赖安装失败，请先安装系统包再重试；不要跳过浏览器测试。
+- `uv sync --locked --group dev` 因锁文件不一致而失败：不要删除 `--locked` 或 `uv.lock`。依赖确有变更时运行 `uv lock` 更新锁文件，并将锁文件与依赖声明一起提交。
+- 冒烟测试失败时，先按本节的真实导出命令确认 FFmpeg 是否能完整解码输出，再运行对应的单个测试定位问题；修复后仍需运行完整的 `uv run pytest -q`，不要跳过失败测试。

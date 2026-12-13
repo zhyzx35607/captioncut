@@ -95,6 +95,8 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
                 ):
                     page.locator("#subtitleMode").select_option(mode)
                     expect(page.locator("#captionPreview")).to_have_text(text)
+                    expected_transform = "translate(-50%, -100%)" if mode == "bilingual" else "translate(-50%, -50%)"
+                    assert page.locator("#captionPreview").evaluate("element => element.style.transform") == expected_transform
 
                 page.locator("#styleFontSize").fill("22")
                 page.locator("#stylePositionY").evaluate(
@@ -126,6 +128,7 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
                 with page.expect_download() as srt_download:
                     page.locator("#exportSrt").click()
                 srt_download.value.save_as(merged)
+                assert merged.is_file() and merged.stat().st_size > 0
                 assert read_srt(merged) == [
                     SubtitleCue(0.5, 1.5, "你好世界\nHello world"),
                     SubtitleCue(2.0, 2.9, "欢迎回来\nWelcome back"),
@@ -137,11 +140,13 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
             finally:
                 browser.close()
 
+        assert output.is_file() and output.stat().st_size > 0
         duration = float(subprocess.check_output([
             "ffprobe", "-v", "error", "-show_entries", "format=duration",
             "-of", "default=noprint_wrappers=1:nokey=1", str(output),
         ], text=True))
         assert abs(duration - 3.0) < 0.15
+        subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(output), "-f", "null", "-"], check=True)
         baseline = tmp_path / "无字幕成片.mp4"
         render_video(source, [], baseline)
         plain, rendered = _frame(baseline), _frame(output)

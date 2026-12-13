@@ -233,11 +233,13 @@ def _styled_ass_contents(
             continue
         start = _ass_time(visible_start - clip_start)
         end = _ass_time(visible_end - clip_start)
-        escaped_text = _ass_text(_wrap_styled_text(text, size.width, font_size))
-        positioning = f"{{\\an5\\pos({x},{y})}}"
+        wrapped_text = _wrap_styled_text(text, size.width, font_size)
+        escaped_text = _ass_text(wrapped_text)
+        alignment = 2 if "\n" in wrapped_text else 5
+        positioning = f"{{\\an{alignment}\\pos({x},{y})}}"
         if has_background:
             background_positioning = (
-                f"{{\\an5\\pos({x},{y})\\xbord{margin_horizontal}"
+                f"{{\\an{alignment}\\pos({x},{y})\\xbord{margin_horizontal}"
                 f"\\ybord{margin_vertical}}}"
             )
             lines.append(
