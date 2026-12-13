@@ -2,7 +2,9 @@ name: CaptionCut 安装与导出 CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read

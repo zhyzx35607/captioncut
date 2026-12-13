@@ -33,7 +33,8 @@ def test_media_export_smoke_script_runs_against_real_video(tmp_path: Path) -> No
     )
 
     assert result.returncode == 0, result.stderr
-    assert "冒烟测试通过" in result.stdout
+    assert "真实媒体冒烟测试通过" in result.stdout
+    assert "CaptionCut CLI 已处理字幕" in result.stdout
     assert output.is_file() and output.stat().st_size > 0
 
     metadata = json.loads(

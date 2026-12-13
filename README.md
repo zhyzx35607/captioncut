@@ -55,7 +55,7 @@ Windows PowerShell 可运行 `py -m venv .venv`，再用 `& ".\.venv\Scripts\Act
 
 ### 全新环境安装开发与冒烟测试依赖
 
-仓库使用 `uv.lock` 固定开发依赖。安装 `uv` 后，在仓库根目录运行以下命令，即可创建独立环境、安装 CaptionCut、pytest 和 Playwright，并安装 Chromium 及其系统依赖：
+仓库使用 `uv.lock` 固定开发依赖。准备 Python 3.10 或更高版本、FFmpeg（含 `ffmpeg` 和 `ffprobe`），并先安装好 `uv`、确认 `uv --version` 可运行；Ubuntu 或 Debian 还需先安装上方列出的系统依赖。在仓库根目录执行以下命令，即可从锁文件创建独立环境、安装 CaptionCut、pytest 和 Playwright，并安装 Chromium 及其系统依赖：
 
 ```bash
 uv sync --locked --group dev
@@ -77,20 +77,31 @@ captioncut serve
 
 ## 真实导出与最小冒烟验证
 
-下面的命令从仓库自带的原创素材生成一段真实 MP4，调用 FFmpeg 烧录字幕并裁切视频，再检查导出文件能否完整解码。输出位于 `/tmp`，不会覆盖仓库素材：
+在全新 Python 环境中，先按[安装](#安装)一节准备 Python、FFmpeg（含 `ffmpeg` 和 `ffprobe`）及中文字体，再从仓库根目录复制运行以下命令。它用可编辑模式安装当前项目，并以仓库自带的真实视频样片执行导出；最终 MP4 放在当前 `$TMPDIR`（未设置时使用 `/tmp`），不会改写样片：
 
 ```bash
-uv run python examples/generate_sample.py --output /tmp/captioncut-demo.mp4
-uv run captioncut render /tmp/captioncut-demo.mp4 \
+python -m pip install -e .
+python scripts/smoke_media_export.py \
+  --input tests/fixtures/sample.mp4 \
+  --output "${TMPDIR:-/tmp}/captioncut-media-smoke.mp4"
+```
+
+脚本读取输入视频时长，自动生成一份只在临时目录中使用的字幕，然后调用 `captioncut render` 烧录字幕并导出 SRT 和 MP4。它会检查导出文件非空、包含视频流、时长与输入相差不超过 0.5 秒，并要求 FFmpeg 完整解码成功；临时字幕会在运行结束后清理。无需另备 SRT 文件，但烧录中文字幕需要已安装可用的中文字体。
+
+如果还要从仓库原创素材生成一段视频并手动检查导出，也可以运行：
+
+```bash
+uv run python examples/generate_sample.py --output "${TMPDIR:-/tmp}/captioncut-demo.mp4"
+uv run captioncut render "${TMPDIR:-/tmp}/captioncut-demo.mp4" \
   --subtitles examples/sample.srt \
-  --output /tmp/captioncut-demo-captioned.mp4 \
-  --srt-output /tmp/captioncut-demo-clipped.srt \
+  --output "${TMPDIR:-/tmp}/captioncut-demo-captioned.mp4" \
+  --srt-output "${TMPDIR:-/tmp}/captioncut-demo-clipped.srt" \
   --start 1 --end 6 --offset 0.2 --font-size 36 --position bottom
-test -s /tmp/captioncut-demo-captioned.mp4
-test -s /tmp/captioncut-demo-clipped.srt
+test -s "${TMPDIR:-/tmp}/captioncut-demo-captioned.mp4"
+test -s "${TMPDIR:-/tmp}/captioncut-demo-clipped.srt"
 ffprobe -v error -show_entries format=duration:stream=codec_type,width,height \
-  -of json /tmp/captioncut-demo-captioned.mp4
-ffmpeg -v error -xerror -i /tmp/captioncut-demo-captioned.mp4 -f null -
+  -of json "${TMPDIR:-/tmp}/captioncut-demo-captioned.mp4"
+ffmpeg -v error -xerror -i "${TMPDIR:-/tmp}/captioncut-demo-captioned.mp4" -f null -
 ```
 
 在已安装 Chromium 的开发环境中，可运行一条端到端浏览器冒烟测试。它会启动本地服务，导入视频与 SRT，预览并导出 MP4 和重新计时的 SRT：
@@ -100,6 +111,16 @@ uv run pytest -q tests/test_quote_clips_browser.py
 ```
 
 `uv sync --locked --group dev` 和 Playwright Chromium 安装命令见[全新环境安装](#全新环境安装开发与冒烟测试依赖)。若要运行所有真实媒体和浏览器测试，执行 `uv run pytest -q`。
+
+### 浏览器本地预览
+
+安装项目后，在仓库根目录启动服务。工作区和项目文件放在当前 `$TMPDIR`（未设置时使用 `/tmp`），不会写入仓库：
+
+```bash
+captioncut serve --workspace "${TMPDIR:-/tmp}/captioncut-preview"
+```
+
+在浏览器打开 `http://127.0.0.1:8765`，依次使用“选择本地视频”和“导入主字幕 SRT”载入 `examples/subtitle_chapters/original.mp4` 与 `examples/chapters.srt`。等待字幕列表出现后播放视频，或点击字幕条目确认播放器跳到相应时间并显示预览；检查完成后回到运行服务的终端按 `Ctrl-C` 停止服务。服务默认只监听本机地址，不会开放给局域网。
 
 ## 勾选字幕导出精彩合集
 
@@ -484,6 +505,11 @@ uv run pytest -q tests/test_audio_ducking_smoke.py
 ### 故障排查
 
 - 找不到 `ffmpeg` 或 `ffprobe`：安装 FFmpeg 并确认两个命令都在 `PATH` 中。Ubuntu 或 Debian 可运行 `sudo apt-get install -y ffmpeg fonts-noto-cjk espeak-ng`；macOS 可运行 `brew install ffmpeg`。中文字幕烧录需要中文字体，测试样片生成需要 `espeak-ng`。
+- `python -m pip install -e .` 或 `captioncut` 命令失败：确认在仓库根目录执行，并确认 Python 为 3.10 或更高版本；使用同一个 Python 解释器安装和运行，例如始终使用 `python -m pip` 与 `python`。
+- 烟测报告找不到输入视频：确认当前目录是仓库根目录，且 `tests/fixtures/sample.mp4` 存在；输出路径默认位于当前 `$TMPDIR`，未设置时为 `/tmp`。
+- 字幕烧录失败或输出缺少中文字幕：安装系统中文字体后重跑烟测；该脚本会自动生成临时 SRT，但不提供字体文件。
 - Playwright 提示找不到 Chromium，或浏览器因缺少系统库无法启动：在已安装开发依赖的环境中重新运行 `uv run python -m playwright install --with-deps chromium`。Linux 上若系统依赖安装失败，请先安装系统包再重试；不要跳过浏览器测试。
+- `captioncut serve` 提示端口已被占用：换用空闲端口启动，例如 `uv run captioncut serve --port 8766`，并在浏览器打开终端显示的对应地址（此例为 `http://127.0.0.1:8766`）。
+- 浏览器无法播放导入的视频：先确认它是浏览器支持的编码格式，并用 `ffprobe -v error -show_streams -show_format <视频文件>` 检查媒体信息；如果 FFmpeg 导出失败，再检查 `ffmpeg`、`ffprobe` 是否在当前终端的 `PATH` 中。
 - `uv sync --locked --group dev` 因锁文件不一致而失败：不要删除 `--locked` 或 `uv.lock`。依赖确有变更时运行 `uv lock` 更新锁文件，并将锁文件与依赖声明一起提交。
 - 冒烟测试失败时，先按本节的真实导出命令确认 FFmpeg 是否能完整解码输出，再运行对应的单个测试定位问题；修复后仍需运行完整的 `uv run pytest -q`，不要跳过失败测试。
