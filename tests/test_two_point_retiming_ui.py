@@ -101,7 +101,8 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
 
                 page.locator("#retimeApply").click()
                 page.wait_for_function("() => !document.querySelector('#exportSrt').disabled")
-                assert page.locator("#segments .segment input").nth(6).input_value() == "19.8"
+                seventh_start = page.get_by_label("第 7 条字幕开始时间（秒）")
+                assert float(seventh_start.input_value()) == 19.8
 
                 with page.expect_response(lambda response: response.url.endswith("/api/subtitles/export")) as exported:
                     page.locator("#exportSrt").click()
@@ -117,11 +118,11 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
 
                 page.locator("#retimeUndo").click()
                 page.wait_for_function(
-                    "() => document.querySelector('#segments .segment input').value === '0.5'"
+                    "() => document.querySelector('[aria-label=\"第 1 条字幕开始时间（秒）\"]').value === '0.50'"
                 )
                 assert [
-                    float(row.locator("input").first.input_value())
-                    for row in page.locator("#segments .segment").all()
+                    float(page.get_by_label(f"第 {index} 条字幕开始时间（秒）").input_value())
+                    for index in range(1, 8)
                 ] == [0.5, 2, 5, 7, 10, 12, 16]
                 assert page.locator("#retimeUndo").is_hidden()
             finally:

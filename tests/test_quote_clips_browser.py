@@ -133,6 +133,8 @@ def test_browser_exports_contiguous_quote_cues_with_clip_relative_srt(tmp_path: 
                 clips.nth(0).locator("input").nth(1).fill("2.4")
 
                 clips.nth(0).get_by_role("button", name="试听此段").click()
+                page.wait_for_timeout(1000)
+                print(page.locator("#video").evaluate("video => ({currentTime: video.currentTime, paused: video.paused, seeking: video.seeking, readyState: video.readyState, networkState: video.networkState, duration: video.duration, src: video.currentSrc})"))
                 page.wait_for_function(
                     "() => Math.abs(document.querySelector('#video').currentTime - 0.4) < 0.15"
                 )
