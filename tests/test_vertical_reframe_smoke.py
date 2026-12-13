@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from captioncut.vertical_reframe import export_reframe, probe_video
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -55,6 +57,46 @@ def _pixel(frame: tuple[int, int, bytes], x: int, y: int) -> tuple[int, int, int
     width, _, pixels = frame
     offset = (y * width + x) * 3
     return tuple(pixels[offset : offset + 3])  # type: ignore[return-value]
+
+
+def test_reframe_uses_display_dimensions_for_rotated_video(tmp_path: Path) -> None:
+    encoded = tmp_path / "landscape.mp4"
+    source = tmp_path / "portrait-display.mp4"
+    output = tmp_path / "reframed.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=0x202020:s=320x180:r=24:d=1",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", str(encoded),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error", "-display_rotation", "90",
+            "-i", str(encoded), "-c", "copy", str(source),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    info = probe_video(source)
+    assert (info.width, info.height) == (180, 320)
+    export_reframe(source, output, "9:16", burn_subtitles=False)
+    result = json.loads(
+        subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height", "-of", "json", str(output),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    )
+    stream = result["streams"][0]
+    assert (stream["width"], stream["height"]) == (180, 320)
 
 
 def test_editor_exports_real_crop_and_blur_reframes_with_subtitles_and_audio(

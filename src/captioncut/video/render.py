@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import shutil
@@ -44,9 +45,9 @@ def _video_info(video: str | os.PathLike[str]) -> tuple[float, _VideoSize]:
             "-select_streams",
             "v:0",
             "-show_entries",
-            "format=duration:stream=width,height",
+            "format=duration:stream=width,height:stream_tags=rotate:stream_side_data=rotation",
             "-of",
-            "default=noprint_wrappers=1",
+            "json",
             str(source),
         ],
         check=False,
@@ -55,16 +56,28 @@ def _video_info(video: str | os.PathLike[str]) -> tuple[float, _VideoSize]:
     )
     if result.returncode != 0:
         raise VideoError(f"无法读取视频信息：{result.stderr.strip() or 'ffprobe 执行失败'}")
-    values: dict[str, str] = {}
-    for line in result.stdout.splitlines():
-        key, separator, value = line.partition("=")
-        if separator:
-            values[key] = value
     try:
-        duration = float(values["duration"])
-        size = _VideoSize(int(values["width"]), int(values["height"]))
-    except (KeyError, ValueError) as error:
+        metadata = json.loads(result.stdout)
+        stream = metadata["streams"][0]
+        duration = float(metadata["format"]["duration"])
+        width = int(stream["width"])
+        height = int(stream["height"])
+        side_data = stream.get("side_data_list", [])
+        rotation = next(
+            (item["rotation"] for item in side_data if "rotation" in item),
+            stream.get("tags", {}).get("rotate", 0),
+        )
+        rotation = float(rotation)
+    except (IndexError, KeyError, TypeError, ValueError) as error:
         raise VideoError("ffprobe 未返回有效的视频时长或画面尺寸。") from error
+    if not math.isfinite(rotation):
+        raise VideoError("视频旋转角度无效。")
+    nearest_quarter_turn = round(rotation / 90)
+    if nearest_quarter_turn % 2 and math.isclose(
+        rotation, nearest_quarter_turn * 90, abs_tol=0.1
+    ):
+        width, height = height, width
+    size = _VideoSize(width, height)
     if not math.isfinite(duration) or duration <= 0 or size.width <= 0 or size.height <= 0:
         raise VideoError("视频时长或画面尺寸无效。")
     return duration, size
