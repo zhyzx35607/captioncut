@@ -2276,6 +2276,7 @@
       if (videoName && videoName !== videoKey) {
         window.clearTimeout(projectSaveTimer);
         await saveProject();
+        if (token !== projectLoadToken) return;
       }
       const project = await request(`/api/project?video=${encodeURIComponent(videoKey)}`);
       if (token !== projectLoadToken) return;
@@ -2285,12 +2286,9 @@
       secondarySegments = [];
       subtitlePairs = {};
       resetChapters();
-      video.src = mediaUrl;
-      video.load();
-      window.dispatchEvent(new Event('captioncut:video-changed'));
-      loadAudioInfo(videoName);
       clearAudioDuckingPreview();
       await restoreAudioDuckingSettings(project);
+      if (token !== projectLoadToken) return;
       document.querySelector('#projectName').value = project.name;
       document.querySelector('#offset').value = project.offset;
       segments = project.segments;
@@ -2304,7 +2302,12 @@
       updateGifControls();
       clearGifResult();
       render();
+      video.src = mediaUrl;
+      video.load();
+      window.dispatchEvent(new Event('captioncut:video-changed'));
+      loadAudioInfo(videoName);
       await refreshProjects(videoName);
+      if (token !== projectLoadToken) return;
       scheduleProjectSave();
       report(`已打开项目“${project.name}”，共 ${segments.length} 条字幕。`);
     }
@@ -3027,14 +3030,19 @@
     videoInput.addEventListener('change', async () => {
       const file = videoInput.files[0];
       if (!file) return;
+      const token = ++projectLoadToken;
       resetMontageSelection();
       clearReplacePreview('视频切换后，请重新预览批量替换。');
       report('正在导入视频…');
       try {
         const form = new FormData(); form.append('file', file);
         const result = await request('/api/upload', { method: 'POST', body: form });
+        if (token !== projectLoadToken) return;
         window.clearTimeout(projectSaveTimer);
         await saveProject();
+        if (token !== projectLoadToken) return;
+        const project = await request(`/api/project?video=${encodeURIComponent(result.video)}`);
+        if (token !== projectLoadToken) return;
         videoName = result.video;
         clearAudioFadePreview();
         segments = [];
@@ -3042,16 +3050,12 @@
         subtitlePairs = {};
         ++alignmentRequestToken;
         resetChapters();
-        video.src = result.url;
-        video.load();
-        window.dispatchEvent(new Event('captioncut:video-changed'));
-        loadAudioInfo(videoName);
         gifStartRange.value = '0';
         gifEndRange.value = '0';
         updateGifControls();
         clearGifResult();
-        const project = await request(`/api/project?video=${encodeURIComponent(result.video)}`);
         await restoreAudioDuckingSettings(project);
+        if (token !== projectLoadToken) return;
         document.querySelector('#projectName').value = project.name || result.name.replace(/\.[^.]+$/, '');
         document.querySelector('#offset').value = project.offset;
         segments = project.segments;
@@ -3063,7 +3067,12 @@
         secondarySubtitleInput.disabled = false;
         addCueButton.disabled = false;
         render();
+        video.src = result.url;
+        video.load();
+        window.dispatchEvent(new Event('captioncut:video-changed'));
+        loadAudioInfo(videoName);
         await saveProject();
+        if (token !== projectLoadToken) return;
         report(`已导入 ${result.name}，可导入 SRT 或新增字幕。`);
       } catch (error) { report(error.message, true); }
     });

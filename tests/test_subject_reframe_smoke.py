@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import socket
 import subprocess
@@ -63,6 +64,7 @@ def test_web_auto_follow_tracks_moving_subject_and_exports_playable_portrait(
         check=True,
         capture_output=True,
     )
+    source_digest = hashlib.sha256(source.read_bytes()).hexdigest()
 
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -170,6 +172,7 @@ def test_web_auto_follow_tracks_moving_subject_and_exports_playable_portrait(
         stream = next(s for s in metadata["streams"] if s["codec_type"] == "video")
         assert stream["width"] * 16 == stream["height"] * 9
         assert float(metadata["format"]["duration"]) == pytest.approx(1.5, abs=0.2)
+        assert hashlib.sha256(source.read_bytes()).hexdigest() == source_digest
         subprocess.run(
             ["ffmpeg", "-v", "error", "-i", str(output), "-f", "null", "-"],
             check=True,
