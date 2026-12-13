@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -182,3 +183,41 @@ def test_render_refuses_to_overwrite_input_video(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "不能覆盖输入视频" in result.stderr
     assert video.read_bytes() == original_video
+
+
+def test_render_preserves_audio_from_real_video_fixture(tmp_path: Path) -> None:
+    video = ROOT / "tests" / "fixtures" / "sample.mp4"
+    source_srt = tmp_path / "captions.srt"
+    source_srt.write_text(
+        "1\n00:00:00,250 --> 00:00:01,500\n保留原视频音轨\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "captioned-with-audio.mp4"
+
+    _run("render", str(video), "--subtitles", str(source_srt), "--output", str(output))
+
+    metadata = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type:format=duration",
+            "-of",
+            "json",
+            str(output),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    probe = json.loads(metadata.stdout)
+    stream_types = {stream["codec_type"] for stream in probe["streams"]}
+    assert stream_types >= {"video", "audio"}
+    assert float(probe["format"]["duration"]) == pytest.approx(3, abs=0.15)
+
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(output), "-f", "null", "-"],
+        check=True,
+        capture_output=True,
+    )

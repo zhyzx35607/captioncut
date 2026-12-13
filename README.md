@@ -27,31 +27,42 @@ CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可
 
 ## 安装
 
-需要 Python 3.10 或更高版本，以及包含 `ffmpeg` 和 `ffprobe` 命令的 FFmpeg。烧录中文字幕还需要系统中安装中文字体。Ubuntu 或 Debian 可以运行：
+需要 Python 3.10 或更高版本，以及同时提供 `ffmpeg` 和 `ffprobe` 命令的 FFmpeg。烧录中文字幕还需要系统中安装中文字体。Ubuntu 或 Debian 可安装运行与测试所需的系统依赖：
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y ffmpeg fonts-noto-cjk
+sudo apt-get install -y ffmpeg fonts-noto-cjk espeak-ng
 ```
 
-macOS 可以用 Homebrew 安装 FFmpeg，并确保系统中有中文字体：
+`espeak-ng` 仅用于生成带语音的测试样片。macOS 可用 Homebrew 安装 FFmpeg，并确保系统中有中文字体：
 
 ```bash
 brew install ffmpeg
 ```
 
-Windows 用户可安装 FFmpeg 并将其 `bin` 目录加入 `PATH`，再安装思源黑体或其他中文字体。建议确认 `ffmpeg`、`ffprobe` 在终端中都能运行。
+Windows 用户可安装 FFmpeg 并将其 `bin` 目录加入 `PATH`，再安装思源黑体或其他中文字体。安装后在终端确认 `ffmpeg` 和 `ffprobe` 都能运行。
 
 在仓库根目录创建虚拟环境并安装 CaptionCut：
 
 ```bash
-python3 -m venv "${TMPDIR:-/tmp}/venv"
-source "${TMPDIR:-/tmp}/venv/bin/activate"
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install .
 ```
 
-Windows PowerShell 可将虚拟环境路径改为 `$env:TEMP\venv`，并用 `& "$env:TEMP\venv\Scripts\Activate.ps1"` 激活。之后可在任意目录运行 `captioncut`。
+Windows PowerShell 可运行 `py -m venv .venv`，再用 `& ".\.venv\Scripts\Activate.ps1"` 激活环境。安装完成后可运行 `captioncut`。
+
+### 全新环境安装开发与冒烟测试依赖
+
+仓库使用 `uv.lock` 固定开发依赖。安装 `uv` 后，在仓库根目录运行以下命令，即可创建独立环境、安装 CaptionCut、pytest 和 Playwright，并安装 Chromium 及其系统依赖：
+
+```bash
+uv sync --locked --group dev
+uv run python -m playwright install --with-deps chromium
+```
+
+若系统包安装命令需要管理员权限，请先按上方说明安装 FFmpeg、`fonts-noto-cjk` 和 `espeak-ng`。后续开发命令均可加 `uv run` 前缀运行，无需手动激活环境。
 
 ## 一分钟上手
 
@@ -63,6 +74,30 @@ captioncut serve
 ```
 
 在浏览器打开终端显示的本地地址，选择 `/tmp/captioncut-demo.mp4` 和 `examples/sample.srt`。播放视频或点击字幕定位，修改字幕文本和时间，设置片段范围、字幕字号及位置，然后分别导出 SRT 和带字幕视频。按 `Ctrl-C` 停止服务。
+
+## 真实导出与最小冒烟验证
+
+下面的命令从仓库自带的原创素材生成一段真实 MP4，调用 FFmpeg 烧录字幕并裁切视频，再检查导出文件能否完整解码。输出位于 `/tmp`，不会覆盖仓库素材：
+
+```bash
+uv run python examples/generate_sample.py --output /tmp/captioncut-demo.mp4
+uv run captioncut render /tmp/captioncut-demo.mp4 \
+  --subtitles examples/sample.srt \
+  --output /tmp/captioncut-demo-captioned.mp4 \
+  --srt-output /tmp/captioncut-demo-clipped.srt \
+  --start 1 --end 6 --offset 0.2 --font-size 36 --position bottom
+ffprobe -v error -show_entries format=duration:stream=codec_type,width,height \
+  -of json /tmp/captioncut-demo-captioned.mp4
+ffmpeg -v error -i /tmp/captioncut-demo-captioned.mp4 -f null -
+```
+
+在已安装 Chromium 的开发环境中，可运行一条端到端浏览器冒烟测试。它会启动本地服务，导入视频与 SRT，预览并导出 MP4 和重新计时的 SRT：
+
+```bash
+uv run pytest -q tests/test_quote_clips_browser.py
+```
+
+`uv sync --locked --group dev` 和 Playwright Chromium 安装命令见[全新环境安装](#全新环境安装开发与冒烟测试依赖)。若要运行所有真实媒体和浏览器测试，执行 `uv run pytest -q`。
 
 ## 勾选字幕导出精彩合集
 
