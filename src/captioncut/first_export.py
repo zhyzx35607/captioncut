@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from ._ffmpeg import missing_ffmpeg_message
@@ -92,21 +94,98 @@ def generate_sample(
         raise VideoError("视频输出路径必须使用 .mp4 扩展名。")
     if subtitles.suffix.lower() != ".srt":
         raise VideoError("字幕输出路径必须使用 .srt 扩展名。")
-    if output == subtitles:
+    if output == subtitles or _same_file(output, subtitles):
         raise VideoError("视频与字幕不能输出到同一个文件。")
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         raise VideoError(missing_ffmpeg_message("ffmpeg"))
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        subprocess.run(_video_command(ffmpeg, output), check=True, capture_output=True, text=True)
-    except subprocess.CalledProcessError as error:
-        detail = error.stderr.strip() or "请检查 FFmpeg 是否支持 libx264 和 AAC 编码。"
-        raise VideoError(f"生成示例视频失败：{detail}") from error
     subtitles.parent.mkdir(parents=True, exist_ok=True)
-    subtitles.write_text(SAMPLE_SUBTITLES, encoding="utf-8")
+    temporary_video: Path | None = None
+    temporary_subtitles: Path | None = None
+    try:
+        temporary_video = _temporary_path(output)
+        temporary_subtitles = _temporary_path(subtitles)
+        try:
+            subprocess.run(
+                _video_command(ffmpeg, temporary_video),
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except subprocess.CalledProcessError as error:
+            detail = error.stderr.strip() or "请检查 FFmpeg 是否支持 libx264 和 AAC 编码。"
+            raise VideoError(f"生成示例视频失败：{detail}") from error
+        if not temporary_video.is_file() or temporary_video.stat().st_size == 0:
+            raise VideoError("FFmpeg 没有生成有效的视频文件。")
+        temporary_subtitles.write_text(SAMPLE_SUBTITLES, encoding="utf-8")
+        _replace_outputs(
+            ((output, temporary_video), (subtitles, temporary_subtitles))
+        )
+    finally:
+        if temporary_video is not None:
+            temporary_video.unlink(missing_ok=True)
+        if temporary_subtitles is not None:
+            temporary_subtitles.unlink(missing_ok=True)
     return output, subtitles
+
+
+def _same_file(first: Path, second: Path) -> bool:
+    """检查两个已存在的路径是否指向同一个文件或目录。"""
+    try:
+        return os.path.samefile(first, second)
+    except (FileNotFoundError, OSError):
+        return False
+
+
+def _temporary_path(target: Path) -> Path:
+    descriptor, name = tempfile.mkstemp(
+        prefix=f".{target.name}-", suffix=target.suffix, dir=target.parent
+    )
+    os.close(descriptor)
+    return Path(name)
+
+
+def _backup_path(target: Path) -> Path:
+    descriptor, name = tempfile.mkstemp(
+        prefix=f".{target.name}-", suffix=".bak", dir=target.parent
+    )
+    os.close(descriptor)
+    backup = Path(name)
+    backup.unlink()
+    return backup
+
+
+def _replace_outputs(outputs: tuple[tuple[Path, Path], tuple[Path, Path]]) -> None:
+    """提交两个已生成的文件，并在提交失败时恢复旧文件。"""
+    backups: list[tuple[Path, Path | None]] = []
+    attempted: list[Path] = []
+    try:
+        for target, _temporary in outputs:
+            backup = None
+            if os.path.lexists(target):
+                backup = _backup_path(target)
+                try:
+                    target.replace(backup)
+                except BaseException:
+                    backup.unlink(missing_ok=True)
+                    raise
+            backups.append((target, backup))
+        for target, temporary in outputs:
+            attempted.append(target)
+            temporary.replace(target)
+    except BaseException:
+        for target in reversed(attempted):
+            target.unlink(missing_ok=True)
+        for target, backup in reversed(backups):
+            if backup is not None and os.path.lexists(backup):
+                backup.replace(target)
+        raise
+    else:
+        for _target, backup in backups:
+            if backup is not None:
+                backup.unlink(missing_ok=True)
 
 
 def _probe_summary(ffprobe: str, output: Path) -> str | None:

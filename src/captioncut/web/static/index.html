@@ -835,6 +835,7 @@
     let projectSaveTimer = 0;
     let projectSaveQueue = Promise.resolve();
     let projectLoadToken = 0;
+    let exampleLoadToken = 0;
     let silenceSegments = [];
     let silenceDuration = 0;
     let silenceBusy = false;
@@ -3203,7 +3204,8 @@
     }
 
     loadExampleButton.addEventListener('click', async () => {
-      let token = ++projectLoadToken;
+      const requestToken = ++exampleLoadToken;
+      let projectToken = ++projectLoadToken;
       loadExampleButton.disabled = true;
       loadExampleButton.textContent = '正在准备示例…';
       loadExampleButton.setAttribute('aria-busy', 'true');
@@ -3213,16 +3215,17 @@
         const result = await request('/api/example', {
           method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}'
         });
-        if (token !== projectLoadToken) return;
-        token = projectLoadToken + 1;
+        if (requestToken !== exampleLoadToken || projectToken !== projectLoadToken) return;
+        projectToken = projectLoadToken + 1;
         await openProject(result.video, result.url);
-        if (token !== projectLoadToken) return;
+        if (requestToken !== exampleLoadToken || projectToken !== projectLoadToken) return;
         report('体验示例已就绪：修改右侧字幕，点击“定位预览”，再导出 SRT 字幕或带字幕视频。');
       } catch (error) {
-        if (token !== projectLoadToken) return;
+        if (requestToken !== exampleLoadToken || projectToken !== projectLoadToken) return;
         exampleMessage.textContent = error.message;
         report(error.message, true);
       } finally {
+        if (requestToken !== exampleLoadToken) return;
         loadExampleButton.disabled = false;
         loadExampleButton.textContent = '体验示例';
         loadExampleButton.removeAttribute('aria-busy');
