@@ -71,6 +71,35 @@ subprocess.run(
     text=True,
 )
 
+video_with_audio_path = work_dir / "原创夜航短片-含音轨.mp4"
+subprocess.run(
+    [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(video_path),
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=channel_layout=stereo:sample_rate=48000",
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-shortest",
+        str(video_with_audio_path),
+    ],
+    check=True,
+)
+video_with_audio_path.replace(video_path)
+
 with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -117,6 +146,30 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
             browser = playwright.chromium.launch()
             try:
                 page = browser.new_page(accept_downloads=True)
+                browser_issues = {
+                    "console_errors": [],
+                    "page_errors": [],
+                    "http_errors": [],
+                }
+                page.on(
+                    "console",
+                    lambda message: browser_issues["console_errors"].append(message.text)
+                    if message.type == "error"
+                    else None,
+                )
+                page.on("pageerror", lambda error: browser_issues["page_errors"].append(str(error)))
+                page.on(
+                    "response",
+                    lambda response: browser_issues["http_errors"].append(
+                        {
+                            "status": response.status,
+                            "url": response.url,
+                            "method": response.request.method,
+                        }
+                    )
+                    if response.status >= 400
+                    else None,
+                )
                 page.goto(base_url, wait_until="domcontentloaded")
                 page.locator("#videoFile").set_input_files(str(video_path))
                 page.wait_for_function("() => document.querySelector('#video').readyState >= 2")
@@ -195,6 +248,7 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                                 "actual_video_time_seconds": playback_time,
                                 "visible_caption": expected_texts[3],
                             },
+                            "browser_issues": browser_issues,
                             "export": {
                                 "file": exported_path.name,
                                 "cues": [
@@ -218,7 +272,6 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                     + "\n",
                     encoding="utf-8",
                 )
-                print("Calibration smoke passed: preview, playback, apply, and SRT export match.")
                 print(f"Evidence directory: {work_dir}")
                 print(f"Fixture video: {video_path}")
                 print(f"Drifted subtitle fixture: {subtitle_path}")
@@ -226,6 +279,7 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 print(f"Preview/export verification: {report_path}")
                 print(f"Exported SRT: {exported_path}")
                 print(f"Server log: {server_log_path}")
+                print(f"Browser health: {json.dumps(browser_issues, ensure_ascii=False)}")
                 print("Exported SRT timestamps and cue text:")
                 print(exported_path.read_text(encoding="utf-8").rstrip())
                 print("Preview/export time reconciliation:")
@@ -237,6 +291,10 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                         f"export={cue.start:.2f}–{cue.end:.2f}s, "
                         f"expected={expected_start:.2f}–{expected_end:.2f}s"
                     )
+                assert not browser_issues["console_errors"], browser_issues
+                assert not browser_issues["page_errors"], browser_issues
+                assert not browser_issues["http_errors"], browser_issues
+                print("Calibration smoke passed: preview, playback, apply, SRT export, and browser health match.")
             finally:
                 browser.close()
     except BaseException:
