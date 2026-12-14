@@ -101,7 +101,8 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
 
                 page.locator("#retimeApply").click()
                 page.wait_for_function("() => !document.querySelector('#exportSrt').disabled")
-                assert page.locator("#segments .segment input").nth(6).input_value() == "19.8"
+                final_start = page.locator("#segments .segment").nth(6).locator("input[type='number']").first
+                assert float(final_start.input_value()) == 19.8
 
                 with page.expect_response(lambda response: response.url.endswith("/api/subtitles/export")) as exported:
                     page.locator("#exportSrt").click()
@@ -117,10 +118,10 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
 
                 page.locator("#retimeUndo").click()
                 page.wait_for_function(
-                    "() => document.querySelector('#segments .segment input').value === '0.5'"
+                    "() => Number(document.querySelector('#segments .segment input[type=number]').value) === 0.5"
                 )
                 assert [
-                    float(row.locator("input").first.input_value())
+                    float(row.locator("input[type='number']").first.input_value())
                     for row in page.locator("#segments .segment").all()
                 ] == [0.5, 2, 5, 7, 10, 12, 16]
                 assert page.locator("#retimeUndo").is_hidden()
