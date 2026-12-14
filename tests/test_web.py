@@ -9,8 +9,11 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
+import pytest
+
 from captioncut.subtitles import parse_srt
 from captioncut.subtitle_styles import normalize_style
+from captioncut.web import _validate_subtitle_offset
 
 
 def _frame(video: Path, second: float) -> bytes:
@@ -22,6 +25,46 @@ def _frame(video: Path, second: float) -> bytes:
         check=True,
         capture_output=True,
     ).stdout
+
+
+@pytest.mark.parametrize(
+    ("field", "label"),
+    [("segments", "主字幕"), ("secondary_segments", "第二语言字幕")],
+)
+@pytest.mark.parametrize("text", ["字幕", "", "   "])
+def test_subtitle_offset_rejects_negative_starts_in_original_rows(field, label, text):
+    rows = [
+        {"start": 0.5, "end": 0.75, "text": "前一行"},
+        {"start": 0.2, "end": 0.75, "text": text},
+    ]
+    data = {field: rows, "subtitle_mode": "primary"}
+
+    with pytest.raises(ValueError, match=f"第 2 条{label}偏移后起点不能小于 0 秒"):
+        _validate_subtitle_offset(data, -0.25)
+
+    assert rows[1] == {"start": 0.2, "end": 0.75, "text": text}
+
+
+@pytest.mark.parametrize("offset", [-0.25, 0, 0.5])
+def test_subtitle_offset_accepts_nonnegative_starts_without_modifying_rows(offset):
+    data = {
+        "segments": [{"start": 0.25, "end": 0.75, "text": "Primary"}],
+        "secondary_segments": [{"start": 0.5, "end": 1.0, "text": "Secondary"}],
+    }
+    original = json.dumps(data)
+
+    _validate_subtitle_offset(data, offset)
+
+    assert json.dumps(data) == original
+
+
+def test_subtitle_offset_matches_frontend_floating_point_tolerance():
+    data = {"segments": [{"start": 0.3, "end": 0.75, "text": "Primary"}]}
+
+    _validate_subtitle_offset(data, -0.3000000005)
+
+    with pytest.raises(ValueError, match="第 1 条主字幕偏移后起点不能小于 0 秒"):
+        _validate_subtitle_offset(data, -0.300000002)
 
 
 def test_local_editor_uploads_imports_and_exports_video(tmp_path):
@@ -53,6 +96,13 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
         with request(path, data, headers, timeout=timeout, method=method) as response:
             return json.load(response)
 
+    def error_request(path, value):
+        try:
+            json_request(path, value)
+        except urllib.error.HTTPError as error:
+            return error.code, json.load(error)
+        raise AssertionError(f"{path} 应拒绝会产生负起点的字幕偏移")
+
     def upload(path, filename, content_type, payload):
         boundary = "CaptionCutTestBoundary"
         body = (
@@ -76,6 +126,42 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
 
         assert b"CaptionCut" in page
         video = upload("/api/upload", "sample.mp4", "video/mp4", source.read_bytes())
+        negative_offset = {
+            "video": video["video"],
+            "segments": [{"start": 0.25, "end": 0.75, "text": "偏移字幕"}],
+            "offset": -0.3,
+        }
+        for path in (
+            "/api/subtitles/export",
+            "/api/video/export",
+            "/api/silence/export",
+            "/api/subtitle-chapters/generate",
+            "/api/subtitle-chapters/export",
+            "/api/transcript-montage/export",
+            "/api/quote-clips/export",
+            "/api/crop/export",
+            "/api/reframe/export",
+        ):
+            status, payload = error_request(path, {
+                **negative_offset,
+                "chapters": [{"name": "第一章", "start": 0, "end": 1}],
+                "selected_indices": [0],
+                "aspect_ratio": "9:16",
+            })
+            assert status == 400
+            assert "第 1 条主字幕偏移后起点不能小于 0 秒" in payload["error"]
+
+        hidden_secondary_offset = {
+            "video": video["video"],
+            "segments": [{"start": 0.3, "end": 0.75, "text": "Primary"}],
+            "secondary_segments": [{"start": 0.2, "end": 0.75, "text": "Secondary"}],
+            "subtitle_mode": "primary",
+            "offset": -0.25,
+        }
+        status, payload = error_request("/api/video/export", hidden_secondary_offset)
+        assert status == 400
+        assert "第 1 条第二语言字幕偏移后起点不能小于 0 秒" in payload["error"]
+
         source_bytes = source.read_bytes()
         with request(video["url"], headers={"Range": "bytes=0-15"}) as response:
             assert response.status == 206

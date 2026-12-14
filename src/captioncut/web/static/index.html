@@ -481,8 +481,12 @@
           </div>
         </section>
         <div class="settings" aria-label="字幕样式与时间">
-          <label>整体偏移（秒）<input id="offset" type="number" step="0.05" value="0"></label>
-          <span class="hint">正偏移延后字幕，负偏移提前字幕。</span>
+          <label>整体偏移（毫秒）<input id="offset" type="number" step="1" value="0"></label>
+          <span class="hint">正值延后字幕，负值提前字幕；输入后点击应用，预览与导出会共用该偏移。</span>
+          <button id="applyOffset" type="button">应用偏移</button>
+          <button id="resetOffset" type="button">重置偏移</button>
+          <div id="offsetStatus" class="hint" role="status" aria-live="polite">当前已应用偏移：0 毫秒。</div>
+          <ol id="offsetAffected" class="hint" hidden></ol>
           <div class="style-heading">
             <strong>字幕样式</strong>
             <div class="preset-actions">
@@ -669,6 +673,11 @@
     const translationStatus = document.querySelector('#translationStatus');
     const video = document.querySelector('#video');
     const status = document.querySelector('#status');
+    const offsetInput = document.querySelector('#offset');
+    const offsetStatus = document.querySelector('#offsetStatus');
+    const offsetAffected = document.querySelector('#offsetAffected');
+    const applyOffsetButton = document.querySelector('#applyOffset');
+    const resetOffsetButton = document.querySelector('#resetOffset');
     const captionPreview = document.querySelector('#captionPreview');
     const addCueButton = document.querySelector('#addCue');
     const exportSrtButton = document.querySelector('#exportSrt');
@@ -782,6 +791,7 @@
     const presetSelect = document.querySelector('#presetSelect');
     const projectSelect = document.querySelector('#projectSelect');
     let videoName = '';
+    let appliedOffsetSeconds = 0;
     let segments = [];
     let retimePreview = null;
     let retimeUndoSegments = null;
@@ -1467,8 +1477,96 @@
     }
 
     function offsetValue() {
-      const value = Number(document.querySelector('#offset').value);
-      return Number.isFinite(value) ? value : 0;
+      return appliedOffsetSeconds;
+    }
+
+    function offsetAffectedCues(offsetSeconds) {
+      return [
+        ...segments.map((cue, index) => ({ cue, index, track: '主字幕' })),
+        ...secondarySegments.map((cue, index) => ({ cue, index, track: '第二语言' }))
+      ].filter(({ cue }) => Number(cue.start) + offsetSeconds < -1e-9);
+    }
+
+    function hasInvalidAppliedOffset() {
+      return offsetAffectedCues(appliedOffsetSeconds).length > 0;
+    }
+
+    function showOffsetAffected(affected, offsetSeconds) {
+      offsetAffected.replaceChildren();
+      offsetAffected.hidden = !affected.length;
+      for (const { cue, index, track } of affected) {
+        const item = document.createElement('li');
+        const shiftedStart = Number(cue.start) + offsetSeconds;
+        item.textContent = `${track}第 ${index + 1} 条（原起点 ${Number(cue.start).toFixed(3)} 秒，偏移后 ${shiftedStart.toFixed(3)} 秒）：${String(cue.text).replaceAll('\n', ' / ')}`;
+        offsetAffected.append(item);
+      }
+    }
+
+    function applyOffset(seconds) {
+      const affected = offsetAffectedCues(seconds);
+      if (affected.length) {
+        showOffsetAffected(affected, seconds);
+        offsetStatus.textContent = '无法应用：提前后会出现负时间。请调整偏移；字幕不会被删除或截短。';
+        offsetStatus.classList.add('error');
+        return false;
+      }
+      appliedOffsetSeconds = seconds;
+      showOffsetAffected([], seconds);
+      offsetStatus.textContent = `当前已应用偏移：${Math.round(seconds * 1000)} 毫秒。`;
+      offsetStatus.classList.remove('error');
+      clearMontageResults();
+      updateMontageControls();
+      updatePreview();
+      quoteClipResults.replaceChildren();
+      renderQuoteClips();
+      chapterRequestToken += 1;
+      chapterBusy = false;
+      clearChapterExports();
+      renderChapterList();
+      updateExportControls();
+      scheduleProjectSave();
+      return true;
+    }
+
+    function restoreOffset(seconds) {
+      const value = Number(seconds);
+      appliedOffsetSeconds = Number.isFinite(value) ? value : 0;
+      offsetInput.value = String(Math.round(appliedOffsetSeconds * 1000));
+      updateAppliedOffsetStatus();
+    }
+
+    function updateAppliedOffsetStatus() {
+      const affected = offsetAffectedCues(appliedOffsetSeconds);
+      if (affected.length) {
+        showOffsetAffected(affected, appliedOffsetSeconds);
+        offsetStatus.textContent = '当前偏移会产生负时间。请调整偏移并应用后再导出；字幕不会被删除或截短。';
+        offsetStatus.classList.add('error');
+      } else {
+        showOffsetAffected([], appliedOffsetSeconds);
+        offsetStatus.textContent = `当前已应用偏移：${Math.round(appliedOffsetSeconds * 1000)} 毫秒。`;
+        offsetStatus.classList.remove('error');
+      }
+    }
+
+    function updateOffsetDraftStatus() {
+      const milliseconds = offsetInput.valueAsNumber;
+      if (!Number.isFinite(milliseconds)) {
+        offsetStatus.textContent = '请输入有效的毫秒偏移值。当前预览仍使用已应用偏移。';
+        offsetStatus.classList.add('error');
+        showOffsetAffected([], 0);
+        return;
+      }
+      const seconds = milliseconds / 1000;
+      const affected = offsetAffectedCues(seconds);
+      if (affected.length) {
+        showOffsetAffected(affected, seconds);
+        offsetStatus.textContent = `待应用 ${milliseconds} 毫秒会产生负时间；当前预览仍使用 ${Math.round(appliedOffsetSeconds * 1000)} 毫秒。请调整偏移，字幕不会被删除或截短。`;
+        offsetStatus.classList.add('error');
+        return;
+      }
+      showOffsetAffected([], seconds);
+      offsetStatus.textContent = `待应用 ${milliseconds} 毫秒；当前预览仍使用 ${Math.round(appliedOffsetSeconds * 1000)} 毫秒。`;
+      offsetStatus.classList.remove('error');
     }
 
     function currentStyle() {
@@ -2443,9 +2541,9 @@
       await restoreAudioDuckingSettings(project);
       if (token !== projectLoadToken) return;
       document.querySelector('#projectName').value = project.name;
-      document.querySelector('#offset').value = project.offset;
       segments = project.segments;
       restoreBilingualProject(project);
+      restoreOffset(project.offset);
       chapters = project.chapters || [];
       applyStyle(project.style);
       restoreProjectReframe(project.reframe);
@@ -2713,10 +2811,11 @@
         input.setAttribute('aria-label', `${secondary ? '第二语言' : ''}第 ${index + 1} 条字幕${label}时间（秒）`);
         input.addEventListener('input', () => {
           cue[field] = input.value === '' ? 0 : Number(input.value);
+          updateAppliedOffsetStatus();
           if (!secondary) {
             clearReplacePreview(); clearMontageResults(); refreshCaptionSearch(); updateMontageControls();
           }
-          updatePreview(); scheduleProjectSave();
+          updateExportControls(); updatePreview(); scheduleProjectSave();
         });
         wrapper.append(input); times.append(wrapper);
       }
@@ -2725,6 +2824,7 @@
       text.setAttribute('aria-label', `${secondary ? '第二语言' : ''}第 ${index + 1} 条字幕文本`);
       text.addEventListener('input', () => {
         cue.text = text.value;
+        updateAppliedOffsetStatus();
         if (!secondary) {
           clearReplacePreview(); clearMontageResults(); refreshCaptionSearch(); updateExportControls(); updateMontageControls();
         }
@@ -2900,7 +3000,9 @@
       montageExportButton.textContent = montageExportBusy ? '正在导出精华视频…' : '导出精华视频和字幕';
       montagePreRoll.disabled = !videoName || montageExportBusy;
       montagePostRoll.disabled = !videoName || montageExportBusy;
-      document.querySelector('#offset').disabled = montageExportBusy;
+      offsetInput.disabled = montageExportBusy;
+      applyOffsetButton.disabled = montageExportBusy;
+      resetOffsetButton.disabled = montageExportBusy;
       montageSummary.textContent = count
         ? `已选 ${count} 条字幕，按原视频顺序排列；合并后共 ${ranges.length} 段，预计总时长 ${total.toFixed(2)} 秒。`
         : '先导入视频和字幕，再勾选想保留的句子。';
@@ -3123,6 +3225,7 @@
     });
 
     function render() {
+      updateAppliedOffsetStatus();
       document.querySelector('#count').textContent = secondarySegments.length ? `· 主字幕 ${segments.length} 条 / 第二语言 ${secondarySegments.length} 条` : (segments.length ? `· ${segments.length} 条` : '');
       realignSubtitlesButton.disabled = !segments.length || !secondarySegments.length;
       if (secondarySegments.length) {
@@ -3144,11 +3247,11 @@
           const start = document.createElement('input');
           start.type = 'number'; start.min = '0'; start.step = '0.01'; start.value = Number(segment.start).toFixed(2);
           start.setAttribute('aria-label', `第 ${index + 1} 条字幕开始时间（秒）`);
-          start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
+          start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); updateAppliedOffsetStatus(); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); updateExportControls(); scheduleProjectSave(); });
           const end = document.createElement('input');
           end.type = 'number'; end.min = '0'; end.step = '0.01'; end.value = Number(segment.end).toFixed(2);
           end.setAttribute('aria-label', `第 ${index + 1} 条字幕结束时间（秒）`);
-          end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
+          end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); updateAppliedOffsetStatus(); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); updateExportControls(); scheduleProjectSave(); });
           const text = document.createElement('textarea'); text.value = segment.text;
           text.setAttribute('aria-label', `第 ${index + 1} 条字幕文本`);
           text.addEventListener('input', () => { segment.text = text.value; clearMontageResults(); clearReplacePreview(); updateExportControls(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
@@ -3175,8 +3278,9 @@
       updateTranslationControls();
       const hasSubtitles = visibleSubtitleCues().some(item => String(item.text).trim());
       const previewPending = Boolean(retimePreview);
-      exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending;
-      exportVideoButton.disabled = !videoName || videoExportBusy || previewPending;
+      const invalidOffset = hasInvalidAppliedOffset();
+      exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending || invalidOffset;
+      exportVideoButton.disabled = !videoName || videoExportBusy || previewPending || invalidOffset;
       exportVideoButton.textContent = hasSubtitles ? '导出带字幕视频' : '导出视频';
       exportSrtButton.textContent = subtitleMode.value === 'bilingual' ? '导出合并双语 SRT' : '导出 SRT 字幕';
     }
@@ -3211,9 +3315,9 @@
         await restoreAudioDuckingSettings(project);
         if (token !== projectLoadToken) return;
         document.querySelector('#projectName').value = project.name || result.name.replace(/\.[^.]+$/, '');
-        document.querySelector('#offset').value = project.offset;
         segments = project.segments;
         restoreBilingualProject(project);
+        restoreOffset(project.offset);
         chapters = project.chapters || [];
         applyStyle(project.style);
         restoreProjectReframe(project.reframe);
@@ -3413,13 +3517,18 @@
       video.currentTime = Number(gifStartRange.value);
       video.play().catch(() => report('无法播放所选片段，请检查浏览器媒体解码支持。', true));
     });
-    document.querySelector('#offset').addEventListener('input', () => {
-      clearMontageResults();
-      updateMontageControls();
-      updatePreview();
-      quoteClipResults.replaceChildren();
-      renderQuoteClips();
-      scheduleProjectSave();
+    offsetInput.addEventListener('input', updateOffsetDraftStatus);
+    applyOffsetButton.addEventListener('click', () => {
+      const milliseconds = offsetInput.valueAsNumber;
+      if (!Number.isFinite(milliseconds)) {
+        updateOffsetDraftStatus();
+        return;
+      }
+      applyOffset(milliseconds / 1000);
+    });
+    resetOffsetButton.addEventListener('click', () => {
+      offsetInput.value = '0';
+      applyOffset(0);
     });
     for (const control of Object.values(styleControls)) {
       control.addEventListener('input', () => {

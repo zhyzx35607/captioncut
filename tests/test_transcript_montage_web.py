@@ -38,6 +38,18 @@ def test_web_montage_exports_video_and_remapped_subtitles(tmp_path):
         with urllib.request.urlopen(request, timeout=45) as response:
             return json.load(response)
 
+    def post_error(path, value):
+        request = urllib.request.Request(
+            base + path,
+            json.dumps(value).encode(),
+            {"Content-Type": "application/json"},
+        )
+        try:
+            urllib.request.urlopen(request, timeout=45)
+        except urllib.error.HTTPError as error:
+            return error.code, json.load(error)
+        raise AssertionError(f"{path} 应拒绝会产生负起点的字幕偏移")
+
     def fetch(path):
         with urllib.request.urlopen(base + path, timeout=10) as response:
             return response.read()
@@ -67,11 +79,41 @@ def test_web_montage_exports_video_and_remapped_subtitles(tmp_path):
         with urllib.request.urlopen(upload, timeout=10) as response:
             video = json.load(response)["video"]
 
-        cues = [
+        original_cues = [
             {"start": 0.2, "end": 0.6, "text": "第一句"},
             {"start": 0.9, "end": 1.3, "text": "第二句"},
             {"start": 1.8, "end": 2.2, "text": "第三句"},
             {"start": 0.1, "end": 0.2, "text": "偏移后位于视频外的未选字幕"},
+        ]
+        status, payload = post_error("/api/transcript-montage/export", {
+            "video": video,
+            "segments": original_cues,
+            "selected_indices": [2, 0, 1],
+            "offset": -0.3,
+        })
+        assert status == 400
+        assert "第 1 条主字幕偏移后起点不能小于 0 秒" in payload["error"]
+
+        unselected_negative_cues = [
+            {"start": 0.3, "end": 0.6, "text": "第一句"},
+            {"start": 0.9, "end": 1.3, "text": "第二句"},
+            {"start": 1.8, "end": 2.2, "text": "第三句"},
+            {"start": 0.1, "end": 0.2, "text": "偏移后位于视频外的未选字幕"},
+        ]
+        status, payload = post_error("/api/transcript-montage/export", {
+            "video": video,
+            "segments": unselected_negative_cues,
+            "selected_indices": [2, 0, 1],
+            "offset": -0.3,
+        })
+        assert status == 400
+        assert "第 4 条主字幕偏移后起点不能小于 0 秒" in payload["error"]
+
+        cues = [
+            {"start": 0.3, "end": 0.6, "text": "第一句"},
+            {"start": 0.9, "end": 1.3, "text": "第二句"},
+            {"start": 1.8, "end": 2.2, "text": "第三句"},
+            {"start": 0.7, "end": 0.8, "text": "不会进入成片的未选字幕"},
         ]
         result = post("/api/transcript-montage/export", {
             "video": video,

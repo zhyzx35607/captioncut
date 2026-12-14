@@ -122,6 +122,21 @@ captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
 
 两处锚点的偏移量相同时，双点映射等价于整体平移。比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，就会将全轨字幕统一延后 1 秒。
 
+## 毫秒级校准字幕偏移
+
+若整条字幕固定地早于或晚于画面，在字幕偏移校准控件中以毫秒微调：正值让字幕延后，负值让字幕提前。它只对全轨做统一平移；若误差会随时间逐渐变化，请使用上节的双点校正。点击“应用偏移”后，预览和导出会使用该偏移；点击“重置偏移”可恢复为 0。若负向偏移会让任一字幕起点早于 0 秒，应用会被拒绝，并列出受影响的字幕，不会删除或截短字幕。若导出时设置了视频片段范围，字幕仍按现有导出规则裁切到该范围；裁剪范围与整体偏移是独立处理。校准只修改当前项目中的字幕时间，导入的原始 SRT 文件不会被覆盖。
+
+端到端浏览器冒烟测试会自动生成带时间标记的双语素材，通过真实浏览器检查预览、偏移与 SRT 导出，并保存截图和导出文件作为证据。测试需要项目开发依赖、可运行的 Playwright Chromium，以及 FFmpeg/ffprobe。已有与当前 Playwright 版本匹配的浏览器缓存可直接复用；仅在浏览器缺失时按[开发检查](#开发检查)安装。以下命令将开发环境和证据放在临时目录：
+
+```bash
+export TMPDIR="${TMPDIR:-/tmp}"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
+export UV_CACHE_DIR="$TMPDIR/uv-cache"
+uv sync --locked --group dev
+source "$TMPDIR/venv/bin/activate"
+python3 scripts/smoke_subtitle_sync.py --output-dir "$TMPDIR/subtitle-sync-evidence"
+```
+
 ## 翻译字幕并预览双语效果
 
 翻译需要联网。网页会在发送字幕前提示并要求确认；只有字幕文本会发送到 MyMemory，视频不会发送给该服务。服务可能暂时不可用或达到额度限制。

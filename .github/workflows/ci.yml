@@ -2,9 +2,11 @@ name: CaptionCut 安装与导出 CI
 
 on:
   push:
+    branches:
+      - main
   pull_request:
     branches:
-      - "**"
+      - main
 
 permissions:
   contents: read
@@ -12,7 +14,7 @@ permissions:
 jobs:
   install-and-export:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,6 +25,7 @@ jobs:
         run: |
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
+          echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
         run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
       - name: 创建干净环境并安装软件包
@@ -39,6 +42,19 @@ jobs:
               print(f"Playwright Chromium {browser.version} 已启动")
               browser.close()
           PY
+      - name: 运行字幕同步校准冒烟测试
+        run: uv run python scripts/smoke_subtitle_sync.py --output-dir "$RUNNER_TEMP/subtitle-sync-evidence"
+      - name: 上传字幕同步校准证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subtitle-sync-evidence
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/subtitle-sync-evidence/*.png
+            ${{ runner.temp }}/subtitle-sync-evidence/*.srt
+            ${{ runner.temp }}/subtitle-sync-evidence/*.mp4
+            ${{ runner.temp }}/subtitle-sync-evidence/validation.json
       - name: 检查命令行入口
         run: |
           uv run python -m compileall -q src/captioncut
@@ -117,3 +133,5 @@ jobs:
         run: uv run pytest -q tests/test_subtitles.py tests/test_subtitle_translation*.py
       - name: 运行竖屏裁切端到端冒烟测试
         run: uv run pytest -q tests/test_vertical_reframe_smoke.py
+      - name: 运行字幕校准边界与端到端回归测试
+        run: uv run pytest -q tests/test_web.py tests/test_bilingual_web.py tests/test_transcript_montage_web.py

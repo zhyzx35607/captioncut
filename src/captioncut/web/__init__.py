@@ -194,6 +194,19 @@ def _shifted(cues, offset: float):
     return shift_cues(cues, offset)
 
 
+def _validate_subtitle_offset(data: Mapping[str, object], offset: float) -> None:
+    tracks = (
+        ("segments", "主字幕"),
+        ("secondary_segments", "第二语言字幕"),
+    )
+    for field, label in tracks:
+        if field not in data:
+            continue
+        for index, cue in enumerate(_project_segments(data[field]), 1):
+            if cue["start"] + offset < -1e-9:
+                raise ValueError(f"第 {index} 条{label}偏移后起点不能小于 0 秒")
+
+
 def _clip_to_srt(cues, start: float | None, end: float | None):
     return clip_cues(cues, 0.0 if start is None else start, end)
 
@@ -726,7 +739,9 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         cues = track.visible_cues(data.get("subtitle_mode", "bilingual"))
                     else:
                         cues = _segments(data.get("segments", []))
-                    cues = _shifted(cues, _seconds(data.get("offset"), "字幕偏移", 0) or 0)
+                    offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
+                    _validate_subtitle_offset(data, offset)
+                    cues = _shifted(cues, offset)
                     fade_in = _seconds(data.get("audio_fade_in"), "淡入时长", 0) or 0
                     fade_out = _seconds(data.get("audio_fade_out"), "淡出时长", 0) or 0
                     ducking_options: dict[str, object] = {}
@@ -1023,10 +1038,9 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 if parsed.path == "/api/subtitle-chapters/generate":
                     data = self._body_json()
                     video = self._video(data.get("video"))
-                    cues = _shifted(
-                        _segments(data.get("segments", [])),
-                        _seconds(data.get("offset"), "字幕偏移", 0) or 0,
-                    )
+                    offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
+                    _validate_subtitle_offset(data, offset)
+                    cues = _shifted(_segments(data.get("segments", [])), offset)
                     markers = data.get("markers")
                     if markers is not None and not isinstance(markers, list):
                         raise TypeError("章节时间点列表格式无效")
@@ -1043,10 +1057,9 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     video = self._video(data.get("video"))
                     duration = probe_video(video).duration
                     chapters = normalize_segments(data.get("chapters", []), duration)
-                    cues = _shifted(
-                        _segments(data.get("segments", [])),
-                        _seconds(data.get("offset"), "字幕偏移", 0) or 0,
-                    )
+                    offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
+                    _validate_subtitle_offset(data, offset)
+                    cues = _shifted(_segments(data.get("segments", [])), offset)
                     batch_id = secrets.token_hex(4)
                     output_dir = projects / batch_id
                     results = export_segments(
@@ -1082,6 +1095,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     if not isinstance(selected_indices, list) or not selected_indices:
                         raise ValueError("请先勾选要保留的字幕片段")
                     offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
+                    _validate_subtitle_offset(data, offset)
                     cues = [
                         {"start": row["start"] + offset, "end": row["end"] + offset, "text": str(row["text"])}
                         for row in rows
@@ -1116,6 +1130,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     video = self._video(data.get("video"))
                     duration = ffprobe_duration(video)
                     offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
+                    _validate_subtitle_offset(data, offset)
                     source_cues = _shifted(_segments(data.get("segments")), offset)
                     raw_clips = data.get("clips")
                     if not isinstance(raw_clips, list) or not raw_clips:
@@ -1240,10 +1255,9 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     ratio = data.get("aspect_ratio")
                     if parsed.path == "/api/reframe/export" and ratio not in ASPECT_RATIOS:
                         raise ValueError("输出比例请选择 9:16、1:1 或保留原比例")
-                    cues = _shifted(
-                        _segments(data.get("segments", [])),
-                        _seconds(data.get("offset"), "字幕偏移", 0) or 0,
-                    )
+                    offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
+                    _validate_subtitle_offset(data, offset)
+                    cues = _shifted(_segments(data.get("segments", [])), offset)
                     start = _seconds(data.get("start"), "裁剪起点")
                     end = _seconds(data.get("end"), "裁剪终点")
                     if start is not None and start < 0:
@@ -1303,7 +1317,9 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         cues = track.visible_cues(data.get("subtitle_mode", "bilingual"))
                     else:
                         cues = _segments(data.get("segments"))
-                    cues = _shifted(cues, _seconds(data.get("offset"), "字幕偏移", 0) or 0)
+                    offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
+                    _validate_subtitle_offset(data, offset)
+                    cues = _shifted(cues, offset)
                     if parsed.path == "/api/subtitles/export" and not cues:
                         raise ValueError("至少需要一条有文字内容的字幕")
                     start = _seconds(data.get("start"), "裁剪起点")
