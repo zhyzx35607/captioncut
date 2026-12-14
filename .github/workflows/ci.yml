@@ -2,9 +2,11 @@ name: CaptionCut 安装与导出 CI
 
 on:
   push:
+    branches:
+      - main
   pull_request:
     branches:
-      - "**"
+      - main
 
 permissions:
   contents: read
@@ -12,7 +14,7 @@ permissions:
 jobs:
   install-and-export:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,7 +23,12 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: 将工具环境放入临时目录
         run: |
+          mkdir -p "$RUNNER_TEMP/captioncut-tmp"
+          echo "TMPDIR=$RUNNER_TEMP/captioncut-tmp" >> "$GITHUB_ENV"
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
+          echo "PYTHONPYCACHEPREFIX=$RUNNER_TEMP/python-cache" >> "$GITHUB_ENV"
+          echo "PYTEST_ADDOPTS=-o cache_dir=$RUNNER_TEMP/pytest-cache" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
         run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
@@ -117,3 +124,47 @@ jobs:
         run: uv run pytest -q tests/test_subtitles.py tests/test_subtitle_translation*.py
       - name: 运行竖屏裁切端到端冒烟测试
         run: uv run pytest -q tests/test_vertical_reframe_smoke.py
+      - name: 使用首次导出样例烧录中文字幕并验证成片
+        run: |
+          uv run python examples/first-export/generate_sample.py \
+            --output "$RUNNER_TEMP/captioncut-first-export.mp4" \
+            --subtitles "$RUNNER_TEMP/captioncut-first-export.srt"
+          uv run captioncut render "$RUNNER_TEMP/captioncut-first-export.mp4" \
+            --subtitles "$RUNNER_TEMP/captioncut-first-export.srt" \
+            --output "$RUNNER_TEMP/captioncut-first-export-captioned.mp4" \
+            --srt-output "$RUNNER_TEMP/captioncut-first-export-captioned.srt" \
+            --start 1 --end 6 --font-size 36
+          uv run python - "$RUNNER_TEMP" <<'PY'
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          from captioncut.subtitles import clip_cues, read_srt, serialize_srt
+
+          work_dir = Path(sys.argv[1])
+          output = work_dir / "captioncut-first-export-captioned.mp4"
+          result = subprocess.run(
+              ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height",
+               "-show_entries", "format=duration", "-of", "json", str(output)],
+              check=True, capture_output=True, text=True,
+          )
+          metadata = json.loads(result.stdout)
+          video = next(stream for stream in metadata["streams"] if stream["codec_type"] == "video")
+          duration = float(metadata["format"]["duration"])
+          assert video["codec_name"] == "h264", video
+          assert (video["width"], video["height"]) == (960, 540), video
+          assert abs(duration - 5) < 0.2, f"导出时长错误：{duration:.3f} 秒"
+          assert any(stream["codec_type"] == "audio" for stream in metadata["streams"])
+          source_cues = read_srt(work_dir / "captioncut-first-export.srt")
+          exported_cues = read_srt(work_dir / "captioncut-first-export-captioned.srt")
+          assert serialize_srt(exported_cues) == serialize_srt(clip_cues(source_cues, 1, 6))
+          subprocess.run(["ffmpeg", "-v", "error", "-i", str(output), "-f", "null", "-"], check=True)
+          print(f"首次导出可完整解码：{video['width']}×{video['height']}，{duration:.3f} 秒，含音轨和裁切后中文字幕")
+          PY
+      - name: 运行字幕校准恢复浏览器冒烟测试
+        env:
+          CAPTIONCUT_SMOKE_ARTIFACT_DIR: ${{ runner.temp }}/captioncut-calibration-smoke
+        run: uv run bash scripts/smoke_calibration_recovery.sh
+      - name: 运行完整回归测试
+        run: uv run pytest -q --basetemp "$RUNNER_TEMP/captioncut-pytest"

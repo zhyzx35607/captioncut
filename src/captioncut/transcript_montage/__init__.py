@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from .._ffmpeg import missing_ffmpeg_message
 from ..subtitles import SubtitleCue, write_srt
 from ..video.render import ffprobe_duration
 
@@ -149,7 +150,7 @@ def create_plan(
 def _binary(name: str) -> str:
     binary = shutil.which(name)
     if binary is None:
-        raise MontageError(f"找不到 {name}，请先安装 FFmpeg 并确保它在 PATH 中。")
+        raise MontageError(missing_ffmpeg_message(name))
     return binary
 
 

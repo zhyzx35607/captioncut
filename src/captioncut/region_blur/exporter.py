@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .._ffmpeg import missing_ffmpeg_message
 from ..video.render import VideoError
 
 
@@ -42,7 +43,7 @@ class _VideoInfo:
 def _binary(name: str) -> str:
     executable = shutil.which(name)
     if executable is None:
-        raise RegionBlurError(f"找不到 {name}，请先安装 FFmpeg 并确保它在 PATH 中。")
+        raise RegionBlurError(missing_ffmpeg_message(name))
     return executable
 
 

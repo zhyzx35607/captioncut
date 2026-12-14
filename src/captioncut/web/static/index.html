@@ -15,6 +15,11 @@
     .feature-link { padding:7px 10px; border:1px solid var(--line); border-radius:7px; color:var(--accent); font-size:13px; font-weight:650; text-decoration:none; }
     .feature-link:hover { background:#edf7f2; }
     main { max-width:1280px; margin:auto; padding:22px; }
+    .first-run { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:18px; margin-bottom:16px; padding:20px; border:1px solid #b7d8c8; border-radius:12px; background:#edf7f2; }
+    .first-run[hidden] { display:none; }
+    .first-run h1 { margin:0 0 7px; font-size:20px; }
+    .first-run p { max-width:790px; margin:4px 0; color:var(--muted); font-size:14px; }
+    .first-run .first-run-steps { color:var(--ink); }
     .toolbar,.settings { display:flex; flex-wrap:wrap; align-items:end; gap:12px; padding:15px; background:white; border:1px solid var(--line); border-radius:12px; }
     .toolbar label,.settings label,.clip label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
     input,button { font:inherit; }
@@ -281,6 +286,15 @@
 <body>
   <header><div class="brand">Caption<span>Cut</span></div><a class="feature-link" href="#verticalReframe">横屏转竖屏</a><div style="color:#64716a;font-size:13px">本地视频剪辑工作台</div></header>
   <main>
+    <section class="first-run" id="firstRunExample" aria-labelledby="firstRunTitle">
+      <div>
+        <h1 id="firstRunTitle">用一个示例，完成第一次导出</h1>
+        <p>无需准备素材，体验示例将载入 8 秒视频和简体中文字幕。</p>
+        <p class="first-run-steps">修改一句字幕 → 点击「定位预览」→ 导出 SRT 或带字幕视频。</p>
+        <p id="exampleMessage" aria-live="polite">全程本地生成，不联网、不下载模型；需要本机已安装 FFmpeg。</p>
+      </div>
+      <button id="loadExample" class="primary" type="button">体验示例</button>
+    </section>
     <section class="toolbar" aria-label="导入素材">
       <label>选择本地视频<input id="videoFile" type="file" accept="video/*"></label>
       <label>导入主字幕 SRT<input id="subtitleFile" type="file" accept=".srt,application/x-subrip"></label>
@@ -656,6 +670,9 @@
     </section>
   </main>
   <script>
+    const firstRunExample = document.querySelector('#firstRunExample');
+    const loadExampleButton = document.querySelector('#loadExample');
+    const exampleMessage = document.querySelector('#exampleMessage');
     const videoInput = document.querySelector('#videoFile');
     const subtitleInput = document.querySelector('#subtitleFile');
     const secondarySubtitleInput = document.querySelector('#secondarySubtitleFile');
@@ -800,7 +817,6 @@
     let audioInfoError = '';
     let audioInfoToken = 0;
     let audioTracks = [];
-    let audioTracksToken = 0;
     let backgroundMusic = '';
     let backgroundMusicDisplayName = '';
     let backgroundMusicBusy = false;
@@ -1051,32 +1067,40 @@
       updateAudioDuckingControls();
     }
 
-    async function loadAudioTracks(videoKey, preferredIndex = 0) {
-      const token = ++audioTracksToken;
-      audioTracks = [];
-      duckVoiceTrack.replaceChildren(new Option('正在读取音轨…', ''));
-      duckVoiceTrack.disabled = true;
-      duckAmountDb.disabled = true;
-      duckRecoverySeconds.disabled = true;
-      clearAudioDuckingPreview();
+    async function readAudioTracks(videoKey) {
       try {
         const result = await request(`/api/audio-tracks?video=${encodeURIComponent(videoKey)}`);
-        if (token !== audioTracksToken || videoKey !== videoName) return;
-        audioTracks = (result.tracks || []).map(track => ({ ...track, index: Number(track.index) }));
-        duckVoiceTrack.replaceChildren(...audioTracks.map(track => new Option(track.label, String(track.index))));
-        if (!audioTracks.length) duckVoiceTrack.add(new Option('未检测到音轨', ''));
-        const preferred = Number(preferredIndex);
-        duckVoiceTrack.value = audioTracks.some(track => track.index === preferred)
-          ? String(preferred)
-          : (audioTracks.length ? String(audioTracks[0].index) : '');
-        updateAudioDuckingControls();
+        return {
+          tracks: (result.tracks || []).map(track => ({ ...track, index: Number(track.index) })),
+          error: ''
+        };
       } catch (error) {
-        if (token !== audioTracksToken || videoKey !== videoName) return;
-        duckVoiceTrack.replaceChildren(new Option('读取音轨失败', ''));
-        audioTracks = [];
-        updateAudioDuckingControls();
-        audioDuckingSummary.textContent = `无法读取音轨：${error.message}`;
+        return { tracks: [], error: error.message };
       }
+    }
+
+    function applyAudioDuckingSettings(project, audioTrackState) {
+      duckAmountDb.value = project.duck_amount_db ?? 12;
+      duckRecoverySeconds.value = project.duck_recovery_seconds ?? 0.6;
+      ++backgroundMusicUploadToken;
+      backgroundMusicBusy = false;
+      backgroundMusicFile.value = '';
+      backgroundMusic = project.music || '';
+      backgroundMusicDisplayName = project.music_name || '';
+      musicVolume.value = project.music_volume ?? 1;
+      musicFadeIn.value = project.music_fade_in ?? 0;
+      musicFadeOut.value = project.music_fade_out ?? 0;
+      audioTracks = audioTrackState.tracks;
+      duckVoiceTrack.replaceChildren(...audioTracks.map(track => new Option(track.label, String(track.index))));
+      if (!audioTracks.length) {
+        duckVoiceTrack.add(new Option(audioTrackState.error ? '读取音轨失败' : '未检测到音轨', ''));
+      }
+      const preferred = Number(project.duck_voice_track ?? 0);
+      duckVoiceTrack.value = audioTracks.some(track => track.index === preferred)
+        ? String(preferred)
+        : (audioTracks.length ? String(audioTracks[0].index) : '');
+      clearAudioDuckingPreview();
+      if (audioTrackState.error) audioDuckingSummary.textContent = `无法读取音轨：${audioTrackState.error}`;
     }
 
     audioDuckingPreviewButton.addEventListener('click', async () => {
@@ -2389,20 +2413,6 @@
       };
     }
 
-    async function restoreAudioDuckingSettings(project) {
-      duckAmountDb.value = project.duck_amount_db ?? 12;
-      duckRecoverySeconds.value = project.duck_recovery_seconds ?? 0.6;
-      ++backgroundMusicUploadToken;
-      backgroundMusicBusy = false;
-      backgroundMusicFile.value = '';
-      backgroundMusic = project.music || '';
-      backgroundMusicDisplayName = project.music_name || '';
-      musicVolume.value = project.music_volume ?? 1;
-      musicFadeIn.value = project.music_fade_in ?? 0;
-      musicFadeOut.value = project.music_fade_out ?? 0;
-      await loadAudioTracks(videoName, project.duck_voice_track ?? 0);
-    }
-
     function restoreProjectReframe(settings) {
       const state = window.captionCutCropState;
       state.pendingReframe = settings || { aspect_ratio: '9:16', mode: 'crop', horizontal: 50, vertical: 50 };
@@ -2437,15 +2447,15 @@
       }
       const project = await request(`/api/project?video=${encodeURIComponent(videoKey)}`);
       if (token !== projectLoadToken) return;
+      const audioTrackState = await readAudioTracks(project.video);
+      if (token !== projectLoadToken) return;
       videoName = project.video;
       clearAudioFadePreview();
       segments = [];
       secondarySegments = [];
       subtitlePairs = {};
       resetChapters();
-      clearAudioDuckingPreview();
-      await restoreAudioDuckingSettings(project);
-      if (token !== projectLoadToken) return;
+      applyAudioDuckingSettings(project, audioTrackState);
       document.querySelector('#projectName').value = project.name;
       document.querySelector('#offset').value = project.offset;
       segments = project.segments;
@@ -2476,6 +2486,7 @@
 
     function resetChapters() {
       chapterRequestToken += 1;
+      chapterBusy = false;
       chapters = [];
       chapterPreviewEnd = 0;
       clearChapterExports();
@@ -2697,8 +2708,10 @@
       } catch (error) {
         if (requestToken === chapterRequestToken) report(error.message, true);
       } finally {
-        chapterBusy = false;
-        renderChapterList();
+        if (requestToken === chapterRequestToken) {
+          chapterBusy = false;
+          renderChapterList();
+        }
       }
     }
 
@@ -3130,6 +3143,7 @@
     });
 
     function render() {
+      firstRunExample.hidden = Boolean(videoName);
       document.querySelector('#count').textContent = secondarySegments.length ? `· 主字幕 ${segments.length} 条 / 第二语言 ${secondarySegments.length} 条` : (segments.length ? `· ${segments.length} 条` : '');
       realignSubtitlesButton.disabled = !segments.length || !secondarySegments.length;
       if (secondarySegments.length) {
@@ -3188,6 +3202,33 @@
       exportSrtButton.textContent = subtitleMode.value === 'bilingual' ? '导出合并双语 SRT' : '导出 SRT 字幕';
     }
 
+    loadExampleButton.addEventListener('click', async () => {
+      let token = ++projectLoadToken;
+      loadExampleButton.disabled = true;
+      loadExampleButton.textContent = '正在准备示例…';
+      loadExampleButton.setAttribute('aria-busy', 'true');
+      exampleMessage.textContent = '正在本机生成示例视频并载入中文字幕，首次准备可能需要几秒钟。';
+      report('正在准备体验示例…');
+      try {
+        const result = await request('/api/example', {
+          method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}'
+        });
+        if (token !== projectLoadToken) return;
+        token = projectLoadToken + 1;
+        await openProject(result.video, result.url);
+        if (token !== projectLoadToken) return;
+        report('体验示例已就绪：修改右侧字幕，点击“定位预览”，再导出 SRT 字幕或带字幕视频。');
+      } catch (error) {
+        if (token !== projectLoadToken) return;
+        exampleMessage.textContent = error.message;
+        report(error.message, true);
+      } finally {
+        loadExampleButton.disabled = false;
+        loadExampleButton.textContent = '体验示例';
+        loadExampleButton.removeAttribute('aria-busy');
+      }
+    });
+
     videoInput.addEventListener('change', async () => {
       const file = videoInput.files[0];
       if (!file) return;
@@ -3204,6 +3245,8 @@
         if (token !== projectLoadToken) return;
         const project = await request(`/api/project?video=${encodeURIComponent(result.video)}`);
         if (token !== projectLoadToken) return;
+        const audioTrackState = await readAudioTracks(project.video);
+        if (token !== projectLoadToken) return;
         videoName = result.video;
         clearAudioFadePreview();
         segments = [];
@@ -3215,8 +3258,7 @@
         gifEndRange.value = '0';
         updateGifControls();
         clearGifResult();
-        await restoreAudioDuckingSettings(project);
-        if (token !== projectLoadToken) return;
+        applyAudioDuckingSettings(project, audioTrackState);
         document.querySelector('#projectName').value = project.name || result.name.replace(/\.[^.]+$/, '');
         document.querySelector('#offset').value = project.offset;
         segments = project.segments;
@@ -3408,8 +3450,10 @@
       } catch (error) {
         if (requestToken === chapterRequestToken) report(error.message, true);
       } finally {
-        chapterBusy = false;
-        renderChapterList();
+        if (requestToken === chapterRequestToken) {
+          chapterBusy = false;
+          renderChapterList();
+        }
       }
     });
     gifStartRange.addEventListener('input', () => syncGifRange('start'));

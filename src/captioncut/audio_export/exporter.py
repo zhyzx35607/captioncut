@@ -12,6 +12,8 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Literal
 
+from .._ffmpeg import missing_ffmpeg_message
+
 AudioFormat = Literal["wav", "mp3", "aac"]
 
 
@@ -55,7 +57,7 @@ def _audio_duration(info: dict[str, object]) -> float:
 def _binary(name: str) -> str:
     executable = shutil.which(name)
     if executable is None:
-        raise AudioExportError(f"找不到 {name}，请先安装 FFmpeg 并确保它在 PATH 中。")
+        raise AudioExportError(missing_ffmpeg_message(name))
     return executable
 
 

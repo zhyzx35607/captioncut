@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
+from .._ffmpeg import missing_ffmpeg_message
 from ..audio_fade import AudioFadeError, audio_fade_filter
 from ..audio_ducking import AudioDuckingError, audio_ducking_graph, probe_audio_streams
 from ..subtitle_styles import normalize_style
@@ -29,7 +30,7 @@ class _VideoSize(NamedTuple):
 def _binary(name: str) -> str:
     binary = shutil.which(name)
     if binary is None:
-        raise VideoError(f"找不到 {name}，请先安装 FFmpeg 并确保它在 PATH 中。")
+        raise VideoError(missing_ffmpeg_message(name))
     return binary
 
 

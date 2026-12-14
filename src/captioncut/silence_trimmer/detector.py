@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from os import PathLike
 from pathlib import Path
 
+from .._ffmpeg import missing_ffmpeg_message
 from ..audio_export import AudioExportError, audio_duration
 from ..video.render import (
     AudioDuckingError,
@@ -152,7 +153,7 @@ def export_kept_segments(
 def _ffmpeg() -> str:
     executable = shutil.which("ffmpeg")
     if executable is None:
-        raise VideoError("找不到 ffmpeg，请先安装 FFmpeg 并确保它在 PATH 中。")
+        raise VideoError(missing_ffmpeg_message("ffmpeg"))
     return executable
 
 

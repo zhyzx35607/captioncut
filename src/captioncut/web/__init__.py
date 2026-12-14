@@ -56,6 +56,7 @@ from ..vertical_reframe import (
     probe_video,
 )
 from ..video.render import VideoError, ffprobe_duration, render_video
+from .example import EXAMPLE_PROJECT_NAME, EXAMPLE_VIDEO_NAME, example_cues, generate_example
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 _AUDIO_SUFFIXES = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus", ".wma"}
@@ -320,6 +321,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
     projects.mkdir(parents=True, exist_ok=True)
     project_state.mkdir(parents=True, exist_ok=True)
     state_lock = threading.Lock()
+    example_lock = threading.Lock()
     trajectory_lock = threading.Lock()
     trajectory_cache: dict[Path, tuple[int, int, ReframeTrajectory]] = {}
 
@@ -652,6 +654,31 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
             try:
+                if parsed.path == "/api/example":
+                    self._body_json()
+                    with example_lock:
+                        video_path = uploads / EXAMPLE_VIDEO_NAME
+                        if not video_path.is_file():
+                            generate_example(video_path)
+                        with state_lock:
+                            project = load_project(EXAMPLE_VIDEO_NAME)
+                            if not project_path(EXAMPLE_VIDEO_NAME).is_file():
+                                project.update({
+                                    "name": EXAMPLE_PROJECT_NAME,
+                                    "segments": [
+                                        {"start": cue.start, "end": cue.end, "text": cue.text}
+                                        for cue in example_cues()
+                                    ],
+                                    "subtitle_mode": "primary",
+                                })
+                                write_json(project_path(EXAMPLE_VIDEO_NAME), project)
+                    self._json({
+                        "video": EXAMPLE_VIDEO_NAME,
+                        "name": project["name"],
+                        "url": f"/media/{quote(EXAMPLE_VIDEO_NAME)}",
+                    })
+                    return
+
                 if parsed.path == "/api/upload":
                     original_name, payload = self._multipart_file()
                     if Path(original_name).suffix.lower() not in _VIDEO_SUFFIXES:

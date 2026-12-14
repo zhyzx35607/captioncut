@@ -1,501 +1,233 @@
 # CaptionCut 本地字幕剪辑台
 
-CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可以编辑字幕、设置片段范围和样式并导出新视频，也可以在真实预览画面上框出手机号、地址等敏感区域，设置生效时间，检查实际模糊预览帧后导出打码副本。原始文件会保留；除用户主动请求字幕翻译外，视频、字幕编辑和导出均在本机完成。翻译使用 MyMemory 在线服务，只有用户在网页确认或主动运行翻译命令后，字幕文本才会发送给该服务；需连接互联网，且受服务可用性与额度限制。翻译并非离线功能。局部打码使用固定区域，不会跟踪移动目标。CaptionCut 不包含语音识别。
+CaptionCut 在本机提供网页视频预览、SRT 字幕编辑、片段裁剪与字幕烧录。第一次使用时，可以先生成仓库自带的 8 秒示例，修改一条中文字幕，再导出 SRT 和带字幕的 MP4，无需准备自己的素材。
 
-## 功能
-
-- 本地网页预览视频，导入并逐条编辑 SRT 字幕。
-- 将现有字幕发送至 MyMemory 在线翻译为所选语言；翻译结果按原字幕逐条对应，可单独修改、双语预览并导出单语或双语 SRT，保持原字幕时间轴。
-- 导入主字幕和第二语言 SRT，按时间重叠自动对齐，在同一时间轴检查双语条目、修正未匹配项，并预览或导出上下双行字幕；原字幕文件保持不变。
-- 搜索字幕关键词并定位命中内容；勾选连续字幕组成独立视频片段，调整每段起止时间、逐段预览，并分别导出 MP4 和对应 SRT。
-- 在真实字幕列表中多选想保留的句子，设置统一的片段前后留白，预览预计合集时长并按原视频顺序导出视频和重新计时的 SRT；相互重叠的留白区间会自动合并。
-- 用两个对白时间点校准越播越偏的字幕，在整条字幕轨预览后应用或撤销，并导出校准后的 SRT；导入的原字幕文件保持不变。
-- 按 SRT 中的章节标题或指定时间点创建短片段，编辑名称、起止时间和顺序，逐段预览后批量导出视频及对应 SRT。
-- 调整字幕整体偏移和视频片段起止时间，并编辑字体、字号、文字颜色、描边、背景与屏幕位置。
-- 保存、重命名、删除字幕样式预设，并将预设快速应用到其他视频项目。
-- 项目会保存字幕内容与当前样式，重启网页后可重新打开；样式预览与烧录视频使用相同设置。
-- 单独导出字幕文件，或生成裁剪后带中文字幕的新视频。
-- 为所选视频片段设置音频淡入、淡出时长，生成试听后导出保留画面、字幕与片段范围的新视频。
-- 添加独立背景音乐，调节音乐音量和淡入淡出，并在人声说话时自动压低音乐；可先试听混音，再导出带字幕视频。
-- 将横屏视频改为 9:16、1:1 或保留原比例，可拖动固定取景框裁切，也可保留完整画面并填充模糊背景；预览与 FFmpeg 成片使用相同画布尺寸和字幕布局。
-- 为横屏视频分析主体位置并生成随时间变化的竖屏取景轨迹，在网页预览跟随效果后导出动态裁切成片。
-- 在视频预览画面上框选手机号、地址等固定敏感区域，拖动调整矩形框，设置模糊强度和生效时间，查看实际滤镜预览帧，再导出保留音轨的新视频；区域不会跟踪移动目标。
-- 用 `captioncut crop` 以裁切或模糊背景方式导出视频，保留时间范围与音轨，并将字幕绘制到目标画布。
-- 从视频中单独导出完整音轨，可选 WAV、MP3 或 AAC；网页会在导出前显示音轨时长与目标格式，命令行支持批量处理。
-- 根据真实音轨检测长静音，可调节音量阈值、最短静音时长和剪辑边界前后的保留时长，在时间轴逐段试听、选择保留或剪除，再沿用现有字幕与音频设置通过 FFmpeg 导出紧凑视频。
-- 提供 `captioncut render` 命令行入口，使用与网页相同的字幕时间换算和 FFmpeg 导出实现。
-- 附带原创短视频生成脚本和中文字幕样例，无需下载素材。
+视频处理、字幕编辑和导出默认在本地完成，原始素材保持不变。**字幕翻译是联网功能**：仅在网页明确确认或主动运行翻译命令后，将字幕文本发送给 MyMemory，不发送视频。翻译受服务可用性和额度限制，结果需人工校对。CaptionCut 不包含语音识别；局部打码使用固定区域，不会跟踪移动目标。
 
 ## 安装
 
-需要 Python 3.10 或更高版本，以及包含 `ffmpeg` 和 `ffprobe` 命令的 FFmpeg。烧录中文字幕还需要系统中安装中文字体。Ubuntu 或 Debian 可以运行：
+### 准备环境
+
+- Python **3.10 或更高版本**。
+- FFmpeg：终端中应能运行 `ffmpeg` 和 `ffprobe`；视频导出需要 `libx264` 编码器，字幕烧录需要 `ass` 滤镜（由 libass 提供）。
+- 系统中文字体，例如 Noto Sans CJK SC（思源黑体），用于正确显示和烧录中文字幕。
+
+Ubuntu 或 Debian 可以安装：
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y ffmpeg fonts-noto-cjk
+sudo apt-get install -y python3-venv ffmpeg fonts-noto-cjk
 ```
 
-macOS 可以用 Homebrew 安装 FFmpeg，并确保系统中有中文字体：
+macOS 可以运行 `brew install ffmpeg`，并确认系统中已安装中文字体。Windows 请安装 FFmpeg，将其 `bin` 目录加入 `PATH`，再安装可用的中文字体。安装后重新打开终端，检查：
 
 ```bash
-brew install ffmpeg
+python3 --version
+ffmpeg -version
+ffprobe -version
 ```
 
-Windows 用户可安装 FFmpeg 并将其 `bin` 目录加入 `PATH`，再安装思源黑体或其他中文字体。建议确认 `ffmpeg`、`ffprobe` 在终端中都能运行。
+Windows 可用 `py -3 --version` 检查 Python。
 
-在仓库根目录创建虚拟环境并安装 CaptionCut：
+### 安装 CaptionCut
 
-```bash
-python3 -m venv "${TMPDIR:-/tmp}/venv"
-source "${TMPDIR:-/tmp}/venv/bin/activate"
-python -m pip install --upgrade pip
-python -m pip install .
-```
+以下命令在**仓库根目录**执行。虚拟环境和 pip 缓存放在临时目录中，不写入仓库；若系统没有设置 `TMPDIR`，则使用 `/tmp`。
 
-Windows PowerShell 可将虚拟环境路径改为 `$env:TEMP\venv`，并用 `& "$env:TEMP\venv\Scripts\Activate.ps1"` 激活。之后可在任意目录运行 `captioncut`。
-
-## 一分钟上手
-
-生成一段原创几何动画短片，然后启动网页编辑器：
-
-```bash
-python examples/generate_sample.py --output /tmp/captioncut-demo.mp4
-captioncut serve
-```
-
-在浏览器打开终端显示的本地地址，选择 `/tmp/captioncut-demo.mp4` 和 `examples/sample.srt`。播放视频或点击字幕定位，修改字幕文本和时间，设置片段范围、字幕字号及位置，然后分别导出 SRT 和带字幕视频。按 `Ctrl-C` 停止服务。
-
-## 勾选字幕导出精彩合集
-
-导入视频和 SRT 后，在字幕列表中勾选需要保留的句子。网页会按原视频时间顺序排列已选内容，显示合并后的区间和预计合集时长。可以统一设置“片段前保留”和“片段后保留”秒数，再点击选中字幕旁的预览按钮检查每段画面。前后留白造成的重叠区间只会拼接一次。
-
-点击“导出精华视频和字幕”后，CaptionCut 会调用真实 FFmpeg 裁切并拼接视频和音轨，并生成一份从 0 秒开始重新计时的 SRT。导出的字幕文件可以继续用于现有的“导出带字幕视频”入口。原视频和原字幕不会被修改。
-
-仓库提供了三段画面和声音各不相同的原创样例，适合验证第一段与第三段的选择、顺序、时长和字幕重排：
-
-```bash
-python3 examples/highlight_reel/generate_sample.py \
-  --output /tmp/captioncut-highlight-reel.mp4
-captioncut serve
-```
-
-在网页中导入 `/tmp/captioncut-highlight-reel.mp4` 与 `examples/highlight_reel/sample.srt`，勾选第一条和第三条字幕后导出。完整复现步骤见[字幕精华样例说明](examples/highlight_reel/README.md)。
-
-也可以在命令行中按 SRT 序号导出，`--padding` 设置每段统一的前后留白秒数：
-
-```bash
-captioncut highlight-reel /tmp/captioncut-highlight-reel.mp4 \
-  --subtitles examples/highlight_reel/sample.srt --select 1,3 --padding 0.25 \
-  --output /tmp/captioncut-highlight-reel-highlights.mp4 \
-  --srt-output /tmp/captioncut-highlight-reel-highlights.srt
-```
-
-想先试用局部打码，可生成一段带固定文字和移动色块的原创短片，再启动同一个网页编辑器：
-
-```bash
-python3 examples/region_blur/generate_sample.py --output /tmp/captioncut-region-blur-original.mp4
-captioncut serve
-```
-
-导入短片后，在“局部打码”中拖出矩形框，分别给区域设置全程或限时范围，点击“生成打码预览帧”检查模糊效果，再点击“导出打码视频”。[样例原片](examples/region_blur/original.mp4)、[预览帧](examples/region_blur/preview.jpg)和[导出成片](examples/region_blur/blurred.mp4)也可直接查看；完整操作步骤见[局部打码说明](examples/region_blur/README.md)。
-
-## 校准越播越偏的字幕
-
-当字幕开头能对上、后半段逐渐落后或超前时，导入视频和 SRT，在“**双点校正字幕漂移**”面板中选择开头和结尾的两句对白。每个锚点的原字幕时间取所选字幕的开始时间；分别填写它们在视频中的实际时间（秒），也可点击“取当前播放位置”填入播放器时间。选择对白或编辑目标时间后，校准预览会自动更新并显示整条字幕轨调整前后的时间对照。检查无误后点击“确认应用这条预览”；如需回退，点击“撤销校正并恢复原时间”。随后可导出 SRT 或带字幕视频。校准只作用于当前项目，不会改写导入的 SRT 文件。
-
-两个锚点之间使用线性映射，锚点之外也沿用同一映射外推。原字幕时间和目标视频时间都必须非负且严格递增。映射后，开始时间小于 0 的字幕会从 0 秒开始；结束时间小于或等于 0 的字幕会被移除。两个锚点偏移量相同时，双点映射等价于整轨平移。
-
-仓库提供一段 22 秒原创短片和一份人为漂移的 SRT，可直接复现。生成样片并启动网页：
-
-```bash
-python3 examples/two_point_retiming/generate_sample.py
-captioncut serve
-```
-
-导入 `examples/two_point_retiming/原创夜航短片.mp4` 和 `examples/two_point_retiming/人为漂移字幕.srt`。将原字幕第 2 秒对齐到视频第 3 秒，再将原字幕第 12 秒对齐到视频第 15 秒。预览应显示原第 7 秒的字幕标记移到第 9 秒。试用撤销后可确认标记恢复到第 7 秒，再应用调整并导出 SRT 检查时间戳。
-
-也可用命令行生成校准后的 SRT。参数单位均为秒，输入与输出路径应不同：
-
-```bash
-captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
-  --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
-  -o /tmp/校准后的字幕.srt
-```
-
-比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，就会将全轨字幕统一延后 1 秒。
-
-## 翻译字幕并预览双语效果
-
-翻译需要联网。网页会在发送字幕前提示并要求确认；只有字幕文本会发送到 MyMemory，视频不会发送给该服务。服务可能暂时不可用或达到额度限制。
-
-打开编辑器后，导入视频与主字幕 SRT，在“字幕翻译”区域选择“源语言”和“目标语言”，勾选发送确认，再点击“生成第二语言字幕”。若已有第二语言字幕，网页会先确认是否替换其内容及配对。译文会沿用每条主字幕的时间轴，逐条写入第二语言字幕栏，并自动切换双语预览。可逐条修改译文，在播放器中检查效果，再选择“只显示主字幕”“只显示第二语言”或“双语（主字幕在上）”导出 SRT 或视频。生成译文不会修改主字幕或导入的 SRT；请求失败，或翻译期间字幕、语言、项目等发生变化时，不会用本次结果覆盖现有字幕。
-
-每条原字幕最多可发送 500 个 UTF-8 字节（不是 500 个汉字），超限会在请求前提示。无需 API 密钥，但网络断开、服务异常或额度耗尽时会报错，请按提示检查后重试；不会自动切换为离线翻译。机器译文可能有误，导出前应逐条人工校对，发送前也请检查字幕是否含有敏感信息。
-
-也可以在命令行生成保存原文、译文、语言设置和原时间轴的 JSON 校对文件。以下 `translate` 命令会立即将字幕文本发送给 MyMemory，不会再次询问确认；后续 `translation-review` 预览、修改和导出均在本地完成，不会重新调用翻译服务：
-
-```bash
-translation_dir="$(mktemp -d "${TMPDIR:-/tmp}/captioncut-translation.XXXXXX")"
-captioncut translate examples/sample.srt \
-  --source-language zh-CN --target-language en \
-  --review-output "$translation_dir/待复核翻译.json"
-
-captioncut translation-review "$translation_dir/待复核翻译.json"
-
-captioncut translation-review "$translation_dir/待复核翻译.json" \
-  --set 1 "In the morning, the light slowly spreads."
-
-captioncut translation-review "$translation_dir/待复核翻译.json" \
-  --output "$translation_dir/英文字幕.srt" --mode secondary
-captioncut translation-review "$translation_dir/待复核翻译.json" \
-  --output "$translation_dir/中英双语字幕.srt" --mode bilingual
-```
-
-两个命令都会在终端逐条显示序号、原时间范围、原文和译文。序号从 1 开始；`--set 序号 "译文"` 可重复指定，并将修改写回同一 JSON 校对文件，不会修改源 SRT；不带 `--set` 时只读取校对文件。`--mode secondary` 导出单语译文，`--mode bilingual` 导出原文在上、译文在下的双语字幕，均沿用每条原字幕的时间轴。`translate` 也支持可选的 `--output` 与 `--mode`，可直接导出尚未校对的 SRT；输出路径必须与源字幕、校对文件不同。
-
-原文和目标语言须不同，支持 `zh-CN`（简体中文）、`zh-TW`（繁体中文）、`en`（英语）、`ja`（日语）、`ko`（韩语）、`fr`（法语）、`de`（德语）、`es`（西班牙语）、`it`（意大利语）、`pt`（葡萄牙语）和 `ru`（俄语）。
-
-## 导入并预览双语字幕
-
-在字幕剪辑台载入视频和主字幕 SRT，再导入第二语言 SRT。CaptionCut 会根据字幕时间重叠自动建立对应关系，并在同一时间轴并排列出两种语言；没有自动对应上的条目会单独标出，可手动选择另一侧字幕进行匹配或解除匹配。切换显示模式可分别预览主字幕、第二语言或双语字幕。确认画面后，沿用现有视频导出流程烧录字幕，也可下载合并后的 SRT；两个导入文件不会被覆盖。
-
-命令行也可检查自动对齐结果并手动指定对应项。条目序号从 1 开始；未匹配条目可通过 `--pair` 与另一侧字幕建立关联：
-
-```bash
-captioncut bilingual-align 主字幕.srt \
-  --secondary-subtitles 译文.srt
-captioncut bilingual-align 主字幕.srt \
-  --secondary-subtitles 译文.srt \
-  --pair 2:3 --pair 4:5
-```
-
-导出时，`--subtitle-mode` 可选择双语、只保留主字幕或只保留第二语言；设置 `--srt-output` 会另外写出同一模式的字幕文件：
-
-```bash
-captioncut render input.mp4 -s 主字幕.srt \
-  --secondary-subtitles 译文.srt --subtitle-mode bilingual \
-  --srt-output /tmp/合并字幕.srt -o /tmp/双语成片.mp4
-```
-
-`--pair` 的序号格式为“主字幕:第二语言字幕”。如需解除当前匹配，可使用 `--unpair-primary` 或 `--unpair-secondary` 指定相应一侧的序号。运行 `captioncut bilingual-align --help` 和 `captioncut render --help` 查看完整参数。
-
-## 搜索字幕并定位金句
-
-导入视频和 SRT 后，在字幕区域的搜索框输入人名、关键词或一句台词。结果会列出命中字幕并显示命中数量。点击结果可选中对应字幕并将播放器跳到字幕开始时间，逐条试听和查看上下文；搜索不修改字幕内容。
-
-仓库附带的 `examples/subtitle_chapters/original.mp4` 是一段约 8 秒的原创几何动画短片，`examples/chapters.srt` 为它提供了五条已知时间点的简体中文字幕。其中“第1章：让画面开始”位于 0–1.5 秒，“一个想法，从这里延续到下一章。”位于 3.5–4.5 秒，“第2章：把故事剪成片段”位于 4–5.5 秒。搜索“章”会命中第 1 条、第 3 条和第 4 条字幕。
-
-在仓库根目录启动本地编辑器：
-
-```bash
-captioncut serve --workspace /tmp/captioncut-quote-clips
-```
-
-在浏览器打开终端显示的本地地址，导入 `examples/subtitle_chapters/original.mp4` 和 `examples/chapters.srt`，然后搜索“章”。依次点击三个结果，播放器应分别定位到 0、3.5 和 4 秒，可试听确认字幕内容与画面。
-
-## 从搜索结果导出字幕片段
-
-在搜索结果或字幕列表勾选要导出的句子。连续字幕会组成同一个片段，未选中的字幕会让片段分开。每段都可以单独调整起点和终点，并在播放器中预览该段；确认画面和字幕范围后，分别导出该段 MP4 与对应 SRT。导出沿用现有 FFmpeg 流程，不会自动把多个独立片段混剪成一条视频。
-
-继续使用这两个样例文件。搜索“章”后，勾选第一个结果，再勾选后两个连续字幕结果，点击“将勾选字幕设为片段”：应得到一个独立片段和一个由连续字幕组成的片段。将两段边界分别设为 0.2–1.3 秒和 3.8–5.7 秒，逐段点击“试听此段”检查预览，再点击“导出 MP4 和 SRT”，从结果列表分别下载两段 MP4 与对应 SRT。
-
-预期两段 MP4 时长约为 1.1 秒和 1.9 秒。第一份 SRT 的字幕从片段内 0 秒开始，结束于约 1.1 秒；第二份 SRT 中 3.5–4.5 秒的字幕裁切并换算为 0–0.7 秒，4–5.5 秒的字幕换算为 0.2–1.7 秒。所有导出字幕均相对各自片段起点重新计时，且不超出对应视频时长。源视频和原 SRT 保持不变。完成后按 `Ctrl-C` 停止服务。
-
-可用以下端到端浏览器冒烟测试验证真实本地服务中的搜索、试听、片段预览及 MP4/SRT 导出；测试需要已安装开发依赖和可运行的 Chromium：
-
-```bash
-python -m pytest -q tests/test_quote_clips_browser.py
-```
-
-## 查找并批量替换字幕错词
-
-导入视频和 SRT 后，在字幕编辑器的“查找与批量替换”面板中输入错词和正确写法，点击查找。命中列表会显示每条字幕的起止时间，以及替换前后的完整内容；可先浏览并取消不应修改的条目，再一次应用所选替换。应用后字幕列表和视频画面预览会立即显示更新后的内容，项目也会保存修改。
-
-例如，字幕中多次把品牌名“星河”识别为“星合”，可以查找“星合”并替换为“星河”。查看每个时间点的上下文后，勾选需要修改的字幕再应用；需要统一修正时可选择全部命中项。之后像平常一样点击“导出裁剪后 SRT”或“导出带字幕视频”，最终字幕会进入现有 SRT 导出和 FFmpeg 视频烧录流程。
-
-## 检测并剪除长时间静音
-
-运行 `captioncut serve` 并导入带音轨的视频，在“检测静音并压缩视频”面板中设置音量阈值（dB）、最短静音时长，以及“前保留（秒）”和“后保留（秒）”，再点击“检测静音”。前后保留时长默认各为 0.15 秒，可设为 0 至 5 秒，步进 0.05 秒。CaptionCut 会分析视频的真实音轨，并在时间轴上标出符合条件的区间。提高阈值会把较轻的声音也纳入候选，增大最短时长则会忽略较短的停顿。阈值范围为 -90 至 0 dB，最短时长范围为 0.1 至 600 秒。修改参数后需要重新检测。
-
-候选区间默认建议剪除。点击“试听本段”检查每段内容，再逐段点击“保留此段”或“剪除此段”。时间轴会标出当前选择，摘要会显示预计缩短时长和成片时长。前后保留时长用于把静音切点向两侧收回，避免切掉停顿边缘的字音。点击“预览紧凑成片”按当前选择试听拼接结果，确认后点击“导出紧凑视频”。CaptionCut 会使用现有 FFmpeg 导出流程，并按剪后时间轴重排字幕，保留项目中的字幕样式和音频设置，源视频保持不变。适合整理课程录屏、口播和会议录像，导出前请试听确认，避免剪掉轻声讲话或有用的停顿。
-
-仓库提供包含三句普通话讲解和多段静音的真实音轨样例。先生成并打开网页：
-
-```bash
-python3 examples/silence_trimmer/generate_sample.py \
-  --output examples/silence_trimmer/sample.mp4
-captioncut serve
-```
-
-导入样例后设置“最短静音”为 1.5 秒、“音量阈值”为 -35 dB，并按需要调整剪辑边界前后的保留时长，再点击“检测静音”。在时间轴试听检测区间，点击中间区间的“保留此段”，再点击“预览紧凑成片”检查结果，最后点击“导出紧凑视频”。
-
-命令行也可在生成静音检测计划时设置区间前后保留时长。`--keep-before` 和 `--keep-after` 的默认值均为 0.15 秒，表示静音候选边界两侧保留的时长：
-
-```bash
-captioncut silence-cut examples/silence_trimmer/sample.mp4 \
-  --min-duration 1.5 --noise-db -35 \
-  --keep-before 0.2 --keep-after 0.25 \
-  --plan-output examples/silence_trimmer/plan.json --dry-run
-```
-
-计划生成后，可在 JSON 中将要保留的静音段 `remove` 改为 `false`，再通过 `--segments` 导出。编辑后的区间边界会作为最终选择使用，CLI 不会在导出时再次应用前后保留时长：
-
-```bash
-captioncut silence-cut examples/silence_trimmer/sample.mp4 \
-  --segments examples/silence_trimmer/plan.json \
-  --output examples/silence_trimmer/compact.mp4
-```
-
-样片生成方式和完整复现步骤见[静音剪辑样例说明](examples/silence_trimmer/README.md)。
-
-## 为视频片段设置音频淡入淡出
-
-导入带音轨的视频，设置“片段起点（秒）”和“片段终点（秒）”，再填写下方的“淡入时长（秒）”和“淡出时长（秒）”。每项填 0 秒即可关闭对应效果，两项时长之和不得超过片段时长。点击“生成片段试听”，然后按播放器上的播放按钮。调整片段范围或淡入淡出时长后，可以重新生成试听。
-
-确认效果后点击“导出视频”。如果已添加字幕，按钮会显示为“导出带字幕视频”。下载的 MP4 会使用所选片段范围和音频渐变，并烧录已设置的字幕和样式。原始素材会保留。
-
-在仓库根目录运行 `captioncut serve`，即可用自带的合成音轨样例试用。
-
-在网页中打开 `examples/audio_export/sample.mp4`，将片段起点设为 1 秒、终点设为 5 秒，淡入和淡出各设为 1 秒。生成试听并播放，确认能听到音量在片段开头渐强、结尾渐弱后，点击“导出视频”。
-
-## 添加背景音乐并在人声出现时自动压低
-
-导入视频后，在音频设置中上传一份独立背景音乐文件，并选择视频中包含旁白的人声音轨。设置背景音乐音量（0 到 2 倍，默认 1）、淡入和淡出时长（默认均为 0 秒）、压低强度（默认 12 dB）以及说话结束后的恢复时间（默认 0.6 秒）。淡入和淡出时长之和不能超过当前片段时长；音乐短于成片片段时会循环铺满。
-
-压低由所选旁白轨道的实际声音响度触发，说话时音乐降低，说话结束后按恢复时间平滑回升；字幕通常与人声同步，但系统不读取字幕时段来触发压低。点击“试听自动压低”可试听当前片段范围的混音，播放后调整参数并重新生成。确认效果后点击“导出视频”或“导出带字幕视频”；FFmpeg 会在成片中应用相同的音乐音量、淡入淡出和压低设置，并保留所选片段范围、画面与字幕。原视频和音乐文件都会保留。
-
-旧的命令行 `captioncut audio-duck` 用于处理视频内已经分开的旁白和背景音轨。音轨序号从 0 开始，先查看序号，再把旁白所在的序号传给 `--voice-track`：
-
-```bash
-captioncut audio-duck input.mp4 --list-tracks
-captioncut audio-duck input.mp4 --voice-track 1 --amount-db 18 --recovery 0.6 \
-  --preview -o /tmp/captioncut-ducking-preview.m4a
-captioncut audio-duck input.mp4 --voice-track 1 --amount-db 18 --recovery 0.6 \
-  -o /tmp/captioncut-ducking.mp4
-```
-
-`--amount-db` 设置背景压低强度，`--recovery` 设置说话结束后的恢复时长；试听和成片使用相同参数。
-
-## 框选画面局部打码
-
-运行 `captioncut serve` 并导入视频后，在视频预览下方找到“局部打码”。点击“新增打码框”，再在画面上拖动鼠标框出手机号、地址或其他固定区域；最多可添加 5 个框。拖动框体可移动区域，拖动角点可调整大小。每个区域都能单独设置“开始（秒）”“结束（秒）”和“模糊强度”，也可以用“起点设为播放位置”或“终点设为播放位置”快速设定时间。点击“生成打码预览帧”可查看选定时刻实际应用滤镜后的画面；确认遮挡范围后，点击“导出打码视频”，CaptionCut 会通过 FFmpeg 生成一份带局部模糊效果的新视频，并保留音轨。原视频不会被修改。
-
-可用仓库中的原创短片练习全程框和限时框。示例包含两个固定文字区域和合成音轨：
-
-```bash
-python3 examples/region_blur/generate_sample.py --output /tmp/captioncut-region-blur-original.mp4
-captioncut serve
-```
-
-在网页中打开 `/tmp/captioncut-region-blur-original.mp4`，分别框选两个文字区域；为一个区域保留完整时间范围，为另一个填写较短的开始和结束时间。拖动播放头检查限时区域生效前、生效中和结束后的实际滤镜预览，再导出新视频。
-
-仓库也附带一组可直接查看的成品：[原创原片](examples/region_blur/original.mp4)、[实际滤镜预览帧](examples/region_blur/preview.jpg)和[打码导出视频](examples/region_blur/blurred.mp4)。预览帧取自 1.5 秒，展示全程区域和 1 至 2 秒限时区域同时生效的效果。
-
-样片生成命令、区域与时间设置、媒体规格及复现步骤见[局部打码样例说明](examples/region_blur/README.md)。
-
-![原创样片的实际打码预览帧](examples/region_blur/preview.jpg)
-
-区域按视频画面中的固定位置应用，不会识别或跟踪移动的人、物体或文字。如果敏感内容在画面中移动，需要手动为不同位置添加区域并设置相应的生效时间。
-
-## 按字幕章节切分短片
-
-生成原创 8 秒几何动画并启动网页，选择生成的视频和 [章节字幕样例](examples/chapters.srt)：
-
-```bash
-python examples/generate_sample.py --output /tmp/captioncut-demo.mp4
-captioncut serve
-```
-
-在“按字幕拆分短片”区域，将“生成方式”设为“识别章节标题”，点击“生成片段”；也可选择“指定分割时间”并输入逗号分隔的秒数。样例的章节标题位于 0 秒和 4 秒，会生成两个各 4 秒的片段。可逐段修改名称与起止时间，通过 ↑/↓ 调整导出顺序，或点击“在播放位置新增”添加片段。用每段的“预览片段”检查播放范围，确认后点击“批量导出视频和字幕”，再通过结果列表中的“下载视频”和“下载对应字幕”分别保存 MP4 和 SRT。
-
-导出的文件以顺序号和片段名称命名，视频使用当前字幕样式烧录文字。对应 SRT 从片段起点重新计时，跨越切分点的字幕会分别保留在两段中。样例中的“一个想法，从这里延续到下一章。”会分别出现在第一段的 3.5–4 秒和第二段的 0–0.5 秒。
-
-命令行可先预览切分计划，再批量导出。以下命令使用同一个章节样例，在输出目录生成两组 MP4 和 SRT：
-
-```bash
-captioncut chapters /tmp/captioncut-demo.mp4 \
-  --subtitles examples/chapters.srt --output /tmp/captioncut-chapters/ \
-  --chapters --dry-run
-captioncut chapters /tmp/captioncut-demo.mp4 \
-  --subtitles examples/chapters.srt --output /tmp/captioncut-chapters/ \
-  --chapters
-```
-
-指定时间点时，用 `--points` 替代 `--chapters`。例如按 2.5 秒和 5 秒切成三段：
-
-```bash
-captioncut chapters /tmp/captioncut-demo.mp4 \
-  --subtitles examples/sample.srt --output /tmp/captioncut-clips/ \
-  --points 2.5,5
-```
-
-如需在命令行中调整片段名称、起止时间或顺序，可先将切分计划保存为 JSON。编辑 JSON 中每段的 `name`、`start`、`end` 字段后，用 `--segments` 载入并导出；片段会按起始时间排序。
-
-```bash
-captioncut chapters /tmp/captioncut-demo.mp4 \
-  --subtitles examples/sample.srt --output /tmp/captioncut-clips/ \
-  --points 2.5,5 --plan-output /tmp/captioncut-plan.json --dry-run
-# 编辑 /tmp/captioncut-plan.json 后按计划导出
-captioncut chapters /tmp/captioncut-demo.mp4 \
-  --subtitles examples/sample.srt --output /tmp/captioncut-clips/ \
-  --segments /tmp/captioncut-plan.json
-```
-
-章节模式识别以“第X章/节/篇/部”、“Chapter N”或“【章节】”开头的字幕，视频起点和结尾会自动补齐。需要匹配其他标题格式时，命令行可传入 `--chapter-pattern` 正则表达式；包含命名捕获组 `(?P<title>...)` 时会用该组作为片段名称，否则使用整行字幕文本。运行 `captioncut chapters --help` 查看完整参数。
-
-## 选择并预览字幕样式
-
-导入视频和 SRT 后，在字幕剪辑台的“字幕样式”区域选择“经典白字”“醒目黄字”“半透明底板”或“纯色底板”，即可一键套用。点击某条字幕定位到画面，或播放视频，查看当前台词的实际预览效果。
-
-需要微调时，从字体输入框的推荐列表选择本机已安装的常用字体，也可以直接输入其他已安装字体的名称。设置字号，用颜色选择器调整文字、描边和背景颜色，并通过“背景不透明度”控制底板效果，0% 为透明、100% 为纯色。还可以调整描边宽度，以及字幕在画面中的水平和垂直位置。每次修改都会立即更新播放器中的字幕，字幕文本和时间轴编辑可照常使用。
-
-确认预览后点击“导出带字幕视频”，FFmpeg 会将所选字体、字号、颜色和背景烧录到成片中。导出的 SRT 保存字幕文本和时间。样式与字幕内容会保存在项目中，之后可重新打开继续编辑。
-
-要复用当前外观，点击“保存为预设”并输入名称。之后从“样式预设”列表选择预设，再点击“套用”，也可重命名或删除预设。
-
-选择预设后点击“设为默认”，新建的视频项目会自动使用该样式。再次点击“取消默认”可清除默认设置。一个工作区同时只能有一个默认预设。已有项目继续使用各自保存的样式，选择并套用预设即可更新该项目。
-
-预设保存在当前 CaptionCut 工作区的 `subtitle-style-presets.json` 文件中。默认工作区是启动命令所在目录的 `.captioncut/` 文件夹，也可以用 `captioncut serve --workspace <目录>` 指定工作区。项目会保存当前字幕和样式，重启网页服务后可从项目列表重新打开。
-
-## 自动跟随主体制作竖屏短视频
-
-仓库附带[原创横屏示例](examples/vertical_reframe/sample.mp4)，包含左右边缘标记、9:16 与 1:1 取景边界、水平移动的人物占位和合成音轨。可直接用示例，也可以重新生成：
-
-```bash
-python3 examples/vertical_reframe/generate_sample.py --output /tmp/captioncut-vertical-demo.mp4
-captioncut serve
-```
-
-在浏览器打开终端显示的本地地址，导入 `/tmp/captioncut-vertical-demo.mp4`，如需字幕，再导入 `examples/vertical_reframe/sample.srt`。在“输出比例”中选择 9:16、1:1 或保留原比例。
-
-选择“固定位置裁切”后拖动预览上的取景框，固定保留指定区域。选择“自动跟随主体”后，CaptionCut 会在本机分析视频并生成随时间变化的取景轨迹；分析期间会显示进度提示。播放或拖动左侧原视频的播放位置时，右侧“最终画面预览”会同步显示对应时刻的竖屏构图。主体清楚、背景相对稳定且主体有明显移动的素材通常更适合自动跟随。选择“完整画面加模糊背景”会完整保留原画面，并用放大模糊的副本填满输出画布；原比例模式则保留输入画幅。
-
-最终画面预览会同步显示字幕和选定构图。固定取景模式下确认位置后，或自动跟随模式下确认轨迹预览后，可按需填写片段起点和终点（秒，留空表示导出完整视频），再点击“导出视频”。FFmpeg 会按预览中的画布尺寸和固定位置或跟随轨迹生成成片，并保留所选时间范围内的音轨；成片会下载到本机，原视频不会被覆盖。改比例、切换方式或调整取景框后，预览和字幕布局会随之更新。自动跟随轨迹保存在当前项目设置中，重新打开项目时会针对当前视频重新分析。
-
-命令行也可直接导出并烧录 SRT 字幕。下面的示例选择靠右的 9:16 取景，并导出第 1 至 7 秒：
-
-```bash
-captioncut crop /tmp/captioncut-vertical-demo.mp4 \
-  --ratio 9:16 --mode crop --horizontal 78 --vertical 50 \
-  --subtitles examples/vertical_reframe/sample.srt \
-  --output /tmp/captioncut-portrait.mp4 \
-  --start 1 --end 7 --font-size 32 --position 8
-```
-
-保留完整画面并使用模糊背景时，可将 `--mode crop` 改为 `--mode blur`；`--ratio` 也可设为 `1:1` 或 `original`。水平和垂直位置范围为 0 到 100，分别代表从左到右、从上到下移动取景框。运行 `captioncut crop --help` 查看完整参数。示例生成脚本为 `examples/vertical_reframe/generate_sample.py`，配套字幕为 `examples/vertical_reframe/sample.srt`。
-
-如需验证网页中的主体跟随分析、轨迹预览和竖屏导出，可使用[原创移动主体样片与实测记录](examples/subject_reframe/README.md)。
-
-## 单独导出视频音轨
-
-仓库附带一段由 FFmpeg 生成的原创短视频 `examples/audio_export/sample.mp4`，画面中的几何图案色相随时间变化，并带有合成音轨。视频为 640×360、6 秒，也可以按需重新生成：
-
-```bash
-python3 examples/audio_export/generate_sample.py --output /tmp/captioncut-audio-demo.mp4
-```
-
-在网页中运行 `captioncut serve`，打开示例视频，在“导出完整音轨”区域查看音轨时长、选择 WAV、MP3 或 AAC，再点击导出。导出前会显示“音轨时长 · 目标格式”，并且始终处理完整音轨，不受字幕剪辑范围影响。
-
-命令行可以导出 WAV、MP3 或 AAC。单个输入时，`-o` 指定输出文件；格式可由扩展名推断，也可通过 `--format` 指定：
-
-```bash
-captioncut audio-export examples/audio_export/sample.mp4 \
-  --output /tmp/captioncut-audio-demo.wav --format wav
-captioncut audio-export examples/audio_export/sample.mp4 \
-  --output /tmp/captioncut-audio-demo.mp3 --format mp3
-captioncut audio-export examples/audio_export/sample.mp4 \
-  --output /tmp/captioncut-audio-demo.m4a --format aac
-```
-
-批量处理时，可把视频目录传给命令，并把输出目录传给 `-o`。命令会扫描输入目录的第一层，每个音频文件按源视频文件名生成：
-
-```bash
-captioncut audio-export clips/ \
-  --output exported-audio/ --format mp3
-```
-
-`--format aac` 会生成 `.m4a` 文件；若需要 ADTS `.aac` 文件，可在单文件导出时将输出路径写为 `.aac`。运行 `captioncut audio-export --help` 查看完整参数。
-
-## 命令行导出
-
-以下命令把示例视频裁剪为第 1 至 6 秒，字幕整体延后 0.2 秒，导出裁剪后的 SRT 和带字幕视频：
-
-```bash
-captioncut render /tmp/captioncut-demo.mp4 \
-  --subtitles examples/sample.srt \
-  --output /tmp/captioncut-demo-captioned.mp4 \
-  --srt-output /tmp/captioncut-demo-clipped.srt \
-  --start 1 --end 6 --offset 0.2 --font-size 36 --position bottom
-```
-
-`--start` 和 `--end` 的单位为秒。裁剪后的 SRT 会将字幕时间换算到新视频起点，并保留落在片段内的字幕部分。输出路径应与输入视频、输入字幕不同。原文件不会被覆盖。
-
-查看完整参数：
-
-```bash
-captioncut --help
-captioncut render --help
-captioncut bilingual-align --help
-captioncut translate --help
-captioncut translation-review --help
-captioncut chapters --help
-captioncut crop --help
-captioncut audio-export --help
-captioncut audio-duck --help
-captioncut silence-cut --help
-captioncut retime --help
-python -m captioncut.gif_export --help
-```
-
-## 开发检查
-
-需要 `uv`、FFmpeg 和中文字幕字体。先按 CI 工作流安装依赖，并将环境和缓存放在临时目录：
+macOS、Linux：
 
 ```bash
 export TMPDIR="${TMPDIR:-/tmp}"
-export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
-export UV_CACHE_DIR="$TMPDIR/uv-cache"
-uv sync --locked --group dev
+export PIP_CACHE_DIR="$TMPDIR/captioncut-pip-cache"
+python3 -m venv "$TMPDIR/captioncut-venv"
+source "$TMPDIR/captioncut-venv/bin/activate"
+python -m pip install --upgrade pip
+python -m pip install .
+captioncut --help
 ```
 
-浏览器冒烟测试需要可运行的 Playwright Chromium。若已有与当前 Playwright 版本匹配的浏览器缓存（包括通过 `PLAYWRIGHT_BROWSERS_PATH` 指定的缓存），可复用并跳过安装；仅缺少浏览器或系统依赖时再运行：
+Windows PowerShell：
+
+```powershell
+$env:TMPDIR = $env:TEMP
+$env:PIP_CACHE_DIR = "$env:TMPDIR\captioncut-pip-cache"
+py -3 -m venv "$env:TMPDIR\captioncut-venv"
+& "$env:TMPDIR\captioncut-venv\Scripts\python.exe" -m pip install --upgrade pip
+& "$env:TMPDIR\captioncut-venv\Scripts\python.exe" -m pip install .
+& "$env:TMPDIR\captioncut-venv\Scripts\captioncut.exe" --help
+```
+
+PowerShell 示例直接调用虚拟环境中的程序，不需要修改脚本执行策略。若已允许激活脚本，也可以运行 `& "$env:TMPDIR\captioncut-venv\Scripts\Activate.ps1"`，随后直接使用 `python` 和 `captioncut`。
+
+安装完成后，`captioncut` 和 `python -m captioncut.first_export` 均可在任意目录运行。仓库内的 `examples/first-export/generate_sample.py` 只是便于从源码仓库复现的包装脚本。
+
+## 启动并体验示例
+
+在已激活虚拟环境的终端中直接启动服务：
 
 ```bash
-uv run python -m playwright install --with-deps --only-shell chromium
+captioncut serve --workspace "$TMPDIR/captioncut-workspace"
 ```
 
-准备好后，可运行命令行检查与真实媒体、浏览器冒烟测试：
+Windows PowerShell 对应命令：
+
+```powershell
+& "$env:TMPDIR\captioncut-venv\Scripts\captioncut.exe" serve --workspace "$env:TMPDIR\captioncut-workspace"
+```
+
+在浏览器打开终端显示的地址后，点击顶部 **“体验示例”**。等待页面在本机生成并载入约 8 秒的视频和 **4 条中文字幕**；无需手动选择视频或 SRT。示例包含 **440 Hz 合成音轨（不是对白）**，视频为 MP4/H.264、960×540、24 fps，音频为 AAC、48 kHz。
+
+如需手动生成同一份样片（例如复现命令行导出），可选运行以下命令；安装后的模块可以从任意目录调用：
 
 ```bash
-uv run python -m compileall -q src/captioncut
-uv run captioncut --help
-uv run captioncut serve --help
-uv run captioncut render --help
-uv run captioncut bilingual-align --help
-uv run captioncut translate --help
-uv run captioncut translation-review --help
-uv run captioncut chapters --help
-uv run captioncut crop --help
-uv run captioncut audio-export --help
-uv run captioncut audio-duck --help
-uv run captioncut silence-cut --help
-uv run captioncut retime --help
-uv run python -m captioncut.gif_export --help
-uv run pytest -q
+python -m captioncut.first_export \
+  --output "$TMPDIR/captioncut-first-export.mp4" \
+  --subtitles "$TMPDIR/captioncut-first-export.srt"
 ```
 
-只需验证字幕翻译、校对与导出时，可运行：
+Windows PowerShell：
+
+```powershell
+& "$env:TMPDIR\captioncut-venv\Scripts\python.exe" -m captioncut.first_export --output "$env:TMPDIR\captioncut-first-export.mp4" --subtitles "$env:TMPDIR\captioncut-first-export.srt"
+```
+
+重复生成会覆盖指定的示例输出文件。源码仓库中的包装脚本也可用于复现：`python examples/first-export/generate_sample.py`。更多细节见[首次导出样例](examples/first-export/README.md)。
+
+在浏览器打开终端显示的地址，默认是 **http://127.0.0.1:8765/**。导出期间保持终端服务运行，结束后按 `Ctrl-C` 停止。若端口被占用，可改用：
 
 ```bash
-uv run pytest -q tests/test_subtitle_translation*.py
+captioncut serve --port 8766 --workspace "$TMPDIR/captioncut-workspace"
 ```
 
-翻译测试通过可控响应验证成功和失败路径，不会向 MyMemory 发送字幕，也不消耗在线额度；真实在线翻译仍需要单独联网验证。
+`--workspace` 指定本地工作目录，包含上传的视频、项目状态、样式预设和导出文件。不传时使用当前目录下的 `.captioncut`。重新打开已有项目时必须使用同一个工作目录；临时目录可能被系统清理，长期保存请改用自己选定的固定目录。
 
-只需单独验证背景音乐混音时，可运行：
+## 浏览器：第一次导出
+
+1. 点击顶部 **“体验示例”**，等待本机生成并载入示例。
+2. 确认右侧“字幕条目”中出现 **4 条**字幕。
+3. 将第一条字幕改为 **“你好，CaptionCut！”**，时间保持 `0.4–2.2` 秒。
+4. 点击这条字幕的 **“定位预览”**，确认视频跳到相应时间并显示修改后的中文字幕。
+5. 第一次先不裁剪：让 **“片段起点（秒）”和“片段终点（秒）”保持空白**，**“整体偏移（秒）”保持 `0`**。其他设置保留默认值即可。
+6. 在左侧 **“预览与导出”** 区域，依次点击 **“导出 SRT 字幕”** 和 **“导出带字幕视频”**，分别等待两个文件下载。
+7. 打开下载的 SRT，确认有 4 条字幕，第一条已变成“你好，CaptionCut！”。播放下载的 MP4，确认时长约 8 秒、包含中文字幕和合成音，并在约 `0.4–2.2` 秒看到这条字幕烧录在画面上。
+
+导出成功时，页面会分别提示 `SRT 已导出：…` 和 `带字幕视频已导出：…`。下载位置由浏览器决定，服务端也会在工作目录的 `projects` 中保留导出副本。原始视频与导入的 SRT 不会被这次编辑覆盖。
+
+页面还提供字幕片段、精彩合集等其他导出入口；第一次体验只需使用“预览与导出”区域的上述两个按钮。
+
+## 修改字幕
+
+### 文字、时间和片段
+
+- 在“字幕条目”中直接修改文本、开始秒数和结束秒数；结束时间必须晚于开始时间。没有 SRT 时，可以点击顶部 **“新增字幕”** 手动录入。
+- 点击任意条目的 **“定位预览”**，跳到对应字幕并播放，检查画面和文字是否同步。
+- 用 **“片段起点（秒）”** 和 **“片段终点（秒）”** 设置要保留的范围，也可以播放到目标位置后点击 **“起点设为播放位置”** 或 **“终点设为播放位置”**。
+- 所有字幕一起早了或晚了，调整 **“整体偏移（秒）”**：正数延后，负数提前，例如 `0.2` 表示全部延后 0.2 秒。
+- 如果字幕越播越偏，使用 **“双点校正字幕漂移”**，选择靠前和靠后的两处对白并填写实际发生时间，先预览，再点击 **“确认应用这条预览”**。未确认的校正预览会暂时禁用普通导出，避免误导出未应用的结果。操作示例见[双点校正说明](examples/two_point_retiming/README.md)。
+
+### 搜索与批量替换
+
+在 **“搜索字幕”** 中输入关键词可定位命中条目。在 **“查找并批量替换”** 中填写“原词”和“新词”，点击 **“预览命中”**，勾选需要修改的字幕，再点击 **“应用所选替换”**；先核对命中范围再应用，避免修改不相关的内容。
+
+### 样式与项目保存
+
+在“字幕样式”中设置字体、字号、文字颜色、描边、背景不透明度和屏幕位置。网页预览与视频烧录使用同一组样式设置；中文字体必须在本机可用。
+
+常用样式可以点击 **“保存为预设”**；以后从 **“样式预设”** 中选取并点击 **“套用”**。预设也可以重命名、删除或设为默认。
+
+编辑会自动保存到当前工作目录。重启服务后，在顶部 **“已保存项目”** 中选择项目，再点击 **“打开项目”**，即可继续编辑。保存项目不等于导出成片；需要可分享的文件时，仍需点击相应导出按钮。
+
+## 导出
+
+### 网页导出
+
+- **SRT 字幕**：导出当前字幕文本和时间，不保存字体、颜色等样式。设置片段范围后，字幕会裁到该范围内，并以片段起点为 0 秒重新计时；范围外字幕不会出现在结果中。
+- **带字幕视频**：按当前片段范围、整体偏移和字幕样式生成 MP4，字幕烧录在画面中，不需要播放器额外载入 SRT。
+- **双语字幕**：导入“第二语言 SRT”后，在 **“预览与导出字幕”** 中选择只显示主字幕、只显示第二语言或双语。双语模式下字幕按钮变为 **“导出合并双语 SRT”**，视频也按所选模式烧录；可在匹配列表中修正未匹配项。
+- **无字幕视频**：未添加字幕时，视频按钮显示“导出视频”，仍可按所选范围导出。
+
+视频导出需要调用 FFmpeg。较长或高分辨率视频可能需要等待，请不要提前停止服务；完成后再关闭终端。
+
+### 命令行导出
+
+最小命令：
 
 ```bash
-uv run pytest -q tests/test_audio_ducking_smoke.py
+captioncut render input.mp4 -s captions.srt -o output.mp4
 ```
 
-该冒烟测试会用 FFmpeg 生成人声视频和独立音乐，启动本地网页服务，上传音乐、试听混音并导出 MP4，检查说话时压低、恢复、淡入淡出和导出音轨。其余测试也会生成并导出真实视频，检查画幅、时长、字幕烧录、网页预览与下载。项目不依赖语音识别模型或 API 密钥；字幕翻译为可选联网功能。
+直接导出刚生成的示例，同时保存一份处理后的 SRT：
+
+```bash
+captioncut render "$TMPDIR/captioncut-first-export.mp4" \
+  --subtitles "$TMPDIR/captioncut-first-export.srt" \
+  --output "$TMPDIR/captioncut-first-export-captioned.mp4" \
+  --srt-output "$TMPDIR/captioncut-first-export-exported.srt" \
+  --font-size 36
+```
+
+PowerShell 未激活环境时，可用以下单行命令：
+
+```powershell
+& "$env:TMPDIR\captioncut-venv\Scripts\captioncut.exe" render "$env:TMPDIR\captioncut-first-export.mp4" --subtitles "$env:TMPDIR\captioncut-first-export.srt" --output "$env:TMPDIR\captioncut-first-export-captioned.mp4" --srt-output "$env:TMPDIR\captioncut-first-export-exported.srt" --font-size 36
+```
+
+命令行读取的是 **`--subtitles` 指定的文件**，不会自动读取网页项目中的编辑。若要使用网页修改后的“你好，CaptionCut！”，先下载修改后的 SRT，再将它传给 `--subtitles`。
+
+常用参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `--start 1 --end 6` | 保留原视频第 1 至第 6 秒，生成约 5 秒片段 |
+| `--offset 0.2` | 字幕整体延后 0.2 秒；负数表示提前 |
+| `--font-size 36` | 设置字幕字号 |
+| `--position bottom` | 位置可选 `bottom`、`center`、`top`，或距底边的百分比 `0–100` |
+| `--srt-output output.srt` | 同时输出裁剪并重新计时的 SRT |
+
+使用不同的输出文件名，避免覆盖已有成果。完整选项见 `captioncut render --help`。
+
+需要检查命令行产物时，可查看视频规格并完整解码，确认没有解码错误：
+
+```bash
+ffprobe -v error \
+  -show_entries stream=codec_type,codec_name,width,height,duration \
+  -show_entries format=format_name,duration \
+  -of default=noprint_wrappers=1 \
+  "$TMPDIR/captioncut-first-export-captioned.mp4"
+ffmpeg -v error -i "$TMPDIR/captioncut-first-export-captioned.mp4" -f null -
+```
+
+完整导出示例的预期结果为约 8 秒、960×540 的 H.264 视频和 AAC 音轨；解码命令应成功退出。字幕是否清晰、内容是否正确，仍需实际播放检查。
+
+## 更多功能
+
+首次导出成功后，可以继续探索这些入口。示例素材均可在本地生成，无需下载真实视频。
+
+| 功能 | 入口与说明 |
+| --- | --- |
+| 勾选字幕生成精彩合集 | 网页选择要保留的句子并设置前后留白；`captioncut highlight-reel --help`；[样例](examples/highlight_reel/README.md) |
+| 双点校正字幕漂移 | 网页预览、确认应用或撤销校正；`captioncut retime --help`；[样例](examples/two_point_retiming/README.md) |
+| 双语对齐与在线翻译 | 导入第二语言或在“字幕翻译”中确认发送字幕后生成；`captioncut bilingual-align --help`、`captioncut translate --help` |
+| 搜索结果拆片与章节短片 | 从字幕选择片段，或按章节标题和时间点生成短片；`captioncut chapters --help` |
+| 固定画幅裁切与模糊背景 | 网页选择画幅并调整取景；`captioncut crop --help`；[样例](examples/aspect_crop/README.md) |
+| 主体跟随竖屏取景 | 分析主体位置、预览取景轨迹后导出；[样例](examples/subject_reframe/README.md) |
+| 音频淡入淡出、背景音乐与自动压低 | 网页设置并试听；`captioncut audio-duck --help` 查看自动压低命令 |
+| 单独提取完整音轨 | 网页选择 WAV、MP3 或 AAC；`captioncut audio-export --help`；[样例](examples/audio_export/README.md) |
+| 检测并剪除长静音 | 检测真实音轨，逐段试听、保留或剪除；`captioncut silence-cut --help`；[样例](examples/silence_trimmer/README.md) |
+| 固定区域局部打码 | 在预览画面框选区域，设置时间并检查实际模糊帧；`captioncut region-blur --help`；[样例](examples/region_blur/README.md) |
+| GIF 导出 | `python -m captioncut.gif_export --help`；[样例](examples/gif_export/README.md) |
+
+## 故障排查
+
+| 现象 | 检查方法 |
+| --- | --- |
+| 找不到 `captioncut` 或导入模块失败 | 重新激活安装时的虚拟环境，并确认执行过 `python -m pip install .`。PowerShell 可直接调用虚拟环境内的 `Scripts\captioncut.exe`，无需放宽全局脚本执行策略。 |
+| 找不到 `ffmpeg` 或 `ffprobe` | 确认两个命令都已加入 `PATH`，重开终端后运行 `ffmpeg -version` 和 `ffprobe -version`。 |
+| `No such filter: ass` 或找不到 `libx264` | 检查 `ffmpeg -hide_banner -filters` 是否包含 `ass`、`ffmpeg -hide_banner -encoders` 是否包含 `libx264`；需要安装包含相应能力的 FFmpeg 版本。 |
+| 预览或成片的中文显示为方框、缺字 | 安装中文字体，在网页“字体”中填写本机实际存在的字体名，例如 `Noto Sans CJK SC`；重启服务、刷新页面并重新导出。 |
+| 网页打不开或提示端口占用 | 确认服务仍在运行；使用 `--port 8766` 换端口，然后打开终端打印的新地址。默认只监听本机 `127.0.0.1`。 |
+| 自己的视频无法在浏览器播放 | FFmpeg 能读取的格式不一定被浏览器支持。先用自带的 H.264/AAC MP4 排查；确认正常后，再将自己的素材转换为浏览器兼容的格式。 |
+| SRT 导入失败 | 使用 UTF-8 编码的 `.srt` 文件，时间格式例如 `00:00:00,400 --> 00:00:02,200`，条目之间留空行；先用示例字幕确认基础流程。 |
+| 导出按钮不可用 | 先导入视频；导出 SRT 还需要字幕。检查片段范围、字幕起止时间，以及双点校正是否还有未确认的预览；按页面提示修正后再试。 |
+| 没找到下载的文件 | 查看浏览器下载列表及其下载目录；也可检查启动时指定工作目录下的 `projects`。保持服务运行直到导出完成。 |
+| 重启后找不到项目或预设 | 确认使用了原来的 `--workspace` 路径；临时目录可能已被清理，重要项目应放在固定目录并备份。 |
+| 翻译失败或结果不准确 | 翻译需要联网并明确确认发送字幕文本，受 MyMemory 可用性和额度限制；单条最多 500 UTF-8 字节。较长条目可拆分后重试，译文需逐条校对。 |

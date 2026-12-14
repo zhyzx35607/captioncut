@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from .._ffmpeg import missing_ffmpeg_message
+
 
 class GIFExportError(RuntimeError):
     """可直接展示给命令行或网页用户的导出错误。"""
@@ -17,7 +19,7 @@ class GIFExportError(RuntimeError):
 def _ffmpeg() -> str:
     executable = shutil.which("ffmpeg")
     if executable is None:
-        raise GIFExportError("找不到 FFmpeg，请先安装 FFmpeg 并确保 ffmpeg 在 PATH 中。")
+        raise GIFExportError(missing_ffmpeg_message("ffmpeg"))
     return executable
 
 

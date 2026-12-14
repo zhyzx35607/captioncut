@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from .._ffmpeg import missing_ffmpeg_message
+
 
 class AudioFadeError(ValueError):
     """音频淡入淡出参数或 FFmpeg 操作错误。"""
@@ -35,7 +37,7 @@ def audio_fade_filter(duration: float, fade_in: float = 0, fade_out: float = 0) 
 def _binary(name: str) -> str:
     binary = shutil.which(name)
     if binary is None:
-        raise AudioFadeError(f"找不到 {name}，请先安装 FFmpeg 并确保它在 PATH 中。")
+        raise AudioFadeError(missing_ffmpeg_message(name))
     return binary
 
 

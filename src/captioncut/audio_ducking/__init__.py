@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Sequence
 
+from .._ffmpeg import missing_ffmpeg_message
+
 
 class AudioDuckingError(ValueError):
     """自动压低参数、音轨信息或 FFmpeg 操作错误。"""
@@ -33,7 +35,7 @@ class AudioStream:
 def _binary(name: str) -> str:
     executable = shutil.which(name)
     if executable is None:
-        raise AudioDuckingError(f"找不到 {name}，请先安装 FFmpeg 并确保它在 PATH 中。")
+        raise AudioDuckingError(missing_ffmpeg_message(name))
     return executable
 
 
