@@ -47,6 +47,7 @@ from ..subtitle_chapters import (
 from ..quote_clips import export_quote_clips
 from ..transcript_montage import MontageError, export_montage
 from ..subtitle_styles import DEFAULT_STYLE, normalize_style
+from ..subtitle_translation import LANGUAGES, translate_cues
 from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
 from ..vertical_reframe import (
     ASPECT_RATIOS,
@@ -490,6 +491,9 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 if parsed.path == "/api/caption-styles":
                     self._json({"styles": list_styles(), "fonts": available_fonts()})
                     return
+                if parsed.path == "/api/subtitles/languages":
+                    self._json({"languages": LANGUAGES})
+                    return
                 if parsed.path == "/api/audio-tracks":
                     video = self._video(parse_qs(parsed.query).get("video", [""])[0])
                     tracks = probe_audio_streams(video)
@@ -900,6 +904,37 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self._json({
                         "name": original_name,
                         "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
+                    })
+                    return
+
+                if parsed.path == "/api/subtitles/translate":
+                    data = self._body_json()
+                    if data.get("consent") is not True:
+                        raise ValueError("请先确认将字幕文本发送至 MyMemory 在线翻译服务。")
+                    primary = _project_segments(data.get("segments", []))
+                    indices = [
+                        index for index, cue in enumerate(primary)
+                        if str(cue["text"]).strip()
+                    ]
+                    result = translate_cues(
+                        [
+                            SubtitleCue(primary[index]["start"], primary[index]["end"], primary[index]["text"])
+                            for index in indices
+                        ],
+                        data.get("source_language"),
+                        data.get("target_language"),
+                    )
+                    secondary = [
+                        {"start": cue["start"], "end": cue["end"], "text": ""}
+                        for cue in primary
+                    ]
+                    for index, text in zip(indices, result.translations):
+                        secondary[index]["text"] = text
+                    self._json({
+                        "secondary_segments": secondary,
+                        "pairs": {str(index): index for index in indices},
+                        "source_language": result.source_language,
+                        "target_language": result.target_language,
                     })
                     return
 

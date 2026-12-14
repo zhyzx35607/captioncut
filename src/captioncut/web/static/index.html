@@ -160,6 +160,16 @@
     .bilingual-times { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
     .bilingual-times input { width:100%; min-width:0; }
     .bilingual-match { grid-column:1 / -1; color:var(--muted); font-size:12px; }
+    .translation-panel { display:grid; gap:10px; margin:12px; padding:12px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
+    .translation-panel h3 { margin:0; font-size:15px; }
+    .translation-fields { display:flex; flex-wrap:wrap; align-items:end; gap:10px; }
+    .translation-fields label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .translation-fields select { min-width:130px; }
+    .translation-notice,.translation-status { margin:0; color:var(--muted); font-size:12px; }
+    .translation-consent { display:flex; align-items:start; gap:7px; font-size:13px; }
+    .translation-consent input { flex:0 0 16px; width:16px; height:16px; margin:2px 0 0; accent-color:var(--accent); }
+    .translation-status { min-height:18px; }
+    .translation-status.error { color:#b42318; }
     .retime-workspace { display:grid; gap:10px; margin:12px; padding:12px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
     .retime-heading h3 { margin:0 0 3px; font-size:15px; }
     .retime-heading p,.retime-status { margin:0; color:var(--muted); font-size:13px; }
@@ -539,6 +549,24 @@
       </div>
       <div class="panel">
         <h2>字幕条目 <span id="count" style="color:#64716a;font-weight:400"></span></h2>
+        <section class="translation-panel" aria-labelledby="translationHeading">
+          <h3 id="translationHeading">字幕翻译</h3>
+          <p id="translationNotice" class="translation-notice">将逐条字幕文本发送至 MyMemory 在线服务，不会发送视频。需要联网，受服务可用性和额度限制；每条字幕最多 500 UTF-8 字节。译文可能不准确，请逐条人工校对。主字幕和原始文件保持不变。</p>
+          <div class="translation-fields">
+            <label for="translationSourceLanguage">源语言
+              <select id="translationSourceLanguage" disabled><option value="zh-CN">简体中文</option></select>
+            </label>
+            <label for="translationTargetLanguage">目标语言
+              <select id="translationTargetLanguage" disabled><option value="en">英语</option></select>
+            </label>
+            <button id="translateSubtitles" class="primary" type="button" disabled>生成第二语言字幕</button>
+          </div>
+          <label class="translation-consent" for="translationConsent">
+            <input id="translationConsent" type="checkbox" aria-describedby="translationNotice">
+            我确认将主字幕文本发送至 MyMemory 在线翻译服务。
+          </label>
+          <p id="translationStatus" class="translation-status" role="status" aria-live="polite">先导入视频和主字幕，选择不同的语言并确认发送。</p>
+        </section>
         <section class="montage-workspace" aria-labelledby="montageHeading">
           <div class="montage-heading">
             <h3 id="montageHeading">勾选字幕，拼接精华片段</h3>
@@ -634,6 +662,11 @@
     const subtitleMode = document.querySelector('#subtitleMode');
     const realignSubtitlesButton = document.querySelector('#realignSubtitles');
     const bilingualSummary = document.querySelector('#bilingualSummary');
+    const translationSourceLanguage = document.querySelector('#translationSourceLanguage');
+    const translationTargetLanguage = document.querySelector('#translationTargetLanguage');
+    const translationConsent = document.querySelector('#translationConsent');
+    const translateSubtitlesButton = document.querySelector('#translateSubtitles');
+    const translationStatus = document.querySelector('#translationStatus');
     const video = document.querySelector('#video');
     const status = document.querySelector('#status');
     const captionPreview = document.querySelector('#captionPreview');
@@ -755,6 +788,9 @@
     let secondarySegments = [];
     let subtitlePairs = {};
     let alignmentRequestToken = 0;
+    let translationBusy = false;
+    let translationLanguagesReady = false;
+    let translationRevision = 0;
     let chapters = [];
     let chapterPreviewEnd = 0;
     let chapterBusy = false;
@@ -815,6 +851,123 @@
       status.textContent = message;
       status.classList.toggle('error', error);
     }
+
+    function reportTranslation(message, error = false) {
+      translationStatus.textContent = message;
+      translationStatus.classList.toggle('error', error);
+    }
+
+    function updateTranslationControls() {
+      const hasSubtitles = segments.some(cue => String(cue.text).trim());
+      let reason = '';
+      if (translationBusy) reason = '正在翻译，请稍候。';
+      else if (!translationLanguagesReady) reason = '翻译语言尚未加载，请刷新后重试。';
+      else if (!videoName || !hasSubtitles) reason = '请先导入视频和至少一条非空主字幕。';
+      else if (retimePreview) reason = '请先应用或取消字幕时间校正预览。';
+      else if (translationSourceLanguage.value === translationTargetLanguage.value) reason = '源语言与目标语言必须不同。';
+      else if (!translationConsent.checked) reason = '请先确认将字幕文本发送至 MyMemory 在线翻译服务。';
+      translateSubtitlesButton.disabled = Boolean(reason);
+      translateSubtitlesButton.title = reason;
+      translateSubtitlesButton.textContent = translationBusy ? '正在翻译…' : '生成第二语言字幕';
+    }
+
+    async function loadTranslationLanguages() {
+      const result = await request('/api/subtitles/languages');
+      const languages = Object.entries(result.languages);
+      for (const [select, defaultValue] of [[translationSourceLanguage, 'zh-CN'], [translationTargetLanguage, 'en']]) {
+        select.replaceChildren(...languages.map(([value, label]) => new Option(label, value)));
+        select.value = defaultValue;
+        select.disabled = false;
+      }
+      translationLanguagesReady = true;
+      updateTranslationControls();
+    }
+
+    function translationSnapshotIsCurrent(snapshot) {
+      return snapshot.video === videoName && snapshot.project === projectLoadToken
+        && snapshot.primaryReference === segments && snapshot.secondaryReference === secondarySegments
+        && snapshot.pairsReference === subtitlePairs && snapshot.alignment === alignmentRequestToken
+        && snapshot.primary === JSON.stringify(segments) && snapshot.secondary === JSON.stringify(secondarySegments)
+        && snapshot.pairs === JSON.stringify(subtitlePairs) && snapshot.revision === translationRevision
+        && snapshot.source === translationSourceLanguage.value && snapshot.target === translationTargetLanguage.value
+        && snapshot.mode === subtitleMode.value && snapshot.retimePreview === retimePreview
+        && translationConsent.checked;
+    }
+
+    async function generateTranslation() {
+      updateTranslationControls();
+      if (translateSubtitlesButton.disabled) {
+        reportTranslation(translateSubtitlesButton.title, true);
+        return;
+      }
+      if (secondarySegments.length && !window.confirm('生成译文将替换现有第二语言字幕及配对，主字幕不会更改。是否继续？')) {
+        reportTranslation('已取消翻译，现有第二语言字幕保持不变。');
+        return;
+      }
+      const snapshot = {
+        video: videoName, project: projectLoadToken,
+        primaryReference: segments, secondaryReference: secondarySegments, pairsReference: subtitlePairs,
+        primary: JSON.stringify(segments), secondary: JSON.stringify(secondarySegments), pairs: JSON.stringify(subtitlePairs),
+        alignment: alignmentRequestToken, revision: translationRevision,
+        source: translationSourceLanguage.value, target: translationTargetLanguage.value,
+        mode: subtitleMode.value, retimePreview
+      };
+      translationBusy = true;
+      updateTranslationControls();
+      reportTranslation('正在逐条翻译，可能需要一些时间。可以继续编辑；期间的字幕、语言或项目更改将使本次结果失效。');
+      try {
+        const result = await request('/api/subtitles/translate', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            segments: JSON.parse(snapshot.primary), source_language: snapshot.source,
+            target_language: snapshot.target, consent: true
+          })
+        });
+        if (!translationSnapshotIsCurrent(snapshot)) {
+          reportTranslation('字幕、语言或项目已变化，未应用本次翻译；现有字幕保持不变。');
+          return;
+        }
+        if (!Array.isArray(result.secondary_segments) || result.secondary_segments.length !== segments.length
+          || !result.pairs || typeof result.pairs !== 'object' || Array.isArray(result.pairs)
+          || result.source_language !== snapshot.source || result.target_language !== snapshot.target
+          || result.secondary_segments.some((cue, index) => !cue || typeof cue.text !== 'string'
+            || cue.start !== Number(segments[index].start) || cue.end !== Number(segments[index].end)
+            || (String(segments[index].text).trim() ? !cue.text.trim() || result.pairs[index] !== index : cue.text !== ''))
+          || Object.keys(result.pairs).length !== segments.filter(cue => String(cue.text).trim()).length) {
+          throw new Error('翻译服务返回了无效字幕，现有字幕保持不变。');
+        }
+        ++alignmentRequestToken;
+        secondarySegments = result.secondary_segments;
+        subtitlePairs = result.pairs;
+        subtitleMode.value = 'bilingual';
+        render();
+        scheduleProjectSave();
+        reportTranslation('第二语言字幕已生成，已切换双语预览。请在右侧逐条校对并编辑译文，再选择只导出第二语言或双语字幕。');
+      } catch (error) {
+        if (translationSnapshotIsCurrent(snapshot)) {
+          reportTranslation(`${error.message} 现有字幕保持不变，可稍后重试。`, true);
+        } else {
+          reportTranslation('字幕、语言或项目已变化，未应用本次翻译；现有字幕保持不变。');
+        }
+      } finally {
+        translationBusy = false;
+        updateTranslationControls();
+      }
+    }
+
+    for (const select of [translationSourceLanguage, translationTargetLanguage]) {
+      select.addEventListener('change', () => {
+        ++translationRevision;
+        updateTranslationControls();
+        if (!translationBusy && translationSourceLanguage.value === translationTargetLanguage.value) {
+          reportTranslation('源语言与目标语言必须不同。', true);
+        }
+      });
+    }
+    translationConsent.addEventListener('change', () => { ++translationRevision; updateTranslationControls(); });
+    list.addEventListener('input', () => { ++translationRevision; updateTranslationControls(); });
+    list.addEventListener('change', () => { ++translationRevision; updateTranslationControls(); });
+    translateSubtitlesButton.addEventListener('click', generateTranslation);
 
     function updateAudioSummary() {
       const formats = { wav: 'WAV', mp3: 'MP3', aac: 'AAC（M4A）' };
@@ -3019,6 +3172,7 @@
     }
 
     function updateExportControls() {
+      updateTranslationControls();
       const hasSubtitles = visibleSubtitleCues().some(item => String(item.text).trim());
       const previewPending = Boolean(retimePreview);
       exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending;
@@ -3491,6 +3645,10 @@
     refreshCaptionStyles().catch(error => report(error.message, true));
     refreshPresets().catch(error => report(error.message, true));
     refreshProjects().catch(error => report(error.message, true));
+    loadTranslationLanguages().catch(() => {
+      reportTranslation('无法加载翻译语言，请刷新页面后重试。主字幕和第二语言字幕保持不变。', true);
+      updateTranslationControls();
+    });
   </script>
   <script type="module" src="/aspect-crop.js"></script>
   <script type="module" src="/region-blur.js"></script>
