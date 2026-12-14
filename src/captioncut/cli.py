@@ -22,6 +22,7 @@ from .region_blur import export_video as export_region_blur
 from .region_blur import preview_frame as preview_region_blur
 from .silence_cut import detect_silence, export_kept_segments, select_keep_segments
 from .silence_trim import trim_silence_segments
+from .subtitle_lint import lint_subtitle_file, render_json, render_markdown
 from .subtitle_chapters import (
     Segment,
     clip_segment_cues,
@@ -600,6 +601,22 @@ def _silence_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _lint(args: argparse.Namespace) -> int:
+    subtitle_path = Path(args.file).expanduser()
+    output_path = Path(args.output).expanduser() if args.output else None
+    if output_path is not None and output_path.resolve() == subtitle_path.resolve():
+        raise ValueError("报告输出路径不能覆盖输入字幕文件。")
+    report = lint_subtitle_file(subtitle_path, max_chars=args.max_chars)
+    rendered = render_json(report) if args.format == "json" else render_markdown(report)
+    if output_path is not None:
+        output_path.write_text(rendered, encoding="utf-8")
+    else:
+        sys.stdout.write(rendered)
+        if not rendered.endswith("\n"):
+            sys.stdout.write("\n")
+    return 0
+
+
 def _segment_filename(title: str) -> str:
     name = re.sub(r"[^\w.-]+", "_", title, flags=re.UNICODE).strip("._")
     name = name.encode("utf-8")[:180].decode("utf-8", errors="ignore").strip("._")
@@ -716,6 +733,18 @@ def build_parser() -> argparse.ArgumentParser:
     serve.set_defaults(run=_serve)
 
     register_translation_commands(commands)
+
+    lint = commands.add_parser("lint", help="检查 SRT 或 VTT 字幕并输出问题报告")
+    lint.add_argument("file", metavar="文件", help="要检查的 SRT 或 VTT 字幕文件")
+    lint.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="报告格式：markdown 或 json，默认 markdown",
+    )
+    lint.add_argument("--output", metavar="路径", help="报告输出文件；默认输出到终端")
+    lint.add_argument("--max-chars", type=int, default=42, metavar="N", help="单行字幕字符上限，默认 42")
+    lint.set_defaults(run=_lint)
 
     region_blur = commands.add_parser(
         "region-blur",

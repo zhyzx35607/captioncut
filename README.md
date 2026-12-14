@@ -24,6 +24,7 @@ CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可
 - 从视频中单独导出完整音轨，可选 WAV、MP3 或 AAC；网页会在导出前显示音轨时长与目标格式，命令行支持批量处理。
 - 根据真实音轨检测长静音，可调节音量阈值、最短静音时长和剪辑边界前后的保留时长，在时间轴逐段试听、选择保留或剪除，再沿用现有字幕与音频设置通过 FFmpeg 导出紧凑视频。
 - 提供 `captioncut render` 命令行入口，使用与网页相同的字幕时间换算和 FFmpeg 导出实现。
+- 使用 `captioncut lint` 检查 SRT 或 VTT 字幕，生成 Markdown 或 JSON 问题报告；可在现有渲染与导出前检查，不改写源字幕。
 - 附带原创短视频生成脚本和中文字幕样例，无需下载素材。
 
 ## 安装
@@ -428,6 +429,19 @@ captioncut audio-export clips/ \
 ```
 
 `--format aac` 会生成 `.m4a` 文件；若需要 ADTS `.aac` 文件，可在单文件导出时将输出路径写为 `.aac`。运行 `captioncut audio-export --help` 查看完整参数。
+
+## 检查字幕并生成问题报告
+
+渲染或导出前，可先检查 SRT 或 WebVTT（VTT）字幕并生成报告。报告按条目列出序号、时间范围、字幕文本、问题类型和改进建议，并汇总发现的问题；可用于定位时间异常、字幕重叠或单行过长等需要复核的内容。
+
+默认生成 Markdown 报告并输出到终端，也可指定报告文件；将 `--format` 设为 `json` 可生成 JSON 报告：
+
+```bash
+captioncut lint subtitles.srt --format markdown --output report.md
+captioncut lint subtitles.vtt --format json --output report.json
+```
+
+单行字幕长度默认以 42 个字符为上限，可通过 `--max-chars` 调整检查阈值，例如 `--max-chars 36`。检查只读取源字幕，不会修改字幕文件；它是现有 `captioncut render` 和网页导出流程之前的独立校对步骤，不会替代或改变原有导出方式。
 
 ## 命令行导出
 
