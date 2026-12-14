@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from captioncut.video.render import _ass_interval
 
+from captioncut.video.render import _ass_interval
 
 ROOT = Path(__file__).resolve().parents[1]
 

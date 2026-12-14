@@ -17,7 +17,6 @@ from pathlib import Path
 
 from test_silence_cut_smoke import _duration
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

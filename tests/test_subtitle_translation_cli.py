@@ -6,10 +6,9 @@ from pathlib import Path
 import pytest
 
 from captioncut.cli import main
-from captioncut.subtitles import SubtitleCue, parse_srt
 from captioncut.subtitle_translation import TranslationProject
 from captioncut.subtitle_translation import cli as translation_cli
-
+from captioncut.subtitles import SubtitleCue, parse_srt
 
 SOURCE_TEXT = (
     "1\n00:00:01,250 --> 00:00:02,500\n早上好\n\n"

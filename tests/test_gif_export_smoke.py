@@ -7,8 +7,8 @@ import socket
 import subprocess
 import sys
 import time
-from pathlib import Path
 import urllib.request
+from pathlib import Path
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample.mp4"
 ROOT = Path(__file__).resolve().parents[1]

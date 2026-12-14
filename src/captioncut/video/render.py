@@ -12,8 +12,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
-from ..audio_fade import AudioFadeError, audio_fade_filter
 from ..audio_ducking import AudioDuckingError, audio_ducking_graph, probe_audio_streams
+from ..audio_fade import AudioFadeError, audio_fade_filter
 from ..subtitle_styles import normalize_style
 
 

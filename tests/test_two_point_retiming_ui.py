@@ -13,7 +13,6 @@ from pathlib import Path
 
 from captioncut.subtitles import read_srt
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

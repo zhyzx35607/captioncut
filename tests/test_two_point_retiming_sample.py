@@ -9,7 +9,6 @@ from pathlib import Path
 from captioncut.subtitles import parse_srt, serialize_srt
 from captioncut.two_point_retiming import apply_two_point_retiming
 
-
 ROOT = Path(__file__).parents[1]
 SAMPLE_DIR = ROOT / "examples" / "two_point_retiming"
 

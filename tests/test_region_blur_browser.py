@@ -162,11 +162,11 @@ def test_browser_selects_previews_and_exports_multiple_regions(tmp_path: Path) -
                 export_requests: list[dict[str, object]] = []
 
                 def record_request(request: object) -> None:
-                    url = getattr(request, "url")
+                    url = request.url
                     if "/api/region-blur/preview" in url:
-                        preview_requests.append(json.loads(getattr(request, "post_data") or "{}"))
+                        preview_requests.append(json.loads(request.post_data or "{}"))
                     elif "/api/region-blur/export" in url:
-                        export_requests.append(json.loads(getattr(request, "post_data") or "{}"))
+                        export_requests.append(json.loads(request.post_data or "{}"))
 
                 page.on("request", record_request)
                 result = page.locator("#regionBlurResult")

@@ -16,7 +16,6 @@ import pytest
 from captioncut.subtitles import read_srt
 from captioncut.video.render import ffprobe_duration
 
-
 ROOT = Path(__file__).resolve().parents[1]
 VIDEO = ROOT / "tests" / "fixtures" / "sample.mp4"
 
