@@ -46,11 +46,14 @@ Windows 用户可安装 FFmpeg 并将其 `bin` 目录加入 `PATH`，再安装�
 在仓库根目录创建虚拟环境并安装 CaptionCut：
 
 ```bash
-python3 -m venv "${TMPDIR:-/tmp}/venv"
-source "${TMPDIR:-/tmp}/venv/bin/activate"
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+python3 -m venv "$TMPDIR/venv"
+source "$TMPDIR/venv/bin/activate"
 python -m pip install --upgrade pip
 python -m pip install .
 ```
+
+安装完成后请保持虚拟环境处于激活状态，并在仓库根目录运行后续命令。这样 `captioncut` 命令会使用刚安装的项目环境。
 
 Windows PowerShell 可将虚拟环境路径改为 `$env:TEMP\venv`，并用 `& "$env:TEMP\venv\Scripts\Activate.ps1"` 激活。之后可在任意目录运行 `captioncut`。
 
@@ -59,11 +62,11 @@ Windows PowerShell 可将虚拟环境路径改为 `$env:TEMP\venv`，并用 `& "
 生成一段原创几何动画短片，然后启动网页编辑器：
 
 ```bash
-python examples/generate_sample.py --output /tmp/captioncut-demo.mp4
+python examples/generate_sample.py --output "$TMPDIR/captioncut-demo.mp4"
 captioncut serve
 ```
 
-在浏览器打开终端显示的本地地址，选择 `/tmp/captioncut-demo.mp4` 和 `examples/sample.srt`。播放视频或点击字幕定位，修改字幕文本和时间，设置片段范围、字幕字号及位置，然后分别导出 SRT 和带字幕视频。按 `Ctrl-C` 停止服务。
+在浏览器打开终端显示的本地地址，选择 `$TMPDIR/captioncut-demo.mp4` 和 `examples/sample.srt`。播放视频或点击字幕定位，修改字幕文本和时间，设置片段范围、字幕字号及位置，然后分别导出 SRT 和带字幕视频。按 `Ctrl-C` 停止服务。
 
 ## 勾选字幕导出精彩合集
 
@@ -418,14 +421,19 @@ captioncut audio-export clips/ \
 
 ## 命令行导出
 
-以下命令把示例视频裁剪为第 1 至 6 秒，字幕整体延后 0.2 秒，导出裁剪后的 SRT 和带字幕视频：
+首次使用命令行时，先按“安装”部分配置 FFmpeg 和中文字体，并在仓库根目录创建虚拟环境、安装 CaptionCut。随后可以生成仓库提供的原创样片，实际导出带字幕视频和裁剪后的 SRT，再检查导出文件：
 
 ```bash
-captioncut render /tmp/captioncut-demo.mp4 \
+python examples/generate_sample.py --output "$TMPDIR/captioncut-demo.mp4"
+captioncut render "$TMPDIR/captioncut-demo.mp4" \
   --subtitles examples/sample.srt \
-  --output /tmp/captioncut-demo-captioned.mp4 \
-  --srt-output /tmp/captioncut-demo-clipped.srt \
+  --output "$TMPDIR/captioncut-demo-captioned.mp4" \
+  --srt-output "$TMPDIR/captioncut-demo-clipped.srt" \
   --start 1 --end 6 --offset 0.2 --font-size 36 --position bottom
+test -s "$TMPDIR/captioncut-demo-captioned.mp4"
+test -s "$TMPDIR/captioncut-demo-clipped.srt"
+ffprobe -v error -show_entries format=duration \
+  -of default=noprint_wrappers=1:nokey=1 "$TMPDIR/captioncut-demo-captioned.mp4"
 ```
 
 `--start` 和 `--end` 的单位为秒。裁剪后的 SRT 会将字幕时间换算到新视频起点，并保留落在片段内的字幕部分。输出路径应与输入视频、输入字幕不同。原文件不会被覆盖。
@@ -452,7 +460,7 @@ python -m captioncut.gif_export --help
 需要 `uv`、FFmpeg 和中文字幕字体。先按 CI 工作流安装依赖，并将环境和缓存放在临时目录：
 
 ```bash
-export TMPDIR="${TMPDIR:-/tmp}"
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
 export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 export UV_CACHE_DIR="$TMPDIR/uv-cache"
 uv sync --locked --group dev
@@ -481,7 +489,9 @@ uv run captioncut audio-duck --help
 uv run captioncut silence-cut --help
 uv run captioncut retime --help
 uv run python -m captioncut.gif_export --help
+uv run ruff check .
 uv run pytest -q
+bash scripts/smoke_ci_export_recovery.sh
 ```
 
 只需验证字幕翻译、校对与导出时，可运行：
