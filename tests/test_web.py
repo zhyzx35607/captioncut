@@ -195,10 +195,20 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             page.mouse.up()
             page.wait_for_function("() => document.querySelectorAll('#regionBlurList .region-blur-card').length === 1")
             page.locator("#projectSelect").select_option(video["video"])
+            project_name = page.locator("#projectSelect").locator("option:checked").inner_text()
             page.locator("#loadProject").click()
+            page.wait_for_function(
+                "name => document.querySelector('#status').textContent.includes(`已打开项目“${name}”`)",
+                arg=project_name,
+            )
             page.wait_for_function("() => document.querySelectorAll('#regionBlurList .region-blur-card').length === 0")
             page.locator("#projectSelect").select_option(chapter_video)
+            project_name = page.locator("#projectSelect").locator("option:checked").inner_text()
             page.locator("#loadProject").click()
+            page.wait_for_function(
+                "name => document.querySelector('#status').textContent.includes(`已打开项目“${name}”`)",
+                arg=project_name,
+            )
             page.wait_for_function("() => document.querySelectorAll('#regionBlurList .region-blur-card').length === 0")
             page.wait_for_function("() => document.querySelector('#video').readyState >= 2")
             page.locator("#subtitleFile").set_input_files(str(chapter_subtitles))
