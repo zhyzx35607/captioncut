@@ -360,6 +360,16 @@ captioncut chapters /tmp/captioncut-demo.mp4 \
 
 预设保存在当前 CaptionCut 工作区的 `subtitle-style-presets.json` 文件中。默认工作区是启动命令所在目录的 `.captioncut/` 文件夹，也可以用 `captioncut serve --workspace <目录>` 指定工作区。项目会保存当前字幕和样式，重启网页服务后可从项目列表重新打开。
 
+命令行渲染可用 `--style-preset` 选择内置样式（`classic` / `经典白字`、`yellow` / `醒目黄字`、`soft-box` / `半透明底板`、`solid-box` / `纯色底板`），也可按名称或 ID 复用已保存样式。使用自定义工作区时，将同一目录传给 `--workspace`。`--style-preset` 与 `--style-file` 不能同时使用；不指定样式选项时仍使用原有默认样式，保存的默认预设不会自动改变命令行渲染。
+
+```bash
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+python examples/generate_sample.py --output "$TMPDIR/captioncut-demo.mp4"
+captioncut render "$TMPDIR/captioncut-demo.mp4" \
+  -s examples/sample.srt -o "$TMPDIR/captioncut-yellow.mp4" \
+  --style-preset "醒目黄字"
+```
+
 ## 自动跟随主体制作竖屏短视频
 
 仓库附带[原创横屏示例](examples/vertical_reframe/sample.mp4)，包含左右边缘标记、9:16 与 1:1 取景边界、水平移动的人物占位和合成音轨。可直接用示例，也可以重新生成：

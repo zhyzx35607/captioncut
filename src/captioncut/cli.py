@@ -15,6 +15,8 @@ from .audio_ducking import probe_audio_streams, render_audio_ducking_preview
 from .audio_export import AudioExportError, audio_duration, export_audio
 from .bilingual_tracks import BilingualTrack
 from .bilingual_tracks.export import export_bilingual_video
+from .caption_style_presets import PresetStore
+from .caption_styles import list_styles
 from .highlight_reel import MontageError, export_montage
 from .region_blur import export_video as export_region_blur
 from .region_blur import preview_frame as preview_region_blur
@@ -198,6 +200,32 @@ def _render(args: argparse.Namespace) -> int:
     if args.style_file:
         style_path = Path(args.style_file).expanduser()
         style = json.loads(style_path.read_text(encoding="utf-8"))
+    elif args.style_preset:
+        built_in_presets = list_styles()
+        preset = next(
+            (
+                item
+                for item in built_in_presets
+                if item["id"] == args.style_preset
+                or item["name"].casefold() == args.style_preset.casefold()
+            ),
+            None,
+        )
+        if preset is None:
+            workspace = Path(args.workspace or Path.cwd() / ".captioncut").expanduser()
+            saved_presets = PresetStore(workspace / "subtitle-style-presets.json").list()
+            preset = next(
+                (
+                    item
+                    for item in saved_presets
+                    if item["id"] == args.style_preset
+                    or item["name"].casefold() == args.style_preset.casefold()
+                ),
+                None,
+            )
+        if preset is None:
+            raise ValueError(f"字幕样式预设不存在：{args.style_preset}")
+        style = preset["style"]
 
     if track is not None:
         export_bilingual_video(
@@ -760,10 +788,24 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--end", type=float, help="裁剪终点，单位为秒，默认直到结尾")
     render.add_argument("--offset", type=float, default=0, help="整体字幕偏移秒数，正数延后，负数提前")
     render.add_argument("--font-size", type=int, default=40, help="字幕字号，默认 40")
-    render.add_argument(
+    style_source = render.add_mutually_exclusive_group()
+    style_source.add_argument(
         "--style-file",
         metavar="JSON文件",
         help="读取字幕样式 JSON 文件，包含字体、颜色、描边、背景、边距和位置",
+    )
+    style_source.add_argument(
+        "--style-preset",
+        metavar="名称或编号",
+        help=(
+            "字幕样式预设：classic/经典白字、yellow/醒目黄字、"
+            "soft-box/半透明底板、solid-box/纯色底板；也可选择已保存预设"
+        ),
+    )
+    render.add_argument(
+        "--workspace",
+        metavar="目录",
+        help="字幕样式预设所在工作区，默认当前目录下的 .captioncut",
     )
     render.add_argument(
         "--position",
