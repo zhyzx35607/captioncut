@@ -37,3 +37,19 @@ def test_equal_offsets_produce_an_overall_shift():
     assert apply_two_point_retiming([SubtitleCue(7, 8, "字幕")], 2, 4, 12, 14) == [
         SubtitleCue(9, 10, "字幕")
     ]
+
+
+def test_retiming_clips_zero_boundary_and_drops_cues_ending_at_zero():
+    source = [
+        SubtitleCue(0, 1, "完全在零点前"),
+        SubtitleCue(1, 2, "终点恰好为零"),
+        SubtitleCue(1.5, 2.5, "跨过零点"),
+        SubtitleCue(2, 3, "起点恰好为零"),
+    ]
+
+    result = apply_two_point_retiming(source, 2, 0, 12, 10)
+
+    assert result == [
+        SubtitleCue(0, 0.5, "跨过零点"),
+        SubtitleCue(0, 1, "起点恰好为零"),
+    ]

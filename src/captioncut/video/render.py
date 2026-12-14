@@ -95,12 +95,24 @@ def _field(cue: object, name: str) -> object:
     return getattr(cue, name)
 
 
-def _ass_time(seconds: float) -> str:
-    centiseconds = max(0, round(seconds * 100))
+def _ass_centiseconds(seconds: float) -> int:
+    return max(0, round(seconds * 100))
+
+
+def _ass_time_from_centiseconds(centiseconds: int) -> str:
     hours, remainder = divmod(centiseconds, 360_000)
     minutes, remainder = divmod(remainder, 6_000)
     whole_seconds, centiseconds = divmod(remainder, 100)
     return f"{hours}:{minutes:02d}:{whole_seconds:02d}.{centiseconds:02d}"
+
+
+def _ass_interval(start: float, end: float) -> tuple[str, str]:
+    start_centiseconds = _ass_centiseconds(start)
+    end_centiseconds = max(start_centiseconds + 1, _ass_centiseconds(end))
+    return (
+        _ass_time_from_centiseconds(start_centiseconds),
+        _ass_time_from_centiseconds(end_centiseconds),
+    )
 
 
 def _ass_text(value: str) -> str:
@@ -155,8 +167,9 @@ def _ass_contents(
             continue
         local_start = visible_start - clip_start
         local_end = visible_end - clip_start
+        start, end = _ass_interval(local_start, local_end)
         lines.append(
-            f"Dialogue: 0,{_ass_time(local_start)},{_ass_time(local_end)},Caption,,0,0,0,,{{\\an{alignment}\\pos({x},{y})}}{_ass_text(text)}"
+            f"Dialogue: 0,{start},{end},Caption,,0,0,0,,{{\\an{alignment}\\pos({x},{y})}}{_ass_text(text)}"
         )
     return "\n".join(lines) + "\n"
 
@@ -244,8 +257,7 @@ def _styled_ass_contents(
         visible_end = min(cue_end, clip_end)
         if visible_end <= visible_start or not text:
             continue
-        start = _ass_time(visible_start - clip_start)
-        end = _ass_time(visible_end - clip_start)
+        start, end = _ass_interval(visible_start - clip_start, visible_end - clip_start)
         escaped_text = _ass_text(_wrap_styled_text(text, size.width, font_size))
         positioning = f"{{\\an5\\pos({x},{y})}}"
         if has_background:
