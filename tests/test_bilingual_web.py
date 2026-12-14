@@ -26,6 +26,9 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
 
     root = Path(__file__).resolve().parents[1]
     source = root / "tests" / "fixtures" / "sample.mp4"
+    frame_width, frame_height = 320, 180
+    font_size = 22
+    position_y = 80
     primary = tmp_path / "原文.srt"
     secondary = tmp_path / "译文.srt"
     primary.write_text(
@@ -96,9 +99,10 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
                     page.locator("#subtitleMode").select_option(mode)
                     expect(page.locator("#captionPreview")).to_have_text(text)
 
-                page.locator("#styleFontSize").fill("22")
+                page.locator("#styleFontSize").fill(str(font_size))
                 page.locator("#stylePositionY").evaluate(
-                    "input => { input.value = '80'; input.dispatchEvent(new Event('input', {bubbles: true})); }"
+                    "(input, position) => { input.value = position; input.dispatchEvent(new Event('input', {bubbles: true})); }",
+                    str(position_y),
                 )
                 with page.expect_response(
                     lambda response: response.url.endswith("/api/project")
@@ -110,6 +114,8 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
                 assert saved["pairs"] == {"0": 0, "1": 1}
                 assert saved["secondary_segments"][1]["text"] == "Welcome back"
                 assert saved["subtitle_mode"] == "bilingual"
+                assert saved["style"]["font_size"] == font_size
+                assert saved["style"]["position_y"] == position_y
 
                 page.reload(wait_until="domcontentloaded")
                 page.locator("#projectSelect").select_option(saved["video"])
@@ -145,12 +151,13 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
         baseline = tmp_path / "无字幕成片.mp4"
         render_video(source, [], baseline)
         plain, rendered = _frame(baseline), _frame(output)
-        assert len(plain) == len(rendered) == 320 * 180 * 3
-        for top, bottom in ((90, 123), (124, 150)):
+        assert len(plain) == len(rendered) == frame_width * frame_height * 3
+        center_y = round(frame_height * position_y / 100)
+        for top, bottom in ((center_y - font_size, center_y), (center_y, center_y + font_size)):
             changed = sum(
                 abs(plain[offset] - rendered[offset]) > 20
                 for y in range(top, bottom)
-                for offset in range(y * 320 * 3, (y + 1) * 320 * 3)
+                for offset in range(y * frame_width * 3, (y + 1) * frame_width * 3)
             )
             assert changed > 100, "上下两行字幕都应真实烧录到视频画面"
         subprocess.run([

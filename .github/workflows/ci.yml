@@ -46,6 +46,8 @@ jobs:
           uv run captioncut serve --help
           uv run captioncut render --help
           uv run captioncut bilingual-align --help
+          uv run captioncut translate --help
+          uv run captioncut translation-review --help
           uv run captioncut chapters --help
           uv run captioncut crop --help
           uv run captioncut audio-export --help
@@ -111,5 +113,7 @@ jobs:
           PY
       - name: 使用原创样例导出 GIF
         run: uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 --output "$RUNNER_TEMP/captioncut-sample.gif" --start 1 --end 5 --width 320 --fps 10
+      - name: 运行字幕解析与翻译校对回归测试
+        run: uv run pytest -q tests/test_subtitles.py tests/test_subtitle_translation*.py
       - name: 运行竖屏裁切端到端冒烟测试
         run: uv run pytest -q tests/test_vertical_reframe_smoke.py

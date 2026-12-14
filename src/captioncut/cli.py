@@ -28,6 +28,7 @@ from .subtitle_chapters import (
     segments_from_chapters,
     segments_from_points,
 )
+from .subtitle_translation.cli import register_commands as register_translation_commands
 from .two_point_retiming import apply_two_point_retiming
 from .subtitles import clip_cues, read_srt, shift_cues, write_srt
 from .vertical_reframe import export_reframe
@@ -669,6 +670,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "示例：captioncut serve；"
             "captioncut bilingual-align 主字幕.srt --secondary-subtitles 译文.srt；"
+            "captioncut translate 主字幕.srt --source-language zh-CN --target-language en --review-output 翻译校对.json；"
             "captioncut highlight-reel input.mp4 -s captions.srt --select 1,3 --padding 0.15 -o highlights.mp4 --srt-output highlights.srt；"
             "captioncut render input.mp4 -s 主字幕.srt --secondary-subtitles 译文.srt -o 双语.mp4；"
             "captioncut region-blur video.mp4 --regions regions.json -o blurred.mp4；"
@@ -684,6 +686,8 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8765, help="网页监听端口，默认 8765")
     serve.add_argument("--workspace", help="项目文件目录，默认当前目录下的 .captioncut")
     serve.set_defaults(run=_serve)
+
+    register_translation_commands(commands)
 
     region_blur = commands.add_parser(
         "region-blur",

@@ -1,10 +1,11 @@
 # CaptionCut 本地字幕剪辑台
 
-CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可以编辑字幕、设置片段范围和样式并导出新视频，也可以在真实预览画面上框出手机号、地址等敏感区域，设置生效时间，检查实际模糊预览帧后导出打码副本。原始文件会保留，所有处理都在本机完成；局部打码使用固定区域，不会跟踪移动目标。首版不包含语音识别或云服务。
+CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可以编辑字幕、设置片段范围和样式并导出新视频，也可以在真实预览画面上框出手机号、地址等敏感区域，设置生效时间，检查实际模糊预览帧后导出打码副本。原始文件会保留；除用户主动请求字幕翻译外，视频、字幕编辑和导出均在本机完成。翻译使用 MyMemory 在线服务，只有用户在网页确认或主动运行翻译命令后，字幕文本才会发送给该服务；需连接互联网，且受服务可用性与额度限制。翻译并非离线功能。局部打码使用固定区域，不会跟踪移动目标。CaptionCut 不包含语音识别。
 
 ## 功能
 
 - 本地网页预览视频，导入并逐条编辑 SRT 字幕。
+- 将现有字幕发送至 MyMemory 在线翻译为所选语言；翻译结果按原字幕逐条对应，可单独修改、双语预览并导出单语或双语 SRT，保持原字幕时间轴。
 - 导入主字幕和第二语言 SRT，按时间重叠自动对齐，在同一时间轴检查双语条目、修正未匹配项，并预览或导出上下双行字幕；原字幕文件保持不变。
 - 搜索字幕关键词并定位命中内容；勾选连续字幕组成独立视频片段，调整每段起止时间、逐段预览，并分别导出 MP4 和对应 SRT。
 - 在真实字幕列表中多选想保留的句子，设置统一的片段前后留白，预览预计合集时长并按原视频顺序导出视频和重新计时的 SRT；相互重叠的留白区间会自动合并。
@@ -120,6 +121,37 @@ captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
 ```
 
 两处锚点的偏移量相同时，双点映射等价于整体平移。比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，就会将全轨字幕统一延后 1 秒。
+
+## 翻译字幕并预览双语效果
+
+翻译需要联网。网页会在发送字幕前提示并要求确认；只有字幕文本会发送到 MyMemory，视频不会发送给该服务。服务可能暂时不可用或达到额度限制。
+
+打开编辑器后，导入视频与主字幕 SRT，在“字幕翻译”区域选择“源语言”和“目标语言”，勾选发送确认，再点击“生成第二语言字幕”。若已有第二语言字幕，网页会先确认是否替换其内容及配对。译文会沿用每条主字幕的时间轴，逐条写入第二语言字幕栏，并自动切换双语预览。可逐条修改译文，在播放器中检查效果，再选择“只显示主字幕”“只显示第二语言”或“双语（主字幕在上）”导出 SRT 或视频。生成译文不会修改主字幕或导入的 SRT；请求失败，或翻译期间字幕、语言、项目等发生变化时，不会用本次结果覆盖现有字幕。
+
+每条原字幕最多可发送 500 个 UTF-8 字节（不是 500 个汉字），超限会在请求前提示。无需 API 密钥，但网络断开、服务异常或额度耗尽时会报错，请按提示检查后重试；不会自动切换为离线翻译。机器译文可能有误，导出前应逐条人工校对，发送前也请检查字幕是否含有敏感信息。
+
+也可以在命令行生成保存原文、译文、语言设置和原时间轴的 JSON 校对文件。以下 `translate` 命令会立即将字幕文本发送给 MyMemory，不会再次询问确认；后续 `translation-review` 预览、修改和导出均在本地完成，不会重新调用翻译服务：
+
+```bash
+translation_dir="$(mktemp -d "${TMPDIR:-/tmp}/captioncut-translation.XXXXXX")"
+captioncut translate examples/sample.srt \
+  --source-language zh-CN --target-language en \
+  --review-output "$translation_dir/待复核翻译.json"
+
+captioncut translation-review "$translation_dir/待复核翻译.json"
+
+captioncut translation-review "$translation_dir/待复核翻译.json" \
+  --set 1 "In the morning, the light slowly spreads."
+
+captioncut translation-review "$translation_dir/待复核翻译.json" \
+  --output "$translation_dir/英文字幕.srt" --mode secondary
+captioncut translation-review "$translation_dir/待复核翻译.json" \
+  --output "$translation_dir/中英双语字幕.srt" --mode bilingual
+```
+
+两个命令都会在终端逐条显示序号、原时间范围、原文和译文。序号从 1 开始；`--set 序号 "译文"` 可重复指定，并将修改写回同一 JSON 校对文件，不会修改源 SRT；不带 `--set` 时只读取校对文件。`--mode secondary` 导出单语译文，`--mode bilingual` 导出原文在上、译文在下的双语字幕，均沿用每条原字幕的时间轴。`translate` 也支持可选的 `--output` 与 `--mode`，可直接导出尚未校对的 SRT；输出路径必须与源字幕、校对文件不同。
+
+原文和目标语言须不同，支持 `zh-CN`（简体中文）、`zh-TW`（繁体中文）、`en`（英语）、`ja`（日语）、`ko`（韩语）、`fr`（法语）、`de`（德语）、`es`（西班牙语）、`it`（意大利语）、`pt`（葡萄牙语）和 `ru`（俄语）。
 
 ## 导入并预览双语字幕
 
@@ -402,6 +434,8 @@ captioncut render /tmp/captioncut-demo.mp4 \
 captioncut --help
 captioncut render --help
 captioncut bilingual-align --help
+captioncut translate --help
+captioncut translation-review --help
 captioncut chapters --help
 captioncut crop --help
 captioncut audio-export --help
@@ -413,17 +447,31 @@ python -m captioncut.gif_export --help
 
 ## 开发检查
 
-需要 `uv`、FFmpeg 和中文字幕字体。按 CI 工作流安装依赖后，可运行相同的命令行检查与真实媒体、浏览器冒烟测试：
+需要 `uv`、FFmpeg 和中文字幕字体。先按 CI 工作流安装依赖，并将环境和缓存放在临时目录：
 
 ```bash
-export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
+export TMPDIR="${TMPDIR:-/tmp}"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
+export UV_CACHE_DIR="$TMPDIR/uv-cache"
 uv sync --locked --group dev
-uv run python -m playwright install --with-deps chromium
+```
+
+浏览器冒烟测试需要可运行的 Playwright Chromium。若已有与当前 Playwright 版本匹配的浏览器缓存（包括通过 `PLAYWRIGHT_BROWSERS_PATH` 指定的缓存），可复用并跳过安装；仅缺少浏览器或系统依赖时再运行：
+
+```bash
+uv run python -m playwright install --with-deps --only-shell chromium
+```
+
+准备好后，可运行命令行检查与真实媒体、浏览器冒烟测试：
+
+```bash
 uv run python -m compileall -q src/captioncut
 uv run captioncut --help
 uv run captioncut serve --help
 uv run captioncut render --help
 uv run captioncut bilingual-align --help
+uv run captioncut translate --help
+uv run captioncut translation-review --help
 uv run captioncut chapters --help
 uv run captioncut crop --help
 uv run captioncut audio-export --help
@@ -434,10 +482,18 @@ uv run python -m captioncut.gif_export --help
 uv run pytest -q
 ```
 
+只需验证字幕翻译、校对与导出时，可运行：
+
+```bash
+uv run pytest -q tests/test_subtitle_translation*.py
+```
+
+翻译测试通过可控响应验证成功和失败路径，不会向 MyMemory 发送字幕，也不消耗在线额度；真实在线翻译仍需要单独联网验证。
+
 只需单独验证背景音乐混音时，可运行：
 
 ```bash
 uv run pytest -q tests/test_audio_ducking_smoke.py
 ```
 
-该冒烟测试会用 FFmpeg 生成人声视频和独立音乐，启动本地网页服务，上传音乐、试听混音并导出 MP4，检查说话时压低、恢复、淡入淡出和导出音轨。其余测试也会生成并导出真实视频，检查画幅、时长、字幕烧录、网页预览与下载。项目不依赖语音识别模型、API 密钥或外部素材。
+该冒烟测试会用 FFmpeg 生成人声视频和独立音乐，启动本地网页服务，上传音乐、试听混音并导出 MP4，检查说话时压低、恢复、淡入淡出和导出音轨。其余测试也会生成并导出真实视频，检查画幅、时长、字幕烧录、网页预览与下载。项目不依赖语音识别模型或 API 密钥；字幕翻译为可选联网功能。
