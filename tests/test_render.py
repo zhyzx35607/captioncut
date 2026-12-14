@@ -7,6 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from captioncut import cli
+from captioncut.caption_style_presets import PresetStore
+from captioncut.subtitle_styles import DEFAULT_STYLE
 from captioncut.video.render import _ass_interval
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -155,6 +158,152 @@ def test_render_exports_clipped_subtitles_and_burns_them(tmp_path: Path) -> None
         abs(rendered - plain) > 20 for rendered, plain in zip(rendered_frame, plain_frame)
     )
     assert changed_bytes > 1_000
+
+
+@pytest.mark.parametrize("selector", ["字号加粗", "preset-id"])
+def test_render_uses_saved_style_preset_from_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selector: str
+) -> None:
+    workspace = tmp_path / "workspace"
+    expected_style = DEFAULT_STYLE | {"font_size": 52, "color": "#FFE600"}
+    preset = PresetStore(workspace / "subtitle-style-presets.json").save(
+        "字号加粗", expected_style
+    )
+    args = cli.build_parser().parse_args(
+        [
+            "render",
+            str(tmp_path / "input.mp4"),
+            "-s",
+            str(tmp_path / "captions.srt"),
+            "-o",
+            str(tmp_path / "output.mp4"),
+            "--workspace",
+            str(workspace),
+            "--style-preset",
+            preset["id"] if selector == "preset-id" else selector,
+        ]
+    )
+    Path(args.subtitles).write_text(
+        "1\n00:00:00,500 --> 00:00:01,500\n字幕\n", encoding="utf-8"
+    )
+    rendered: dict = {}
+    monkeypatch.setattr(
+        cli,
+        "render_video",
+        lambda *positional, **keyword: rendered.update(keyword),
+    )
+
+    assert cli._render(args) == 0
+
+    assert rendered["style"] == preset["style"]
+
+
+@pytest.mark.parametrize("selector", ["yellow", "醒目黄字"])
+def test_render_uses_builtin_style_preset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selector: str
+) -> None:
+    args = cli.build_parser().parse_args(
+        [
+            "render",
+            str(tmp_path / "input.mp4"),
+            "-s",
+            str(tmp_path / "captions.srt"),
+            "-o",
+            str(tmp_path / "output.mp4"),
+            "--style-preset",
+            selector,
+        ]
+    )
+    Path(args.subtitles).write_text(
+        "1\n00:00:00,500 --> 00:00:01,500\n字幕\n", encoding="utf-8"
+    )
+    rendered: dict = {}
+    monkeypatch.setattr(
+        cli,
+        "render_video",
+        lambda *positional, **keyword: rendered.update(keyword),
+    )
+
+    assert cli._render(args) == 0
+
+    assert rendered["style"]["color"] == "#FFE34D"
+    assert rendered["style"]["font_size"] == 42
+
+
+def test_render_does_not_apply_saved_default_without_style_option(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "workspace"
+    store = PresetStore(workspace / "subtitle-style-presets.json")
+    preset = store.save("默认样式", DEFAULT_STYLE | {"font_size": 52})
+    store.set_default(preset["id"])
+    args = cli.build_parser().parse_args(
+        [
+            "render",
+            str(tmp_path / "input.mp4"),
+            "-s",
+            str(tmp_path / "captions.srt"),
+            "-o",
+            str(tmp_path / "output.mp4"),
+            "--workspace",
+            str(workspace),
+        ]
+    )
+    Path(args.subtitles).write_text(
+        "1\n00:00:00,500 --> 00:00:01,500\n字幕\n", encoding="utf-8"
+    )
+    rendered: dict = {}
+    monkeypatch.setattr(
+        cli,
+        "render_video",
+        lambda *positional, **keyword: rendered.update(keyword),
+    )
+
+    assert cli._render(args) == 0
+
+    assert rendered["style"] is None
+
+
+def test_render_rejects_style_file_with_style_preset(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as error:
+        cli.build_parser().parse_args(
+            [
+                "render",
+                "input.mp4",
+                "-s",
+                "captions.srt",
+                "-o",
+                "output.mp4",
+                "--style-file",
+                "style.json",
+                "--style-preset",
+                "my-style",
+            ]
+        )
+
+    assert error.value.code == 2
+
+
+def test_render_cli_burns_builtin_style_preset(tmp_path: Path) -> None:
+    output = tmp_path / "captioned-yellow.mp4"
+    _run(
+        "render",
+        str(ROOT / "tests" / "fixtures" / "sample.mp4"),
+        "--subtitles",
+        str(ROOT / "examples" / "short.srt"),
+        "--output",
+        str(output),
+        "--style-preset",
+        "yellow",
+    )
+
+    assert output.is_file() and output.stat().st_size > 0
+    frame = _frame(output, 1)
+    yellow_pixels = sum(
+        red > 190 and green > 145 and blue < 135
+        for red, green, blue in zip(frame[0::3], frame[1::3], frame[2::3])
+    )
+    assert yellow_pixels > 30
 
 
 def test_render_burns_subcentisecond_cue_into_first_frame(tmp_path: Path) -> None:
