@@ -1,0 +1,8 @@
+Resolved 12 packages in 9ms
+Downloading playwright (51.9MiB)
+error: Failed to download `pygments==2.21.0`
+  cause: Failed to acquire lock on the distribution cache
+  cause: Could not acquire lock
+  cause: Timeout (300s) when waiting for lock on `/data/goal-cache/uv/wheels-v8/pypi/pygments/2.21.0-py3-none-any.lock` at `/data/goal-cache/uv/wheels-v8/pypi/pygments/2.21.0-py3-none-any.lock`, is another uv process running? You can set `UV_LOCK_TIMEOUT` to increase the timeout.
+
+hint: `pygments` (v2.21.0) was included because `captioncut:dev` (v1.0.0) depends on `pytest` (v9.2.0) which depends on `pygments`

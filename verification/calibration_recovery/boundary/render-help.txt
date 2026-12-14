@@ -1,0 +1,35 @@
+usage: captioncut render [-h] -s SUBTITLES -o OUTPUT [--srt-output SRT_OUTPUT]
+                         [--start START] [--end END] [--offset OFFSET]
+                         [--font-size FONT_SIZE] [--style-file JSON文件]
+                         [--position POSITION] [--secondary-subtitles SRT文件]
+                         [--subtitle-mode {bilingual,primary,secondary}]
+                         [--pair 主序号:副序号] [--unpair-primary 序号]
+                         [--unpair-secondary 序号]
+                         video
+
+positional arguments:
+  video                 输入视频文件
+
+options:
+  -h, --help            show this help message and exit
+  -s SUBTITLES, --subtitles SUBTITLES
+                        输入 SRT 字幕文件
+  -o OUTPUT, --output OUTPUT
+                        输出视频文件
+  --srt-output SRT_OUTPUT
+                        可选，输出裁剪并换算时间后的 SRT 文件
+  --start START         裁剪起点，单位为秒，默认从头开始
+  --end END             裁剪终点，单位为秒，默认直到结尾
+  --offset OFFSET       整体字幕偏移秒数，正数延后，负数提前
+  --font-size FONT_SIZE
+                        字幕字号，默认 40
+  --style-file JSON文件   读取字幕样式 JSON 文件，包含字体、颜色、描边、背景、边距和位置
+  --position POSITION   字幕位置：距画面底边百分比（0–100）或 bottom、center、top，默认 8
+  --secondary-subtitles SRT文件
+                        可选，导入第二语言 SRT，与主字幕按时间重叠对齐
+  --subtitle-mode {bilingual,primary,secondary}
+                        双语导出时显示两行，或只显示主字幕/第二语言；默认 bilingual
+  --pair 主序号:副序号        手动匹配字幕序号（从 1 开始），可重复指定
+  --unpair-primary 序号   解除指定主字幕的匹配，可重复指定
+  --unpair-secondary 序号
+                        解除指定第二语言字幕的匹配，可重复指定

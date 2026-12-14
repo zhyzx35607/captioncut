@@ -9,7 +9,10 @@ printf 'Evidence directory: %s\n' "$WORK_DIR"
 
 report_exit_status() {
     status=$?
+    trap - EXIT
+    printf '%s\n' "$status" > "$WORK_DIR/exit-code.txt" || true
     printf 'Smoke script exit status: %s\n' "$status"
+    exit "$status"
 }
 trap report_exit_status EXIT
 
@@ -18,6 +21,7 @@ export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 python - "$ROOT" "$WORK_DIR" <<'PY'
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -44,6 +48,7 @@ expected_texts = [
     "星港已经成为身后的微光。",
 ]
 expected_starts = [1.2, 3.0, 6.6, 9.0, 12.6, 15.0, 19.8]
+expected_ends = [2.4, 4.2, 7.8, 10.2, 13.8, 16.2, 21.0]
 expected_ranges = [
     "1.20–2.40 秒",
     "3.00–4.20 秒",
@@ -161,6 +166,8 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                     f"=== {expected_texts[3]!r}"
                 )
                 assert video.get_attribute("src") == video_url
+                playback_time = float(video.evaluate("element => element.currentTime"))
+                assert abs(playback_time - 9.1) < 0.25, playback_time
 
                 with page.expect_response(
                     lambda response: response.url.endswith("/api/subtitles/export")
@@ -174,15 +181,62 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 cues = read_srt(exported_path)
                 assert [cue.text for cue in cues] == expected_texts
                 assert [round(cue.start, 2) for cue in cues] == expected_starts
+                assert [round(cue.end, 2) for cue in cues] == expected_ends
+                report_path = work_dir / "calibration-verification.json"
+                report_path.write_text(
+                    json.dumps(
+                        {
+                            "preview": [
+                                {"text": text, "displayed_range": actual_range}
+                                for text, actual_range in zip(preview_texts, preview_ranges, strict=True)
+                            ],
+                            "playback": {
+                                "requested_video_time_seconds": 9.1,
+                                "actual_video_time_seconds": playback_time,
+                                "visible_caption": expected_texts[3],
+                            },
+                            "export": {
+                                "file": exported_path.name,
+                                "cues": [
+                                    {
+                                        "text": cue.text,
+                                        "actual_start_seconds": round(cue.start, 2),
+                                        "expected_start_seconds": expected_start,
+                                        "actual_end_seconds": round(cue.end, 2),
+                                        "expected_end_seconds": expected_end,
+                                    }
+                                    for cue, expected_start, expected_end in zip(
+                                        cues, expected_starts, expected_ends, strict=True
+                                    )
+                                ],
+                            },
+                            "browser_screenshot": screenshot_path.name,
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
                 print("Calibration smoke passed: preview, playback, apply, and SRT export match.")
                 print(f"Evidence directory: {work_dir}")
                 print(f"Fixture video: {video_path}")
                 print(f"Drifted subtitle fixture: {subtitle_path}")
                 print(f"Browser screenshot: {screenshot_path}")
+                print(f"Preview/export verification: {report_path}")
                 print(f"Exported SRT: {exported_path}")
                 print(f"Server log: {server_log_path}")
                 print("Exported SRT timestamps and cue text:")
                 print(exported_path.read_text(encoding="utf-8").rstrip())
+                print("Preview/export time reconciliation:")
+                for index, (cue, expected_start, expected_end) in enumerate(
+                    zip(cues, expected_starts, expected_ends, strict=True)
+                ):
+                    print(
+                        f"{cue.text}: preview={expected_ranges[index]}, "
+                        f"export={cue.start:.2f}–{cue.end:.2f}s, "
+                        f"expected={expected_start:.2f}–{expected_end:.2f}s"
+                    )
             finally:
                 browser.close()
     except BaseException:

@@ -12,8 +12,8 @@ from captioncut.video.render import _ass_interval
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_ass_interval_keeps_short_cues_visible_after_centisecond_rounding() -> None:
-    assert _ass_interval(0.003, 0.006) == ("0:00:00.00", "0:00:00.01")
+def test_ass_interval_keeps_subcentisecond_cues_visible_after_rounding() -> None:
+    assert _ass_interval(0.003, 0.004) == ("0:00:00.00", "0:00:00.01")
 
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
