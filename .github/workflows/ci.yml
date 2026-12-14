@@ -16,8 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      TMPDIR: ${{ runner.temp }}
-      UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
       UV_HTTP_TIMEOUT: "300"
       UV_LOCK_TIMEOUT: "600"
     steps:
@@ -28,6 +26,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: 将工具环境放入临时目录
         run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
