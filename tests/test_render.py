@@ -157,6 +157,54 @@ def test_render_exports_clipped_subtitles_and_burns_them(tmp_path: Path) -> None
     assert changed_bytes > 1_000
 
 
+def test_render_burns_subcentisecond_cue_into_first_frame(tmp_path: Path) -> None:
+    video = tmp_path / "single-frame.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=640x360:r=25:d=0.04",
+            "-frames:v",
+            "1",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "0",
+            "-pix_fmt",
+            "yuv420p",
+            str(video),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    source_srt = tmp_path / "subcentisecond.srt"
+    source_srt.write_text(
+        "1\n00:00:00,003 --> 00:00:00,004\n边界字幕\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "captioned.mp4"
+    _run("render", str(video), "-s", str(source_srt), "-o", str(output))
+
+    source_frame = _frame(video, 0)
+    rendered_frame = _frame(output, 0)
+    assert len(rendered_frame) == len(source_frame)
+    row_bytes = 640 * 3
+    subtitle_region_start = 300 * row_bytes
+    changed_bytes = sum(
+        abs(rendered - source) > 20
+        for rendered, source in zip(
+            rendered_frame[subtitle_region_start:], source_frame[subtitle_region_start:]
+        )
+    )
+    assert changed_bytes > 1_000
+
+
 def test_render_refuses_to_overwrite_input_video(tmp_path: Path) -> None:
     video = ROOT / "tests" / "fixtures" / "sample.mp4"
     original_video = video.read_bytes()
