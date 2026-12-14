@@ -462,7 +462,7 @@ python -m captioncut.gif_export --help
 
 ## 开发检查
 
-需要 `uv`、FFmpeg 和中文字幕字体。先按 CI 工作流安装依赖，并将环境和缓存放在临时目录：
+需要 Python 3.10 或更高版本、`uv`、FFmpeg 和中文字幕字体。尚未安装 `uv` 时，可用 `python3 -m pip install --user uv` 安装，并确认其命令目录已加入 `PATH`。先按 CI 工作流安装项目依赖，并将环境和缓存放在临时目录：
 
 ```bash
 export TMPDIR="${TMPDIR:-/tmp}"

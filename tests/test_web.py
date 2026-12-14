@@ -287,12 +287,35 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             page.locator("#loadProject").click()
             page.wait_for_function("() => document.querySelectorAll('#regionBlurList .region-blur-card').length === 0")
             page.wait_for_function("() => document.querySelector('#video').readyState >= 2")
+            page.evaluate("""() => {
+              window.chapterControlHistory = [];
+              const button = document.querySelector('#generateChapters');
+              const snapshot = () => ({
+                disabled: button.disabled, videoName, segmentCount: segments.length,
+                chapterBusy, mode: chapterMode.value, selectedProject: projectSelect.value,
+                status: document.querySelector('#status').textContent
+              });
+              window.chapterControlHistory.push(snapshot());
+              new MutationObserver(() => window.chapterControlHistory.push(snapshot()))
+                .observe(button, { attributes: true, attributeFilter: ['disabled'] });
+            }""")
             page.locator("#subtitleFile").set_input_files(str(chapter_subtitles))
             page.wait_for_function("() => document.querySelectorAll('#segments .segment').length === 4")
-            with page.expect_response(
-                lambda response: response.url.endswith("/api/subtitle-chapters/generate")
-            ) as generated_response:
-                page.locator("#generateChapters").click()
+            try:
+                with page.expect_response(
+                    lambda response: response.url.endswith("/api/subtitle-chapters/generate"), timeout=4000
+                ) as generated_response:
+                    page.locator("#generateChapters").click(timeout=3000)
+            except Exception:
+                print("chapter state", page.evaluate("""() => ({
+                  current: {
+                    videoName, segmentCount: segments.length, chapterBusy,
+                    mode: chapterMode.value, disabled: generateChaptersButton.disabled,
+                    selectedProject: projectSelect.value,
+                    status: document.querySelector('#status').textContent
+                  }, history: window.chapterControlHistory
+                })"""))
+                raise
             generated = generated_response.value.json()
             assert generated["duration"] == 3
             assert generated["chapters"] == [
