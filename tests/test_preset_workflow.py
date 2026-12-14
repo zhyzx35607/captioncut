@@ -11,8 +11,8 @@ import urllib.request
 from pathlib import Path
 
 import pytest
-from captioncut.subtitle_styles import normalize_style
 
+from captioncut.subtitle_styles import normalize_style
 
 ROOT = Path(__file__).resolve().parents[1]
 VIDEO = ROOT / "examples" / "vertical_reframe" / "sample.mp4"

@@ -11,7 +11,6 @@ import pytest
 from captioncut.subtitle_translation import TranslationProject
 from captioncut.subtitles import SubtitleCue, parse_srt, read_srt
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

@@ -9,8 +9,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
-from captioncut.subtitles import parse_srt
 from captioncut.subtitle_styles import normalize_style
+from captioncut.subtitles import parse_srt
 
 
 def _frame(video: Path, second: float) -> bytes:

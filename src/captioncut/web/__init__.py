@@ -18,14 +18,19 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from ..aspect_crop import calculate_crop, export_crop
-from ..audio_fade import AudioFadeError, render_audio_preview
-from ..audio_ducking import AudioDuckingError, probe_audio_streams, render_audio_ducking_preview
+from ..audio_ducking import (
+    AudioDuckingError,
+    probe_audio_streams,
+    render_audio_ducking_preview,
+)
 from ..audio_export import AudioExportError, audio_duration, export_audio
+from ..audio_fade import AudioFadeError, render_audio_preview
 from ..batch_caption_replace import apply_replacements, preview_replacements
 from ..bilingual_tracks import BilingualTrack
-from ..caption_styles import available_fonts, list_styles
-from ..caption_style_presets import PresetStore
 from ..caption_search import search_captions
+from ..caption_style_presets import PresetStore
+from ..caption_styles import available_fonts, list_styles
+from ..quote_clips import export_quote_clips
 from ..region_blur import (
     BlurRegion,
 )
@@ -44,11 +49,10 @@ from ..subtitle_chapters import (
     generate_segments,
     normalize_segments,
 )
-from ..quote_clips import export_quote_clips
-from ..transcript_montage import MontageError, export_montage
 from ..subtitle_styles import DEFAULT_STYLE, normalize_style
 from ..subtitle_translation import LANGUAGES, translate_cues
 from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
+from ..transcript_montage import MontageError, export_montage
 from ..vertical_reframe import (
     ASPECT_RATIOS,
     calculate_reframe,

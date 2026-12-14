@@ -15,7 +15,6 @@ import pytest
 
 from captioncut.vertical_reframe import export_reframe, probe_video
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

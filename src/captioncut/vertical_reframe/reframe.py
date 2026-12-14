@@ -14,12 +14,12 @@ from ..aspect_crop import CropGeometry, VideoInfo, export_crop, probe_video
 from ..subtitle_styles import normalize_style
 from ..video.render import (
     VideoError,
-    _VideoSize,
     _ass_contents,
     _binary,
     _filter_path,
     _styled_ass_contents,
     _video_info,
+    _VideoSize,
 )
 
 if TYPE_CHECKING:

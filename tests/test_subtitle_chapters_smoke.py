@@ -11,7 +11,6 @@ from captioncut.subtitle_chapters import (
 from captioncut.subtitles import SubtitleCue, read_srt
 from captioncut.video.render import ffprobe_duration
 
-
 FIXTURE = Path(__file__).parent / "fixtures" / "sample.mp4"
 
 

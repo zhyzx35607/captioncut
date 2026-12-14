@@ -7,7 +7,6 @@ import shutil
 import subprocess
 from pathlib import Path
 
-
 SUBTITLES = """1
 00:00:00,500 --> 00:00:01,500
 夜航者离开蓝色星港。

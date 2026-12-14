@@ -12,7 +12,6 @@ from captioncut.bilingual_tracks import BilingualTrack
 from captioncut.subtitles import SubtitleCue, parse_srt
 from captioncut.video.render import render_video
 
-
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample.mp4"
 

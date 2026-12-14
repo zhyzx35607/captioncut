@@ -6,7 +6,6 @@ import subprocess
 
 from ..subtitle_styles import DEFAULT_STYLE, normalize_style
 
-
 _STYLE_PRESETS = (
     (
         "classic",
