@@ -1,0 +1,10 @@
+
+[2026-12-15T18:17:54.591638051Z] START first-run-subtitle-export
+COMMAND: python scripts/smoke_first_run_subtitle_export.py
+首次字幕导出冒烟通过：偏移预览、字幕烧录、校正 SRT 和输入文件校验均符合预期。
+[2026-12-15T18:18:00.096935628Z] END first-run-subtitle-export EXIT=0
+
+[2026-12-15T18:18:00.119273669Z] START whole-track-subtitle-offset
+COMMAND: python scripts/smoke_subtitle_offset.py
+字幕偏移 CLI 冒烟通过：预览时间、校正 SRT 与成片均符合预期。
+[2026-12-15T18:18:04.587263210Z] END whole-track-subtitle-offset EXIT=0

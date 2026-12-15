@@ -264,6 +264,13 @@ def check_cli(
         environment=command_environment(),
     )
     require("第 2 条" in result.stdout and "第 3 条" in result.stdout, "CLI 未显示所选范围预览")
+    require(
+        "偏移前 0.500–1.000 秒" in result.stdout
+        and "偏移后 0.150–0.650 秒" in result.stdout
+        and "偏移前 1.200–1.600 秒" in result.stdout
+        and "偏移后 0.850–1.250 秒" in result.stdout,
+        f"CLI 未显示所选字幕的调整前后时间：{result.stdout}",
+    )
     require("字幕预览视频已导出" in result.stdout, "CLI 未确认预览视频导出")
     require(output.is_file() and preview.is_file(), "CLI 未生成范围调整 SRT 或视频预览")
     require(abs(probe_duration(preview) - 4.0) < 0.2, "CLI 范围预览视频时长不符")
@@ -406,6 +413,14 @@ def check_web(
                     "第 2 条字幕" in apply_error_status and "0 秒前" in apply_error_status,
                     f"网页错误范围仍被应用：{apply_error_status}",
                 )
+                rejected_export = evidence / "web-rejected-range.srt"
+                with page.expect_download(timeout=20_000) as rejected_download:
+                    page.locator("#exportSrt").click()
+                rejected_download.value.save_as(rejected_export)
+                require(
+                    read_srt(rejected_export) == read_srt(subtitles),
+                    "网页拒绝范围调整后静默丢弃或改写了字幕",
+                )
 
                 page.locator("#rangeStart").fill(str(SELECTED_START))
                 page.locator("#rangeEnd").fill(str(SELECTED_END))
@@ -415,13 +430,21 @@ def check_web(
                 require(
                     "调整预览" in preview_status
                     and "第 2 条字幕" in preview_status
+                    and "第 2 条字幕 0.500–1.000 秒 → 0.150–0.650 秒" in preview_status
+                    and "第 3 条字幕 1.200–1.600 秒 → 0.850–1.250 秒" in preview_status
                     and "0.150–0.650 秒" in preview_status
                     and "0.850–1.250 秒" in preview_status,
                     f"网页范围预览时间不符：{preview_status}",
                 )
 
                 page.locator("#applyRangeShift").click()
-                expect(page.locator("#rangeShiftStatus")).to_contain_text("已应用")
+                apply_status = page.locator("#rangeShiftStatus").inner_text()
+                require(
+                    "已应用" in apply_status
+                    and "第 2 条字幕 0.500–1.000 秒 → 0.150–0.650 秒" in apply_status
+                    and "第 3 条字幕 1.200–1.600 秒 → 0.850–1.250 秒" in apply_status,
+                    f"网页应用后未显示调整前后时间：{apply_status}",
+                )
                 set_video_time(page, 0.05)
                 expect(page.locator("#captionPreview")).to_have_text("BEFORE SELECTED RANGE")
                 set_video_time(page, SELECTED_NEAR_ZERO_TIME)
@@ -491,8 +514,9 @@ def check_web(
                     "keyframes": keyframes,
                     "overlap_preview_screenshot": str(overlap_preview),
                     "preview_status": preview_status,
-                    "apply_status": page.locator("#rangeShiftStatus").inner_text(),
+                    "apply_status": apply_status,
                     "zero_crossing_error": error_status,
+                    "rejected_srt": str(rejected_export),
                     "cues": cues,
                 }
             finally:
