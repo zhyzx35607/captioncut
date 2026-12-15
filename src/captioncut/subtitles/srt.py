@@ -85,8 +85,9 @@ def parse_srt(content: str) -> list[SubtitleCue]:
         end_text = match.group(2).split(maxsplit=1)[0]
         end = _time_to_seconds(end_text)
         text = "\n".join(lines[timing_index + 1 :]).strip()
-        if text:
-            cues.append(SubtitleCue(start, end, text))
+        if not text:
+            raise ValueError("SRT 条目缺少字幕内容。")
+        cues.append(SubtitleCue(start, end, text))
     return cues
 
 

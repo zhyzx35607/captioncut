@@ -463,6 +463,22 @@ ffprobe -v error -show_entries format=duration \
 
 `--start` 和 `--end` 的单位为秒。裁剪后的 SRT 会将字幕时间换算到新视频起点，并保留落在片段内的字幕部分。输出路径应与输入视频、输入字幕不同。原文件不会被覆盖。
 
+要先检查整体字幕偏移，再导出校正后的 SRT 和烧录视频，可先用 `preview` 生成短预览，再用 `render` 导出。`--offset` 单位为秒，精度为毫秒（`0.001` 秒 = `1` 毫秒）；正数延后，负数提前：
+
+```bash
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+python examples/generate_sample.py --output "$TMPDIR/captioncut-offset-demo.mp4"
+captioncut preview "$TMPDIR/captioncut-offset-demo.mp4" \
+  -s examples/sample.srt --start 0 --duration 5 --offset 0.3 \
+  -o "$TMPDIR/captioncut-offset-preview.mp4"
+captioncut render "$TMPDIR/captioncut-offset-demo.mp4" \
+  -s examples/sample.srt --offset 0.3 \
+  --srt-output "$TMPDIR/captioncut-offset-corrected.srt" \
+  -o "$TMPDIR/captioncut-offset-burned.mp4"
+```
+
+先播放 `captioncut-offset-preview.mp4` 检查偏移效果；确认后，第二条完整渲染命令会同时导出按相同偏移校正的 SRT 和烧录字幕的视频。原始 SRT 保持不变。
+
 也可以先生成一段带字幕的预览视频，再用相同的字号、颜色和画面位置导出成片。预览使用起点和时长指定范围，渲染使用起点和终点；以下示例都处理视频的第 1 至 5 秒：
 
 ```bash

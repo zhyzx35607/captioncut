@@ -195,7 +195,31 @@ def _segments(values: object):
 
 
 def _shifted(cues, offset: float):
-    return shift_cues(cues, offset)
+    source_cues = list(cues)
+    shifted = shift_cues(source_cues, offset)
+    if source_cues and not shifted:
+        raise ValueError("字幕偏移后没有可用字幕，请减小负偏移量或调整字幕时间。")
+    return shifted
+
+
+def _validate_cues_within_duration(cues, duration: float) -> None:
+    for index, cue in enumerate(cues, 1):
+        if cue.start < 0 or cue.end > duration:
+            raise ValueError(
+                f"字幕偏移后的第 {index} 条时间范围为 {cue.start:.3f}–{cue.end:.3f} 秒，"
+                f"超出源视频时长 {duration:.3f} 秒。请缩小整体偏移或调整该条字幕时间。"
+            )
+
+
+def _validate_export_range(start: float | None, end: float | None, duration: float) -> None:
+    if start is not None and start >= duration:
+        raise ValueError(
+            f"导出起点 {start:.3f} 秒必须早于源视频时长 {duration:.3f} 秒，请调整导出范围。"
+        )
+    if end is not None and end > duration:
+        raise ValueError(
+            f"导出终点 {end:.3f} 秒超出源视频时长 {duration:.3f} 秒，请调整导出范围。"
+        )
 
 
 def _clip_to_srt(cues, start: float | None, end: float | None):
@@ -899,12 +923,21 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     original_name, payload = self._multipart_file()
                     if Path(original_name).suffix.lower() not in _SRT_SUFFIXES:
                         raise ValueError("字幕文件必须使用 .srt 格式")
+                    try:
+                        content = payload.decode("utf-8-sig")
+                    except UnicodeDecodeError as error:
+                        raise ValueError("SRT 编码错误：目前仅支持 UTF-8，请将文件另存为 UTF-8 后重试") from error
+                    if not content.strip():
+                        raise ValueError("SRT 文件内容为空，请选择包含字幕内容的文件")
                     with tempfile.NamedTemporaryFile(suffix=".srt") as temporary:
-                        temporary.write(payload)
+                        temporary.write(content.encode("utf-8"))
                         temporary.flush()
-                        cues = read_srt(temporary.name)
+                        try:
+                            cues = read_srt(temporary.name)
+                        except ValueError as error:
+                            raise ValueError(f"SRT 格式错误：{error}") from error
                     if not cues:
-                        raise ValueError("SRT 文件中没有可用字幕")
+                        raise ValueError("SRT 文件中没有可用字幕内容，请检查字幕时间范围和文本")
                     self._json({
                         "name": original_name,
                         "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
@@ -1302,16 +1335,20 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 data = self._body_json()
                 if parsed.path in ("/api/subtitles/export", "/api/video/export"):
                     video = self._video(data.get("video"))
+                    duration = ffprobe_duration(video)
                     if "secondary_segments" in data:
                         track = _bilingual_track(data)
                         cues = track.visible_cues(data.get("subtitle_mode", "bilingual"))
                     else:
                         cues = _segments(data.get("segments"))
                     cues = _shifted(cues, _seconds(data.get("offset"), "字幕偏移", 0) or 0)
-                    if parsed.path == "/api/subtitles/export" and not cues:
-                        raise ValueError("至少需要一条有文字内容的字幕")
+                    if cues:
+                        _validate_cues_within_duration(cues, duration)
                     start = _seconds(data.get("start"), "裁剪起点")
                     end = _seconds(data.get("end"), "裁剪终点")
+                    _validate_export_range(start, end, duration)
+                    if parsed.path == "/api/subtitles/export" and not cues:
+                        raise ValueError("至少需要一条有文字内容的字幕")
                     fade_in = _seconds(data.get("audio_fade_in"), "淡入时长", 0) or 0
                     fade_out = _seconds(data.get("audio_fade_out"), "淡出时长", 0) or 0
                     ducking_options: dict[str, object] = {}

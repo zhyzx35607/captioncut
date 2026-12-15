@@ -98,6 +98,7 @@ def test_preview_cli_passes_range_and_style_overrides(
     output = tmp_path / "preview.mp4"
     _write_subtitles(subtitles)
     captured: dict[str, object] = {}
+    monkeypatch.setattr(cli, "ffprobe_duration", lambda _video: 5.0)
 
     def capture_preview(
         video_arg: Path,
@@ -132,6 +133,8 @@ def test_preview_cli_passes_range_and_style_overrides(
             "1.25",
             "--duration",
             "2.5",
+            "--offset",
+            "0.25",
             "--font-size",
             "54",
             "--color",
@@ -157,6 +160,8 @@ def test_preview_cli_passes_range_and_style_overrides(
     cues = captured["cues"]
     assert isinstance(cues, list) and len(cues) == 1
     assert cues[0].text == "Preview caption"
+    assert cues[0].start == 0.75
+    assert cues[0].end == 2.25
 
 
 def test_preview_cli_defaults_to_three_seconds_and_default_style(
@@ -187,6 +192,80 @@ def test_preview_cli_defaults_to_three_seconds_and_default_style(
     assert captured["start"] == 0
     assert captured["duration"] == 3
     assert captured["style"] == DEFAULT_STYLE
+
+
+def test_preview_cli_rejects_offset_cues_past_video_duration(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    subtitles = tmp_path / "captions.srt"
+    subtitles.write_text(
+        "1\n00:00:01,000 --> 00:00:01,500\nPreview caption\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli, "ffprobe_duration", lambda _video: 2.0)
+
+    def unexpected_preview(*_args: object, **_kwargs: object) -> Path:
+        raise AssertionError("preview rendering should not start for an overflowing cue")
+
+    monkeypatch.setattr(cli, "preview_video", unexpected_preview)
+
+    result = cli.main(
+        [
+            "preview",
+            str(tmp_path / "input.mp4"),
+            "-s",
+            str(subtitles),
+            "-o",
+            str(tmp_path / "preview.mp4"),
+            "--offset",
+            "0.75",
+        ]
+    )
+
+    assert result == 1
+    assert "字幕偏移后超出源视频时长" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("content", "expected_error"),
+    [
+        ("", "字幕文件没有可用的字幕内容"),
+        (
+            "1\nnot-a-time --> 00:00:01,000\nCaption\n",
+            "无效的字幕时间码",
+        ),
+    ],
+)
+def test_preview_cli_reports_chinese_errors_for_empty_or_malformed_srt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    content: str,
+    expected_error: str,
+) -> None:
+    subtitles = tmp_path / "captions.srt"
+    subtitles.write_text(content, encoding="utf-8")
+
+    def unexpected_preview(*_args: object, **_kwargs: object) -> Path:
+        raise AssertionError("preview rendering should not start for invalid subtitles")
+
+    monkeypatch.setattr(cli, "preview_video", unexpected_preview)
+
+    result = cli.main(
+        [
+            "preview",
+            str(tmp_path / "input.mp4"),
+            "-s",
+            str(subtitles),
+            "-o",
+            str(tmp_path / "preview.mp4"),
+        ]
+    )
+
+    assert result == 1
+    assert expected_error in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("protected_output", ["video", "subtitles"])
