@@ -11,19 +11,31 @@ def preview_replacements(
 ) -> list[dict[str, Any]]:
     """返回每条命中字幕的索引、时间和替换前后内容。"""
 
+    if not isinstance(find, str):
+        raise TypeError("查找内容必须是文本")
     if not find:
         raise ValueError("查找内容不能为空")
-    return [
-        {
-            "index": index,
-            "start": segment["start"],
-            "end": segment["end"],
-            "before": segment["text"],
-            "after": segment["text"].replace(find, replace),
-        }
-        for index, segment in enumerate(segments)
-        if find in segment["text"]
-    ]
+    if not isinstance(replace, str):
+        raise TypeError("替换内容必须是文本")
+
+    matches = []
+    for index, segment in enumerate(segments):
+        text = segment.get("text")
+        if not isinstance(text, str):
+            raise TypeError(f"第 {index + 1} 条字幕文本必须是文本")
+        if find not in text:
+            continue
+        matches.append(
+            {
+                "index": index,
+                "start": segment["start"],
+                "end": segment["end"],
+                "before": text,
+                "after": text.replace(find, replace),
+            }
+        )
+
+    return matches
 
 
 def apply_replacements(
@@ -35,7 +47,14 @@ def apply_replacements(
     """只修改选中的命中字幕，并返回新字幕列表与实际修改项。"""
 
     matches = preview_replacements(segments, find, replace)
-    selected = set(selected_indices)
+    selected = set()
+    for index in selected_indices:
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise TypeError("所选字幕序号必须是整数")
+        if not 0 <= index < len(segments):
+            raise ValueError("所选字幕序号超出范围")
+        selected.add(index)
+
     updated = [dict(segment) for segment in segments]
     applied = []
     for match in matches:

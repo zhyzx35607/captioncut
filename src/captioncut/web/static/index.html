@@ -633,6 +633,7 @@
             <label class="replace-select-all"><input id="replaceSelectAll" type="checkbox" disabled>全选命中项</label>
             <span class="replace-selection-count" id="replaceSelectionCount" aria-live="polite">尚未预览</span>
             <button id="replaceApply" class="primary" disabled>应用所选替换</button>
+            <button id="replaceExport" disabled>导出当前字幕 SRT</button>
           </div>
           <p id="replaceStatus" class="replace-status" role="status" aria-live="polite">导入视频和字幕后，输入原词并预览所有命中项。</p>
           <div id="replaceHits" class="replace-hits"><div class="replace-empty">命中字幕将在这里显示。</div></div>
@@ -739,6 +740,7 @@
     const replaceFindButton = document.querySelector('#replaceFind');
     const replaceSelectAllInput = document.querySelector('#replaceSelectAll');
     const replaceApplyButton = document.querySelector('#replaceApply');
+    const replaceExportButton = document.querySelector('#replaceExport');
     const replaceSelectionCount = document.querySelector('#replaceSelectionCount');
     const replaceStatus = document.querySelector('#replaceStatus');
     const replaceHits = document.querySelector('#replaceHits');
@@ -1207,7 +1209,7 @@
       replaceSelectAllInput.indeterminate = selectedCount > 0 && selectedCount < replacementMatches.length;
       replaceApplyButton.disabled = !hasMatches || selectedCount === 0 || replacementBusy;
       replaceSelectionCount.textContent = replacementPreviewValid
-        ? `${selectedCount} / ${replacementMatches.length} 条已选`
+        ? `共 ${replacementMatches.length} 条命中 · 已选 ${selectedCount} 条`
         : '尚未预览';
     }
 
@@ -1317,6 +1319,7 @@
     }
 
     replaceFindButton.addEventListener('click', () => previewReplacements());
+    replaceExportButton.addEventListener('click', () => exportSrtButton.click());
     [replaceOldTextInput, replaceNewTextInput].forEach(input => {
       input.addEventListener('input', () => clearReplacePreview('查找内容已更改，请重新预览。'));
       input.addEventListener('keydown', event => {
@@ -3238,6 +3241,7 @@
       updateOffsetStatus(cueState);
       const previewPending = Boolean(retimePreview);
       exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending;
+      replaceExportButton.disabled = exportSrtButton.disabled;
       exportVideoButton.disabled = !videoName || videoExportBusy || previewPending || (sourceHasSubtitles && !hasSubtitles);
       exportVideoButton.textContent = sourceHasSubtitles ? '导出带字幕视频' : '导出视频';
       exportSrtButton.textContent = subtitleMode.value === 'bilingual' ? '导出合并双语 SRT' : '导出 SRT 字幕';

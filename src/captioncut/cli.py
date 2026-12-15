@@ -13,6 +13,7 @@ from pathlib import Path
 from .aspect_crop import export_crop
 from .audio_ducking import probe_audio_streams, render_audio_ducking_preview
 from .audio_export import AudioExportError, audio_duration, export_audio
+from .batch_caption_replace import apply_replacements, preview_replacements
 from .bilingual_tracks import BilingualTrack
 from .caption_style_presets import PresetStore
 from .caption_styles import list_styles
@@ -796,6 +797,85 @@ def _subtitle_convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _paths_identify_same_file(left: Path, right: Path) -> bool:
+    if left.resolve() == right.resolve():
+        return True
+    try:
+        return left.samefile(right)
+    except OSError:
+        return False
+
+
+def _replace_text(args: argparse.Namespace) -> int:
+    subtitles = Path(args.subtitles).expanduser()
+    output = Path(args.output).expanduser() if args.output else None
+    if output is not None and _paths_identify_same_file(output, subtitles):
+        raise ValueError("替换后的字幕输出路径不能覆盖导入的原字幕文件。")
+    if args.yes and output is None:
+        raise ValueError("使用 --yes 导出时必须指定 -o/--output。")
+
+    cues = _read_srt(subtitles)
+    segments = [
+        {"start": cue.start, "end": cue.end, "text": cue.text}
+        for cue in cues
+    ]
+    matches = preview_replacements(segments, args.find, args.replace_text)
+    matched_indexes = {match["index"] for match in matches}
+    selected_indexes = set(args.select) if args.select is not None else matched_indexes
+    invalid_indexes = selected_indexes - matched_indexes
+    if invalid_indexes:
+        indexes = "、".join(str(index + 1) for index in sorted(invalid_indexes))
+        raise ValueError(f"所选字幕序号没有命中查找内容：{indexes}")
+
+    occurrences = sum(
+        segments[match["index"]]["text"].count(args.find)
+        for match in matches
+    )
+    print(f"查找：{args.find}；替换为：{args.replace_text}")
+    print(f"共命中 {len(matches)} 条字幕，匹配文本共 {occurrences} 处。")
+    for match in matches:
+        cue_number = match["index"] + 1
+        state = "已选" if cue_number - 1 in selected_indexes else "跳过"
+        print(f"\n第 {cue_number} 条字幕 · {match['start']:.3f}–{match['end']:.3f} 秒（{state}）")
+        print(f"替换前：{match['before']}")
+        print(f"替换后：{match['after']}")
+
+    if output is None or args.preview_only:
+        if output is not None:
+            raise ValueError("--preview-only 不能与 -o/--output 同时使用。")
+        return 0
+    if not matches:
+        print("没有可替换的字幕，未导出文件。")
+        return 0
+    if not selected_indexes:
+        print("没有选中要替换的字幕，未导出文件。")
+        return 0
+
+    selected_count = len(selected_indexes)
+    if not args.yes:
+        try:
+            answer = input(f"确认替换并导出 {selected_count} 条字幕到 {output}？[y/N] ")
+        except EOFError as error:
+            raise ValueError("无法读取确认输入；交互式导出请在提示中确认，或使用 --yes。") from error
+        if answer.strip().casefold() not in {"y", "yes"}:
+            print("已取消；未导出字幕。")
+            return 0
+
+    updated, applied = apply_replacements(
+        segments,
+        args.find,
+        args.replace_text,
+        sorted(selected_indexes),
+    )
+    updated_cues = [
+        SubtitleCue(cue.start, cue.end, updated[index]["text"])
+        for index, cue in enumerate(cues)
+    ]
+    write_srt(updated_cues, output)
+    print(f"已替换 {len(applied)} 条字幕并导出新文件：{output}")
+    return 0
+
+
 def _segment_filename(title: str) -> str:
     name = re.sub(r"[^\w.-]+", "_", title, flags=re.UNICODE).strip("._")
     name = name.encode("utf-8")[:180].decode("utf-8", errors="ignore").strip("._")
@@ -941,6 +1021,52 @@ def build_parser() -> argparse.ArgumentParser:
         help="输出 .srt 或 .vtt 字幕文件",
     )
     subtitle_convert.set_defaults(run=_subtitle_convert)
+
+    replace_text = commands.add_parser(
+        "replace",
+        aliases=("replace-text", "subtitle-replace"),
+        add_help=False,
+        help="预览、确认并导出 SRT 字幕文本替换结果",
+        description=(
+            "先显示命中数量和每条字幕的替换前后文本；指定 -o 后会在预览后请求确认，"
+            "确认后写入新 SRT，不会覆盖输入文件。"
+        ),
+        epilog=(
+            "示例：\n"
+            "  captioncut replace captions.srt --find 剪影 --replace 剪映\n"
+            "  captioncut replace captions.srt --find 剪影 --replace 剪映 -o corrected.srt\n"
+            "  captioncut replace captions.srt --find 剪影 --replace 剪映 --select 1,3 -o corrected.srt --yes"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    replace_text._positionals.title = "位置参数"
+    replace_text._optionals.title = "选项"
+    replace_text.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+    replace_text.add_argument("subtitles", metavar="SRT文件", help="输入 SRT 字幕文件")
+    replace_text.add_argument("--find", required=True, metavar="文本", help="要查找的文本，区分大小写")
+    replace_text.add_argument(
+        "--replace",
+        "--new-text",
+        dest="replace_text",
+        required=True,
+        metavar="文本",
+        help="替换后的文本",
+    )
+    replace_text.add_argument("-o", "--output", metavar="SRT文件", help="新 SRT 输出路径；省略时只预览")
+    replace_text.add_argument(
+        "--select",
+        type=_selected_indexes,
+        metavar="序号列表",
+        help="只替换指定命中的字幕序号，从 1 开始、逗号分隔，例如 1,3；默认选择全部命中项",
+    )
+    replace_text.add_argument(
+        "--preview-only",
+        "--dry-run",
+        action="store_true",
+        help="仅预览，不导出；省略 -o 时默认只预览",
+    )
+    replace_text.add_argument("--yes", action="store_true", help="跳过确认提示并导出；必须指定 -o/--output")
+    replace_text.set_defaults(run=_replace_text)
 
     region_blur = commands.add_parser(
         "region-blur",
