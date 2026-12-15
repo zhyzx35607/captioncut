@@ -10,6 +10,7 @@ import pytest
 from captioncut import cli
 from captioncut.caption_style_presets import PresetStore
 from captioncut.subtitle_styles import DEFAULT_STYLE
+from captioncut.video import render as video_render
 from captioncut.video.render import _ass_interval
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -223,6 +224,155 @@ def test_render_cli_applies_signed_offset_before_clipping_preview_range(
     assert rendered["start"] == 1
     assert rendered["end"] == 2
     assert clipped_srt.read_text(encoding="utf-8") == expected_srt
+
+
+@pytest.mark.parametrize(
+    ("offset", "expected_start"),
+    [("0.25", 1.25), ("-0.25", 0.75)],
+)
+def test_preview_cli_passes_offset_range_and_style_to_exporter(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    offset: str,
+    expected_start: float,
+) -> None:
+    video = tmp_path / "input.mp4"
+    subtitles = tmp_path / "captions.srt"
+    output = tmp_path / "preview.mp4"
+    original_srt = "1\n00:00:01,000 --> 00:00:02,000\n对白\n"
+    subtitles.write_text(original_srt, encoding="utf-8")
+    monkeypatch.setattr(cli, "ffprobe_duration", lambda _video: 4.0)
+    exported: dict[str, object] = {}
+
+    def capture_preview(*args: object, **kwargs: object) -> Path:
+        exported["args"] = args
+        exported.update(kwargs)
+        return output
+
+    monkeypatch.setattr(cli, "preview_video", capture_preview)
+
+    result = cli.main(
+        [
+            "preview",
+            str(video),
+            "-s",
+            str(subtitles),
+            "-o",
+            str(output),
+            "--start",
+            "1.5",
+            "--duration",
+            "2.25",
+            "--offset",
+            offset,
+            "--font-size",
+            "44",
+            "--color",
+            "#DDEEFF",
+            "--position-x",
+            "21",
+            "--position-y",
+            "87",
+        ]
+    )
+
+    assert result == 0
+    args = exported["args"]
+    assert isinstance(args, tuple)
+    assert args[0] == video
+    assert [(cue.start, cue.end, cue.text) for cue in args[1]] == [
+        (expected_start, expected_start + 1.0, "对白")
+    ]
+    assert args[2] == output
+    assert exported["start"] == 1.5
+    assert exported["duration"] == 2.25
+    assert exported["style"] == DEFAULT_STYLE | {
+        "font_size": 44,
+        "color": "#DDEEFF",
+        "position_x": 21,
+        "position_y": 87,
+    }
+    assert subtitles.read_text(encoding="utf-8") == original_srt
+
+
+def test_preview_cli_refuses_to_overwrite_input_subtitles(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    video = tmp_path / "input.mp4"
+    subtitles = tmp_path / "captions.srt"
+    original_srt = "1\n00:00:01,000 --> 00:00:02,000\n对白\n"
+    subtitles.write_text(original_srt, encoding="utf-8")
+
+    result = cli.main(
+        ["preview", str(video), "-s", str(subtitles), "-o", str(subtitles)]
+    )
+
+    assert result == 1
+    assert "预览输出路径不能覆盖输入视频或输入字幕文件" in capsys.readouterr().err
+    assert subtitles.read_text(encoding="utf-8") == original_srt
+
+
+def test_render_cli_refuses_to_overwrite_input_subtitles_with_srt_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    subtitles = tmp_path / "captions.srt"
+    original_srt = "1\n00:00:01,000 --> 00:00:02,000\n对白\n"
+    subtitles.write_text(original_srt, encoding="utf-8")
+
+    def unexpected_render(*_args: object, **_kwargs: object) -> Path:
+        raise AssertionError("rendering should not start when the SRT output aliases its source")
+
+    monkeypatch.setattr(cli, "render_video", unexpected_render)
+
+    result = cli.main(
+        [
+            "render",
+            str(tmp_path / "input.mp4"),
+            "-s",
+            str(subtitles),
+            "-o",
+            str(tmp_path / "output.mp4"),
+            "--srt-output",
+            str(subtitles),
+        ]
+    )
+
+    assert result == 1
+    assert "SRT 输出路径不能覆盖输入视频、输入字幕或视频成片" in capsys.readouterr().err
+    assert subtitles.read_text(encoding="utf-8") == original_srt
+
+
+def test_render_cli_reports_missing_ffmpeg_clearly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    subtitles = tmp_path / "captions.srt"
+    subtitles.write_text("1\n00:00:01,000 --> 00:00:02,000\n对白\n", encoding="utf-8")
+    monkeypatch.setattr(
+        video_render,
+        "_video_info",
+        lambda _video: (3.0, video_render._VideoSize(640, 360)),
+    )
+    monkeypatch.setattr(video_render.shutil, "which", lambda _name: None)
+
+    result = cli.main(
+        [
+            "render",
+            str(tmp_path / "input.mp4"),
+            "-s",
+            str(subtitles),
+            "-o",
+            str(tmp_path / "output.mp4"),
+        ]
+    )
+
+    assert result == 1
+    assert capsys.readouterr().err.strip() == (
+        "错误：找不到 ffmpeg，请先安装 FFmpeg 并确保它在 PATH 中。"
+    )
 
 
 def test_render_cli_rejects_offset_cues_past_video_duration(
