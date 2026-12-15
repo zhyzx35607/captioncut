@@ -5,15 +5,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
-
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(
@@ -33,6 +28,20 @@ def run(
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
     return result
+
+
+def find_captioncut() -> str:
+    executable = shutil.which("captioncut")
+    if executable is None:
+        raise RuntimeError(
+            "找不到已安装的 captioncut 命令；请先运行 `uv sync --locked --group dev`。"
+        )
+    return executable
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
 
 
 def sha256(path: Path) -> str:
@@ -60,11 +69,14 @@ def probe_video(path: Path, *, expected_duration: float) -> None:
     video_streams = [
         stream for stream in metadata.get("streams", []) if stream.get("codec_type") == "video"
     ]
-    assert len(video_streams) == 1, f"{path} 应包含一个视频流：{metadata}"
-    assert video_streams[0].get("width", 0) > 0
-    assert video_streams[0].get("height", 0) > 0
+    require(len(video_streams) == 1, f"{path} 应包含一个视频流：{metadata}")
+    require(video_streams[0].get("width", 0) > 0, f"{path} 视频宽度无效：{metadata}")
+    require(video_streams[0].get("height", 0) > 0, f"{path} 视频高度无效：{metadata}")
     duration = float(metadata["format"]["duration"])
-    assert abs(duration - expected_duration) < 0.2, (path, duration, expected_duration)
+    require(
+        abs(duration - expected_duration) < 0.2,
+        f"{path} 时长错误：{duration:.3f} 秒，预期 {expected_duration:.3f} 秒",
+    )
     run(["ffmpeg", "-v", "error", "-i", str(path), "-f", "null", "-"])
 
 
@@ -73,10 +85,11 @@ def main() -> int:
         if shutil.which(binary) is None:
             raise RuntimeError(f"找不到 {binary}，请先安装 FFmpeg 并确保它在 PATH 中。")
 
-    environment = os.environ.copy()
-    existing_pythonpath = environment.get("PYTHONPATH")
-    environment["PYTHONPATH"] = str(ROOT / "src") + (
-        os.pathsep + existing_pythonpath if existing_pythonpath else ""
+    captioncut = find_captioncut()
+    help_result = run([captioncut, "--help"])
+    require(
+        "preview" in help_result.stdout and "render" in help_result.stdout,
+        "captioncut --help 未列出 preview 和 render 命令",
     )
 
     with tempfile.TemporaryDirectory(prefix="captioncut-subtitle-burn-") as temporary:
@@ -127,9 +140,7 @@ def main() -> int:
         ]
         preview_result = run(
             [
-                sys.executable,
-                "-m",
-                "captioncut.cli",
+                captioncut,
                 "preview",
                 str(source),
                 *shared_options,
@@ -139,17 +150,17 @@ def main() -> int:
                 "0.5",
                 "--duration",
                 "1.5",
-            ],
-            env=environment,
+            ]
         )
-        assert f"预览视频已导出：{preview}" in preview_result.stdout, preview_result.stdout
+        require(
+            f"预览视频已导出：{preview}" in preview_result.stdout,
+            f"预览命令未确认导出：{preview_result.stdout}",
+        )
         probe_video(preview, expected_duration=1.5)
 
         render_result = run(
             [
-                sys.executable,
-                "-m",
-                "captioncut.cli",
+                captioncut,
                 "render",
                 str(source),
                 *shared_options,
@@ -159,18 +170,18 @@ def main() -> int:
                 "0.5",
                 "--end",
                 "2.5",
-            ],
-            env=environment,
+            ]
         )
-        assert f"视频已导出：{rendered}" in render_result.stdout, render_result.stdout
+        require(
+            f"视频已导出：{rendered}" in render_result.stdout,
+            f"烧录命令未确认导出：{render_result.stdout}",
+        )
         probe_video(rendered, expected_duration=2.0)
 
         missing_subtitles = work_dir / "missing.srt"
         failure = subprocess.run(
             [
-                sys.executable,
-                "-m",
-                "captioncut.cli",
+                captioncut,
                 "preview",
                 str(source),
                 "-s",
@@ -185,14 +196,16 @@ def main() -> int:
             check=False,
             capture_output=True,
             text=True,
-            env=environment,
             timeout=120,
         )
-        assert failure.returncode != 0, "缺少字幕文件时 CLI 应返回失败"
-        assert "错误：" in failure.stderr, failure.stderr
-        assert str(missing_subtitles) in failure.stderr, failure.stderr
+        require(failure.returncode != 0, "缺少字幕文件时 CLI 应返回失败")
+        require("错误：" in failure.stderr, f"缺少错误提示：{failure.stderr}")
+        require(
+            str(missing_subtitles) in failure.stderr,
+            f"错误信息未包含缺失字幕路径：{failure.stderr}",
+        )
 
-        assert sha256(source) == original_hash, "预览或成片导出修改了输入视频"
+        require(sha256(source) == original_hash, "预览或成片导出修改了输入视频")
 
     print("字幕预览与成片 CLI 冒烟通过：两种视频均可解码，输入视频未改变，失败信息符合预期。")
     return 0
