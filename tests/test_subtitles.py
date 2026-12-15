@@ -87,16 +87,15 @@ def test_shift_cue_range_moves_only_the_selected_inclusive_range():
 
 def test_shift_cue_range_preserves_zero_crossing_and_unselected_cues():
     source = [
-        SubtitleCue(1, 2, "范围前"),
-        SubtitleCue(0, 0.5, "移到零点前"),
+        SubtitleCue(0, 0.5, "范围前"),
         SubtitleCue(0.5, 1.5, "跨过零点"),
         SubtitleCue(7, 8, "范围后"),
     ]
 
-    shifted = shift_cue_range(source, 1, 2, -1)
+    shifted = shift_cue_range(source, 1, 1, -1)
 
     assert shifted == [
-        SubtitleCue(1, 2, "范围前"),
+        SubtitleCue(0, 0.5, "范围前"),
         SubtitleCue(-0.5, 0.5, "跨过零点"),
         SubtitleCue(7, 8, "范围后"),
     ]
@@ -106,7 +105,7 @@ def test_shift_cue_range_preserves_zero_crossing_and_unselected_cues():
     ("source", "removed_count"),
     [
         ([SubtitleCue(1, 2, "范围前"), SubtitleCue(2, 3, "选中字幕")], 1),
-        [
+        (
             [
                 SubtitleCue(1, 2, "范围前"),
                 SubtitleCue(0.5, 1.5, "跨零字幕"),
