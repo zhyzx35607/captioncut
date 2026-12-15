@@ -126,6 +126,18 @@ def test_web_export_applies_subtitle_offset_to_video_and_srt(tmp_path: Path) -> 
         with urllib.request.urlopen(upload, timeout=10) as response:
             video = json.load(response)["video"]
 
+        try:
+            post("/api/video/export", {
+                "video": video,
+                "segments": [{"start": 0.2, "end": 0.8, "text": "被负偏移移出视频的字幕"}],
+                "offset": -1,
+            })
+        except urllib.error.HTTPError as error:
+            assert error.code == 400
+            assert "字幕偏移后没有可用字幕" in json.loads(error.read())["error"]
+        else:
+            raise AssertionError("网页导出不应静默丢弃被偏移出视频的全部字幕")
+
         result = post("/api/quote-clips/export", {
             "video": video,
             "segments": [

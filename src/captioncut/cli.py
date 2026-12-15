@@ -33,7 +33,7 @@ from .subtitle_chapters import (
 )
 from .subtitle_translation.cli import register_commands as register_translation_commands
 from .subtitle_styles import DEFAULT_STYLE, normalize_style
-from .subtitles import clip_cues, read_srt, shift_cues, write_srt
+from .subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
 from .two_point_retiming import apply_two_point_retiming
 from .vertical_reframe import export_reframe
 from .video.render import VideoError, ffprobe_duration, preview_video, render_video
@@ -111,11 +111,52 @@ def _non_negative_duration(value: str) -> float:
     return duration
 
 
+def _offset(value: str) -> float:
+    try:
+        offset = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("字幕偏移必须是有限数值") from error
+    if not math.isfinite(offset):
+        raise argparse.ArgumentTypeError("字幕偏移必须是有限数值")
+    return offset
+
+
 def _positive_duration(value: str) -> float:
     duration = _non_negative_duration(value)
     if duration <= 0:
         raise argparse.ArgumentTypeError("时长必须大于 0 秒")
     return duration
+
+
+def _read_srt(path: str | Path) -> list[SubtitleCue]:
+    try:
+        cues = read_srt(path)
+    except UnicodeError as error:
+        raise ValueError(f"字幕文件编码无效，请使用 UTF-8 编码：{path}") from error
+    except OSError as error:
+        raise ValueError(f"无法读取字幕文件：{path}（{error}）") from error
+    if not cues:
+        raise ValueError(f"字幕文件没有可用的字幕内容：{path}")
+    return cues
+
+
+def _shift_subtitles(cues: list[SubtitleCue], offset: float) -> list[SubtitleCue]:
+    shifted = shift_cues(cues, offset)
+    if cues and not shifted:
+        raise ValueError("字幕偏移后没有可用字幕，请减小负偏移量或调整字幕时间。")
+    return shifted
+
+
+def _validate_offset_cues(video: Path, cues: list[SubtitleCue], offset: float) -> None:
+    if not offset or not cues:
+        return
+    duration = ffprobe_duration(video)
+    latest_end = max(cue.end for cue in cues)
+    if latest_end > duration:
+        raise ValueError(
+            f"字幕偏移后超出源视频时长（字幕结束：{latest_end:.3f} 秒，"
+            f"视频时长：{duration:.3f} 秒），请调整 --offset 或字幕时间。"
+        )
 
 
 def _render_style(args: argparse.Namespace) -> tuple[dict[str, object] | None, int]:
@@ -176,7 +217,12 @@ def _render_style(args: argparse.Namespace) -> tuple[dict[str, object] | None, i
 
 def _bilingual_track(primary: str | Path, args: argparse.Namespace) -> BilingualTrack:
     secondary = Path(args.secondary_subtitles).expanduser()
-    track = BilingualTrack.from_files(Path(primary).expanduser(), secondary)
+    primary_path = Path(primary).expanduser()
+    track = BilingualTrack(
+        _read_srt(primary_path),
+        _read_srt(secondary),
+        source_paths=(primary_path, secondary),
+    )
     for index in args.unpair_primary or []:
         track.unpair(primary_index=index)
     for index in args.unpair_secondary or []:
@@ -257,13 +303,14 @@ def _render(args: argparse.Namespace) -> int:
     track = None
     if args.secondary_subtitles:
         track = _bilingual_track(subtitles, args)
-        cues = shift_cues(track.visible_cues(args.subtitle_mode), args.offset)
+        cues = _shift_subtitles(track.visible_cues(args.subtitle_mode), args.offset)
     else:
         if args.pair or args.unpair_primary or args.unpair_secondary:
             raise ValueError("手动匹配需要同时指定 --secondary-subtitles。")
         if args.subtitle_mode != "bilingual":
             raise ValueError("--subtitle-mode 需要同时指定 --secondary-subtitles。")
-        cues = shift_cues(read_srt(subtitles), args.offset)
+        cues = _shift_subtitles(_read_srt(subtitles), args.offset)
+    _validate_offset_cues(video, cues, args.offset)
     clipped = clip_cues(cues, 0 if args.start is None else args.start, args.end)
     if srt_output is not None:
         protected_files = {video.resolve(), subtitles.resolve(), output.resolve()}
@@ -330,9 +377,11 @@ def _preview(args: argparse.Namespace) -> int:
             "position_y": DEFAULT_STYLE["position_y"] if args.position_y is None else args.position_y,
         }
     )
+    cues = _shift_subtitles(_read_srt(subtitles), args.offset)
+    _validate_offset_cues(video, cues, args.offset)
     preview_video(
         video,
-        read_srt(subtitles),
+        cues,
         output,
         start=args.start,
         duration=args.duration,
@@ -367,7 +416,8 @@ def _crop(args: argparse.Namespace) -> int:
 
     cues = []
     if subtitles_path is not None:
-        cues = shift_cues(read_srt(subtitles_path), args.offset)
+        cues = _shift_subtitles(_read_srt(subtitles_path), args.offset)
+        _validate_offset_cues(video, cues, args.offset)
 
     legacy_ratio = args.aspect_ratio in {"4:5", "3:4", "16:9"}
     if legacy_ratio and args.mode == "blur":
@@ -409,7 +459,7 @@ def _retime(args: argparse.Namespace) -> int:
         raise ValueError("字幕输出路径不能覆盖导入的原字幕文件。")
 
     cues = apply_two_point_retiming(
-        read_srt(subtitles),
+        _read_srt(subtitles),
         args.source_a,
         args.target_a,
         args.source_b,
@@ -434,7 +484,7 @@ def _highlight_reel(args: argparse.Namespace) -> int:
     selected = [index for group in args.select for index in group]
     plan = export_montage(
         video,
-        read_srt(subtitles),
+        _read_srt(subtitles),
         selected,
         output,
         srt_output,
@@ -711,7 +761,7 @@ def _chapters(args: argparse.Namespace) -> int:
         from .video.render import ffprobe_duration
 
         duration = ffprobe_duration(video)
-    cues = read_srt(subtitles)
+    cues = _read_srt(subtitles)
     if args.segments is not None:
         if args.chapter_pattern:
             raise ValueError("--chapter-pattern 仅适用于 --chapters。")
@@ -891,11 +941,11 @@ def build_parser() -> argparse.ArgumentParser:
     preview = commands.add_parser(
         "preview",
         help="导出带字幕的短视频预览片段",
-        description="从输入视频指定时间开始，导出一段烧录字幕的短视频，便于检查字幕样式。",
+        description="从输入视频指定时间开始，导出一段烧录字幕的短视频，便于检查字幕样式和整体时间偏移。",
         epilog=(
             "示例：\n"
             "  captioncut preview input.mp4 -s captions.srt --start 3 --duration 4 "
-            "--font-size 40 --color '#FFFFFF' --position-x 50 --position-y 92 -o preview.mp4"
+            "--offset 0.3 --font-size 40 --color '#FFFFFF' --position-x 50 --position-y 92 -o preview.mp4"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -904,6 +954,7 @@ def build_parser() -> argparse.ArgumentParser:
     preview.add_argument("-o", "--output", required=True, metavar="MP4文件", help="预览视频的输出路径")
     preview.add_argument("--start", type=_non_negative_duration, default=0, metavar="秒", help="预览片段在源视频中的起点，默认 0 秒")
     preview.add_argument("--duration", type=_positive_duration, default=3, metavar="秒", help="预览片段时长，默认 3 秒")
+    preview.add_argument("--offset", type=_offset, default=0, metavar="秒", help="字幕整体偏移秒数，正数延后，负数提前，默认 0")
     preview.add_argument("--font-size", type=int, default=40, metavar="N", help="字幕字号，范围 8–200，默认 40")
     preview.add_argument("--color", type=_subtitle_color, metavar="#RRGGBB", help="字幕颜色，默认 #FFFFFF")
     preview.add_argument("--position-x", type=_percentage, metavar="百分比", help="水平位置，0 为左侧、100 为右侧，默认 50")
@@ -917,7 +968,7 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--srt-output", help="可选，输出裁剪并换算时间后的 SRT 文件")
     render.add_argument("--start", type=float, help="裁剪起点，单位为秒，默认从头开始")
     render.add_argument("--end", type=float, help="裁剪终点，单位为秒，默认直到结尾")
-    render.add_argument("--offset", type=float, default=0, help="整体字幕偏移秒数，正数延后，负数提前")
+    render.add_argument("--offset", type=_offset, default=0, help="整体字幕偏移秒数，正数延后，负数提前")
     render.add_argument("--font-size", type=int, help="覆盖样式中的字幕字号，范围 8–200；默认 40")
     render.add_argument("--color", type=_subtitle_color, metavar="#RRGGBB", help="覆盖样式中的字幕颜色")
     render.add_argument("--position-x", type=_percentage, metavar="百分比", help="覆盖样式中的水平位置，0 为左侧、100 为右侧")
@@ -1026,7 +1077,7 @@ def build_parser() -> argparse.ArgumentParser:
     crop.add_argument("-s", "--subtitles", help="可选，输入 SRT 字幕并烧录到最终画幅")
     crop.add_argument("--start", type=float, help="可选，裁剪起点，单位为秒")
     crop.add_argument("--end", type=float, help="可选，裁剪终点，单位为秒")
-    crop.add_argument("--offset", type=float, default=0, help="字幕整体偏移秒数，正数延后，负数提前，默认 0")
+    crop.add_argument("--offset", type=_offset, default=0, help="字幕整体偏移秒数，正数延后，负数提前，默认 0")
     crop.add_argument("--font-size", type=int, default=40, help="字幕字号，默认 40")
     crop.add_argument(
         "--position",

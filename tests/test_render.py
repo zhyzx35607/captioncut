@@ -160,6 +160,134 @@ def test_render_exports_clipped_subtitles_and_burns_them(tmp_path: Path) -> None
     assert changed_bytes > 1_000
 
 
+@pytest.mark.parametrize(
+    ("offset", "expected_srt"),
+    [
+        (
+            "0.25",
+            "1\n00:00:00,000 --> 00:00:00,750\n第一句\n\n"
+            "2\n00:00:00,750 --> 00:00:01,000\n第二句\n",
+        ),
+        (
+            "-0.25",
+            "1\n00:00:00,000 --> 00:00:00,250\n第一句\n\n"
+            "2\n00:00:00,250 --> 00:00:01,000\n第二句\n",
+        ),
+    ],
+)
+def test_render_cli_applies_signed_offset_before_clipping_preview_range(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    offset: str,
+    expected_srt: str,
+) -> None:
+    video = tmp_path / "input.mp4"
+    subtitles = tmp_path / "captions.srt"
+    output = tmp_path / "preview.mp4"
+    clipped_srt = tmp_path / "preview.srt"
+    subtitles.write_text(
+        "1\n00:00:00,500 --> 00:00:01,500\n第一句\n\n"
+        "2\n00:00:01,500 --> 00:00:02,500\n第二句\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli, "ffprobe_duration", lambda _video: 3.0)
+    rendered: dict[str, object] = {}
+
+    def capture_render(*args: object, **kwargs: object) -> Path:
+        rendered["args"] = args
+        rendered.update(kwargs)
+        return output
+
+    monkeypatch.setattr(cli, "render_video", capture_render)
+
+    result = cli.main(
+        [
+            "render",
+            str(video),
+            "-s",
+            str(subtitles),
+            "-o",
+            str(output),
+            "--srt-output",
+            str(clipped_srt),
+            "--start",
+            "1",
+            "--end",
+            "2",
+            "--offset",
+            offset,
+        ]
+    )
+
+    assert result == 0
+    assert rendered["start"] == 1
+    assert rendered["end"] == 2
+    assert clipped_srt.read_text(encoding="utf-8") == expected_srt
+
+
+def test_render_cli_rejects_offset_cues_past_video_duration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    video = tmp_path / "input.mp4"
+    subtitles = tmp_path / "captions.srt"
+    output = tmp_path / "output.mp4"
+    subtitles.write_text(
+        "1\n00:00:01,000 --> 00:00:01,500\n字幕\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli, "ffprobe_duration", lambda _video: 2.0)
+
+    def unexpected_render(*_args: object, **_kwargs: object) -> Path:
+        raise AssertionError("rendering should not start for an overflowing cue")
+
+    monkeypatch.setattr(cli, "render_video", unexpected_render)
+
+    result = cli.main(
+        [
+            "render",
+            str(video),
+            "-s",
+            str(subtitles),
+            "-o",
+            str(output),
+            "--offset",
+            "0.75",
+        ]
+    )
+
+    assert result == 1
+    assert "字幕偏移后超出源视频时长" in capsys.readouterr().err
+
+
+def test_render_cli_rejects_offset_that_removes_all_subtitles(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    subtitles = tmp_path / "captions.srt"
+    subtitles.write_text(
+        "1\n00:00:00,200 --> 00:00:00,500\n字幕\n",
+        encoding="utf-8",
+    )
+
+    result = cli.main(
+        [
+            "render",
+            str(tmp_path / "input.mp4"),
+            "-s",
+            str(subtitles),
+            "-o",
+            str(tmp_path / "output.mp4"),
+            "--offset",
+            "-1",
+        ]
+    )
+
+    assert result == 1
+    assert "字幕偏移后没有可用字幕" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("selector", ["字号加粗", "preset-id"])
 def test_render_uses_saved_style_preset_from_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selector: str
