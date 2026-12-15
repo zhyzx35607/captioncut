@@ -23,8 +23,8 @@ class SubtitleCue:
         self.text = str(self.text).strip()
         if not math.isfinite(self.start) or not math.isfinite(self.end):
             raise ValueError("字幕时间必须是有限数值。")
-        if self.start < 0 or self.end <= self.start:
-            raise ValueError("字幕结束时间必须大于非负的开始时间。")
+        if self.end <= self.start:
+            raise ValueError("字幕结束时间必须大于开始时间。")
         if not self.text:
             raise ValueError("字幕内容不能为空。")
 
@@ -98,12 +98,19 @@ def read_srt(path: str | Path) -> list[SubtitleCue]:
 
 
 def serialize_srt(cues: Iterable[SubtitleCue]) -> str:
-    """将字幕序列序列化为标准 UTF-8 SRT 文本。"""
+    """将字幕序列序列化为标准 UTF-8 SRT 文本。
+
+    SRT 时间码不能表示零秒之前的时间，因此跨过零点的字幕从 0 秒开始，
+    完全位于零点之前的字幕不写入文件。
+    """
 
     blocks = []
-    for index, cue in enumerate(cues, 1):
-        start = _seconds_to_milliseconds(cue.start)
+    for cue in cues:
+        if cue.end <= 0:
+            continue
+        start = _seconds_to_milliseconds(max(0.0, cue.start))
         end = max(start + 1, _seconds_to_milliseconds(cue.end))
+        index = len(blocks) + 1
         blocks.append(
             f"{index}\n{_milliseconds_to_time(start)} --> {_milliseconds_to_time(end)}\n{cue.text.strip()}"
         )
@@ -120,7 +127,11 @@ def write_srt(cues: Iterable[SubtitleCue], path: str | Path) -> Path:
 
 
 def shift_cues(cues: Iterable[SubtitleCue], offset: float) -> list[SubtitleCue]:
-    """整体平移字幕，负时间裁到 0，完全移出视频起点的条目会被丢弃。"""
+    """以相同秒数平移整轨字幕，保留零点之前的内部时间。
+
+    完全位于零点之前的条目会被丢弃。跨过零点的条目保留负开始时间，
+    以便平移过程不改变其持续时间和相对时间位置。写入 SRT 时再从 0 秒开始。
+    """
 
     offset = float(offset)
     if not math.isfinite(offset):
@@ -131,7 +142,7 @@ def shift_cues(cues: Iterable[SubtitleCue], offset: float) -> list[SubtitleCue]:
         end = cue.end + offset
         if end <= 0:
             continue
-        shifted.append(SubtitleCue(max(0.0, start), end, cue.text))
+        shifted.append(SubtitleCue(start, end, cue.text))
     return shifted
 
 

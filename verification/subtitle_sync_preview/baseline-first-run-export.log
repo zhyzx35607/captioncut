@@ -1,0 +1,9 @@
+基线提交：da368504ed35cf9e0d1338fd60bdb0010962d1c9
+基线提交时间：2026-12-15T19:14:26+08:00
+功能首提交：4a4158ced91a3a717016b99ed399f7d383539f15
+功能首提交时间：2026-12-15T12:45:26+00:00
+验收脚本基线状态：scripts/smoke_first_run_subtitle_export.py
+执行时间：2026-12-15T14:28:55+00:00
+执行命令：python scripts/smoke_first_run_subtitle_export.py
+首次字幕导出冒烟通过：偏移预览、字幕烧录、校正 SRT 和输入文件校验均符合预期。
+退出码：0

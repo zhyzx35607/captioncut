@@ -227,6 +227,191 @@ def test_render_cli_applies_signed_offset_before_clipping_preview_range(
 
 
 @pytest.mark.parametrize(
+    ("option", "milliseconds", "expected_start", "expected_srt"),
+    [
+        (
+            "--advance-ms",
+            "250",
+            0.75,
+            "1\n00:00:00,750 --> 00:00:01,750\n对白\n",
+        ),
+        (
+            "--delay-ms",
+            "250",
+            1.25,
+            "1\n00:00:01,250 --> 00:00:02,250\n对白\n",
+        ),
+    ],
+)
+def test_render_cli_millisecond_offset_matches_burned_and_exported_subtitles(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    option: str,
+    milliseconds: str,
+    expected_start: float,
+    expected_srt: str,
+) -> None:
+    video = tmp_path / "input.mp4"
+    subtitles = tmp_path / "captions.srt"
+    output = tmp_path / "output.mp4"
+    clipped_srt = tmp_path / "output.srt"
+    subtitles.write_text(
+        "1\n00:00:01,000 --> 00:00:02,000\n对白\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli, "ffprobe_duration", lambda _video: 4.0)
+    rendered: dict[str, object] = {}
+
+    def capture_render(*args: object, **kwargs: object) -> Path:
+        rendered["args"] = args
+        rendered.update(kwargs)
+        return output
+
+    monkeypatch.setattr(cli, "render_video", capture_render)
+
+    result = cli.main(
+        [
+            "render",
+            str(video),
+            "-s",
+            str(subtitles),
+            "-o",
+            str(output),
+            "--srt-output",
+            str(clipped_srt),
+            option,
+            milliseconds,
+        ]
+    )
+
+    assert result == 0
+    render_args = rendered["args"]
+    assert isinstance(render_args, tuple)
+    assert [(cue.start, cue.end, cue.text) for cue in render_args[1]] == [
+        (expected_start, expected_start + 1, "对白")
+    ]
+    assert clipped_srt.read_text(encoding="utf-8") == expected_srt
+
+
+def test_subtitle_offset_options_are_mutually_exclusive_and_described_in_chinese(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    parser = cli.build_parser()
+    with pytest.raises(SystemExit) as help_result:
+        parser.parse_args(["preview", "--help"])
+
+    assert help_result.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "--offset 秒" in help_text
+    assert "--advance-ms 毫秒" in help_text
+    assert "--delay-ms 毫秒" in help_text
+    assert "正数表示提前" in help_text
+    assert "正数表示延后" in help_text
+
+    with pytest.raises(SystemExit) as conflict_result:
+        parser.parse_args(
+            [
+                "render",
+                "input.mp4",
+                "-s",
+                "captions.srt",
+                "-o",
+                "output.mp4",
+                "--advance-ms",
+                "100",
+                "--offset",
+                "0.1",
+            ]
+        )
+    assert conflict_result.value.code == 2
+
+
+def test_preview_cli_reports_first_shifted_subtitle_and_missing_video_start_caption(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    subtitles = tmp_path / "captions.srt"
+    subtitles.write_text(
+        "1\n00:00:00,500 --> 00:00:01,000\n对白\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli, "ffprobe_duration", lambda _video: 4.0)
+    monkeypatch.setattr(
+        cli,
+        "preview_video",
+        lambda _video, _cues, output, **_kwargs: output,
+    )
+
+    result = cli.main(
+        [
+            "preview",
+            str(tmp_path / "input.mp4"),
+            "-s",
+            str(subtitles),
+            "-o",
+            str(tmp_path / "preview.mp4"),
+            "--delay-ms",
+            "500",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert "偏移后首条有效字幕时间：1.000–1.500 秒" in output
+    assert "字幕从视频开始后 1.000 秒才出现，视频起点处没有字幕" in output
+
+
+@pytest.mark.parametrize(
+    ("option", "milliseconds", "expected_start"),
+    [("--advance-ms", "250", 0.75), ("--delay-ms", "250", 1.25)],
+)
+def test_crop_cli_passes_millisecond_shifted_cues_to_exporter(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    option: str,
+    milliseconds: str,
+    expected_start: float,
+) -> None:
+    video = tmp_path / "input.mp4"
+    subtitles = tmp_path / "captions.srt"
+    output = tmp_path / "output.mp4"
+    subtitles.write_text(
+        "1\n00:00:01,000 --> 00:00:02,000\n对白\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli, "ffprobe_duration", lambda _video: 4.0)
+    exported: dict[str, object] = {}
+
+    def capture_crop(*args: object, **kwargs: object) -> Path:
+        exported["args"] = args
+        exported.update(kwargs)
+        return output
+
+    monkeypatch.setattr(cli, "export_crop", capture_crop)
+
+    result = cli.main(
+        [
+            "crop",
+            str(video),
+            "--ratio",
+            "4:5",
+            "-s",
+            str(subtitles),
+            "-o",
+            str(output),
+            option,
+            milliseconds,
+        ]
+    )
+
+    assert result == 0
+    assert exported["subtitles"] == [
+        cli.SubtitleCue(expected_start, expected_start + 1, "对白")
+    ]
+
+
+@pytest.mark.parametrize(
     ("offset", "expected_start"),
     [("0.25", 1.25), ("-0.25", 0.75)],
 )

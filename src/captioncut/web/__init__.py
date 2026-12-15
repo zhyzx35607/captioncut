@@ -204,7 +204,7 @@ def _shifted(cues, offset: float):
 
 def _validate_cues_within_duration(cues, duration: float) -> None:
     for index, cue in enumerate(cues, 1):
-        if cue.start < 0 or cue.end > duration:
+        if cue.end > duration:
             raise ValueError(
                 f"字幕偏移后的第 {index} 条时间范围为 {cue.start:.3f}–{cue.end:.3f} 秒，"
                 f"超出源视频时长 {duration:.3f} 秒。请缩小整体偏移或调整该条字幕时间。"
