@@ -65,6 +65,7 @@ jobs:
           uv run captioncut audio-duck --help
           uv run captioncut silence-cut --help
           uv run captioncut retime --help
+          uv run captioncut subtitle-convert --help
           uv run captioncut highlight-reel --help
           uv run captioncut region-blur --help
           uv run python -m captioncut.gif_export --help
@@ -125,7 +126,9 @@ jobs:
       - name: 使用原创样例导出 GIF
         run: uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 --output "$RUNNER_TEMP/captioncut-sample.gif" --start 1 --end 5 --width 320 --fps 10
       - name: 运行字幕解析与翻译校对回归测试
-        run: uv run pytest -q tests/test_subtitles.py tests/test_subtitle_translation*.py tests/test_subtitle_lint.py
+        run: uv run pytest -q tests/test_subtitles.py tests/test_subtitles_vtt.py tests/test_subtitle_convert_cli.py tests/test_subtitle_translation*.py tests/test_subtitle_lint.py
+      - name: 实跑字幕格式转换
+        run: uv run python scripts/smoke_subtitle_format_convert.py
       - name: 实跑字幕检查命令与报告格式
         run: uv run bash scripts/smoke_subtitle_lint.sh
       - name: 实跑脱敏字幕视频导出

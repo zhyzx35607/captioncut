@@ -32,7 +32,14 @@ from .subtitle_chapters import (
 )
 from .subtitle_translation.cli import register_commands as register_translation_commands
 from .subtitle_styles import DEFAULT_STYLE, normalize_style
-from .subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
+from .subtitles import (
+    SubtitleCue,
+    clip_cues,
+    convert_subtitle_file,
+    read_srt,
+    shift_cues,
+    write_srt,
+)
 from .two_point_retiming import apply_two_point_retiming
 from .vertical_reframe import export_reframe
 from .video.render import VideoError, ffprobe_duration, preview_video, render_video
@@ -781,6 +788,14 @@ def _lint(args: argparse.Namespace) -> int:
     return 0
 
 
+def _subtitle_convert(args: argparse.Namespace) -> int:
+    source = Path(args.input).expanduser()
+    output = Path(args.output).expanduser()
+    converted = convert_subtitle_file(source, output)
+    print(f"字幕格式转换完成：{source} → {converted}")
+    return 0
+
+
 def _segment_filename(title: str) -> str:
     name = re.sub(r"[^\w.-]+", "_", title, flags=re.UNICODE).strip("._")
     name = name.encode("utf-8")[:180].decode("utf-8", errors="ignore").strip("._")
@@ -875,9 +890,10 @@ def _chapters(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="captioncut",
-        description="在本机编辑字幕、预览双语字幕、按章节切分视频并导出。",
+        description="在本机转换字幕格式、编辑字幕、预览双语字幕并处理视频。",
         epilog=(
             "示例：captioncut serve；"
+            "captioncut subtitle-convert captions.srt -o captions.vtt；"
             "captioncut bilingual-align 主字幕.srt --secondary-subtitles 译文.srt；"
             "captioncut translate 主字幕.srt --source-language zh-CN --target-language en --review-output 翻译校对.json；"
             "captioncut highlight-reel input.mp4 -s captions.srt --select 1,3 --padding 0.15 -o highlights.mp4 --srt-output highlights.srt；"
@@ -910,6 +926,21 @@ def build_parser() -> argparse.ArgumentParser:
     lint.add_argument("--output", metavar="路径", help="报告输出文件；默认输出到终端")
     lint.add_argument("--max-chars", type=int, default=42, metavar="N", help="单行字幕字符上限，默认 42")
     lint.set_defaults(run=_lint)
+
+    subtitle_convert = commands.add_parser(
+        "subtitle-convert",
+        help="在 SRT 与 WebVTT 字幕格式之间转换",
+        description="根据输入和输出文件扩展名自动识别格式，支持 SRT 与 WebVTT 双向转换。",
+    )
+    subtitle_convert.add_argument("input", metavar="输入字幕", help="输入 .srt 或 .vtt 字幕文件")
+    subtitle_convert.add_argument(
+        "-o",
+        "--output",
+        required=True,
+        metavar="输出字幕",
+        help="输出 .srt 或 .vtt 字幕文件",
+    )
+    subtitle_convert.set_defaults(run=_subtitle_convert)
 
     region_blur = commands.add_parser(
         "region-blur",

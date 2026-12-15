@@ -10,14 +10,21 @@ from .srt import (
     update_cue,
     write_srt,
 )
+from .conversion import convert_subtitle_file
+from .vtt import parse_vtt, read_vtt, serialize_vtt, write_vtt
 
 __all__ = [
     "SubtitleCue",
     "clip_cues",
+    "convert_subtitle_file",
     "parse_srt",
+    "parse_vtt",
     "read_srt",
+    "read_vtt",
     "serialize_srt",
+    "serialize_vtt",
     "shift_cues",
     "update_cue",
     "write_srt",
+    "write_vtt",
 ]
