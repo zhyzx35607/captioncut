@@ -461,10 +461,45 @@ def render_video(
             )
             result = subprocess.run(command, check=False, capture_output=True, text=True)
         if result.returncode != 0:
-            raise VideoError(f"FFmpeg 导出失败：{result.stderr.strip()}")
+            detail = result.stderr.strip() or result.stdout.strip()
+            if detail:
+                raise VideoError(f"FFmpeg 导出失败（退出码 {result.returncode}）：{detail}")
+            raise VideoError(
+                f"FFmpeg 导出失败，FFmpeg 返回退出码 {result.returncode}，未提供错误详情。"
+            )
         if not temporary_output.is_file() or temporary_output.stat().st_size == 0:
             raise VideoError("FFmpeg 没有生成有效的视频文件。")
         os.replace(temporary_output, target)
     finally:
         temporary_output.unlink(missing_ok=True)
     return target
+
+
+def preview_video(
+    video: str | os.PathLike[str],
+    subtitles: Iterable[object],
+    output: str | os.PathLike[str],
+    start: float = 0,
+    duration: float = 3,
+    style: Mapping[str, object] | None = None,
+) -> Path:
+    """导出一段带字幕预览的短视频，时间参数使用输入视频时间轴。"""
+
+    try:
+        preview_start = float(start)
+        preview_duration = float(duration)
+    except (TypeError, ValueError) as error:
+        raise VideoError("预览起点和时长必须是数字。") from error
+    if not math.isfinite(preview_start) or preview_start < 0:
+        raise VideoError("预览起点必须是大于或等于 0 的有效秒数。")
+    if not math.isfinite(preview_duration) or preview_duration <= 0:
+        raise VideoError("预览时长必须是大于 0 的有效秒数。")
+
+    return render_video(
+        video,
+        subtitles,
+        output,
+        start=preview_start,
+        end=preview_start + preview_duration,
+        style=style,
+    )

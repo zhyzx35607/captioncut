@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from ..subtitles import read_srt, shift_cues
-from .render import VideoError, ffprobe_duration, render_video
+from .render import VideoError, ffprobe_duration, preview_video, render_video
 
 SubtitlePosition = Literal["bottom", "center", "top"]
 
@@ -64,5 +64,6 @@ __all__ = [
     "VideoError",
     "export_video",
     "ffprobe_duration",
+    "preview_video",
     "render_video",
 ]

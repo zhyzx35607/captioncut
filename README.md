@@ -24,12 +24,13 @@ CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可
 - 从视频中单独导出完整音轨，可选 WAV、MP3 或 AAC；网页会在导出前显示音轨时长与目标格式，命令行支持批量处理。
 - 根据真实音轨检测长静音，可调节音量阈值、最短静音时长和剪辑边界前后的保留时长，在时间轴逐段试听、选择保留或剪除，再沿用现有字幕与音频设置通过 FFmpeg 导出紧凑视频。
 - 提供 `captioncut render` 命令行入口，使用与网页相同的字幕时间换算和 FFmpeg 导出实现。
+- 提供 `captioncut preview` 命令行入口，可先导出指定时间段的字幕预览视频，再使用相同的字幕样式参数烧录成片。
 - 使用 `captioncut lint` 检查 SRT 或 VTT 字幕，生成 Markdown 或 JSON 问题报告；可在现有渲染与导出前检查，不改写源字幕。
 - 附带原创短视频生成脚本和中文字幕样例，无需下载素材。
 
 ## 安装
 
-需要 Python 3.10 或更高版本，以及包含 `ffmpeg` 和 `ffprobe` 命令的 FFmpeg。烧录中文字幕还需要系统中安装中文字体。Ubuntu 或 Debian 可以运行：
+需要 Python 3.10 或更高版本，以及包含 `ffmpeg` 和 `ffprobe` 命令的 FFmpeg。字幕预览和烧录中文字幕还需要系统中安装中文字体。Ubuntu 或 Debian 可以运行：
 
 ```bash
 sudo apt-get update
@@ -462,10 +463,26 @@ ffprobe -v error -show_entries format=duration \
 
 `--start` 和 `--end` 的单位为秒。裁剪后的 SRT 会将字幕时间换算到新视频起点，并保留落在片段内的字幕部分。输出路径应与输入视频、输入字幕不同。原文件不会被覆盖。
 
+也可以先生成一段带字幕的预览视频，再用相同的字号、颜色和画面位置导出成片。预览使用起点和时长指定范围，渲染使用起点和终点；以下示例都处理视频的第 1 至 5 秒：
+
+```bash
+captioncut preview "$TMPDIR/captioncut-demo.mp4" \
+  -s examples/sample.srt -o "$TMPDIR/captioncut-demo-preview.mp4" \
+  --start 1 --duration 4 --font-size 36 --color '#FFFFFF' \
+  --position-x 50 --position-y 92
+captioncut render "$TMPDIR/captioncut-demo.mp4" \
+  -s examples/sample.srt -o "$TMPDIR/captioncut-demo-burned.mp4" \
+  --start 1 --end 5 --font-size 36 --color '#FFFFFF' \
+  --position-x 50 --position-y 92
+```
+
+`--position-x` 和 `--position-y` 的范围均为 0 到 100，分别按画面宽度从左向右、按画面高度从上向下定位字幕。预览默认从 0 秒开始，时长为 3 秒，字号为 40、颜色为 `#FFFFFF`，水平位置为 50%、垂直位置为 92%。
+
 查看完整参数：
 
 ```bash
 captioncut --help
+captioncut preview --help
 captioncut render --help
 captioncut bilingual-align --help
 captioncut translate --help
