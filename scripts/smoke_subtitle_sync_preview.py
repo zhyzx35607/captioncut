@@ -29,6 +29,7 @@ FRAME_WIDTH = 320
 FRAME_HEIGHT = 180
 CAPTION_TEXT = "SYNC CHECK"
 OFFSETS = (0.75, -0.75)
+COMMANDS: list[dict[str, Any]] = []
 
 
 def run(
@@ -54,6 +55,14 @@ def run(
             f"命令执行失败（退出码 {result.returncode}）：{' '.join(command)}\n"
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
+    COMMANDS.append(
+        {
+            "command": command,
+            "returncode": result.returncode,
+            "stdout": result.stdout.strip(),
+            "stderr": result.stderr.strip(),
+        }
+    )
     return result
 
 
@@ -183,14 +192,40 @@ def bright_pixel_count(video: Path, timestamp: float) -> int:
 def assert_cue_times(path: Path, *, offset: float, source: Path) -> None:
     cues = read_srt(path)
     original = read_srt(source)
-    require(len(cues) == len(original) == 1, f"{path} 字幕条数不符：{cues}")
-    expected = original[0]
-    require(
-        abs(cues[0].start - (expected.start + offset)) < 0.001
-        and abs(cues[0].end - (expected.end + offset)) < 0.001
-        and cues[0].text == CAPTION_TEXT,
-        f"{path} 时间与字幕内容不符，offset={offset}：{cues}",
+    expected = [
+        (max(0.0, cue.start + offset), cue.end + offset, cue.text)
+        for cue in original
+        if cue.end + offset > 0
+    ]
+    require(len(cues) == len(expected), f"{path} 字幕条数不符，offset={offset}：{cues}")
+    for actual, (start, end, text) in zip(cues, expected, strict=True):
+        require(
+            abs(actual.start - start) < 0.001
+            and abs(actual.end - end) < 0.001
+            and actual.text == text,
+            f"{path} 时间与字幕内容不符，offset={offset}，预期={expected}，实际={cues}",
+        )
+
+
+def save_frame(video: Path, timestamp: float, output: Path) -> str:
+    run(
+        [
+            "ffmpeg",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-ss",
+            f"{timestamp:.3f}",
+            "-i",
+            str(video),
+            "-frames:v",
+            "1",
+            str(output),
+        ]
     )
+    require(output.is_file() and output.stat().st_size > 0, f"未生成抽帧证据：{output}")
+    return str(output)
 
 
 def create_test_video(source: Path) -> None:
@@ -276,18 +311,53 @@ def check_cli(
         before_time = expected_start - 0.2
         active_time = expected_start + 0.15
         after_time = expected_end + 0.15
+        before_pixels = bright_pixel_count(preview, before_time)
+        active_pixels = bright_pixel_count(preview, active_time)
+        after_pixels = bright_pixel_count(preview, after_time)
         require(
-            bright_pixel_count(preview, before_time) < 30,
+            before_pixels < 30,
             f"CLI {label} 偏移字幕在预期开始前仍可见",
         )
         require(
-            bright_pixel_count(preview, active_time) > 20,
+            active_pixels > 20,
             f"CLI {label} 偏移字幕在预期时间内不可见",
         )
         require(
-            bright_pixel_count(preview, after_time) < 30,
+            after_pixels < 30,
             f"CLI {label} 偏移字幕在预期结束后仍可见",
         )
+        frame_checks = {
+            "before": {
+                "timestamp": before_time,
+                "bright_pixels": before_pixels,
+                "image": save_frame(preview, before_time, evidence / f"cli-{label}-before.png"),
+            },
+            "active": {
+                "timestamp": active_time,
+                "bright_pixels": active_pixels,
+                "image": save_frame(preview, active_time, evidence / f"cli-{label}-active.png"),
+            },
+            "after": {
+                "timestamp": after_time,
+                "bright_pixels": after_pixels,
+                "image": save_frame(preview, after_time, evidence / f"cli-{label}-after.png"),
+            },
+        }
+        if offset < 0:
+            crossing_pixels = bright_pixel_count(preview, 0.1)
+            dropped_after_pixels = bright_pixel_count(preview, 0.35)
+            require(crossing_pixels > 20, "CLI 提前偏移未在零点显示跨零字幕")
+            require(dropped_after_pixels < 30, "CLI 跨零字幕结束后仍可见")
+            frame_checks["crossing_zero"] = {
+                "timestamp": 0.1,
+                "bright_pixels": crossing_pixels,
+                "image": save_frame(preview, 0.1, evidence / "cli-negative-crossing-zero.png"),
+            }
+            frame_checks["after_crossing_zero"] = {
+                "timestamp": 0.35,
+                "bright_pixels": dropped_after_pixels,
+                "image": save_frame(preview, 0.35, evidence / "cli-negative-after-crossing-zero.png"),
+            }
 
         render_result = run(
             [
@@ -319,11 +389,9 @@ def check_cli(
             "render": probe_video(rendered, expected_duration=VIDEO_DURATION),
             "srt": str(corrected_srt),
             "srt_sha256": sha256(corrected_srt),
-            "frame_checks": {
-                "before": {"timestamp": before_time, "bright_pixels": bright_pixel_count(preview, before_time)},
-                "active": {"timestamp": active_time, "bright_pixels": bright_pixel_count(preview, active_time)},
-                "after": {"timestamp": after_time, "bright_pixels": bright_pixel_count(preview, after_time)},
-            },
+            "preview_file": str(preview),
+            "render_file": str(rendered),
+            "frame_checks": frame_checks,
         }
     return outputs
 
@@ -416,7 +484,7 @@ def check_web(
                     timeout=20_000,
                 )
                 page.locator("#subtitleFile").set_input_files(str(subtitles))
-                expect(page.locator("#segments .segment")).to_have_count(1)
+                expect(page.locator("#segments .segment")).to_have_count(3)
 
                 video_name = page.evaluate("window.captionCutCropState.videoName")
                 require(bool(video_name), "网页未完成视频导入")
@@ -444,6 +512,17 @@ def check_web(
                     set_video_time(page, start + 0.15)
                     expect(page.locator("#captionPreview")).to_have_text(CAPTION_TEXT)
 
+                    crossing_screenshot = None
+                    if offset < 0:
+                        set_video_time(page, 0.1)
+                        expect(page.locator("#captionPreview")).to_have_text("CROSSING ZERO")
+                        crossing_screenshot = evidence / "web-negative-crossing-zero.png"
+                        page.locator(".preview").screenshot(path=str(crossing_screenshot))
+                        set_video_time(page, 0.35)
+                        expect(page.locator("#captionPreview")).to_be_empty()
+                        set_video_time(page, start + 0.15)
+                        expect(page.locator("#captionPreview")).to_have_text(CAPTION_TEXT)
+
                     exported_srt = evidence / f"web-{label}.srt"
                     with page.expect_download(timeout=20_000) as download_info:
                         page.locator("#exportSrt").click()
@@ -452,6 +531,9 @@ def check_web(
                     results[label] = {
                         "offset": offset,
                         "preview_screenshot": str(screenshot),
+                        "crossing_zero_screenshot": (
+                            str(crossing_screenshot) if crossing_screenshot else None
+                        ),
                         "srt": str(exported_srt),
                         "srt_sha256": sha256(exported_srt),
                     }
@@ -476,23 +558,7 @@ def save_keyframe_evidence(source: Path, evidence: Path, source_probe: dict[str,
         f"输入视频关键帧时间不符合预期：{keyframes}",
     )
     image_path = evidence / "source-keyframe.png"
-    run(
-        [
-            "ffmpeg",
-            "-y",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-ss",
-            f"{keyframes[0]['timestamp']:.3f}",
-            "-i",
-            str(source),
-            "-frames:v",
-            "1",
-            str(image_path),
-        ]
-    )
-    return str(image_path)
+    return save_frame(source, keyframes[0]["timestamp"], image_path)
 
 
 def main() -> int:
@@ -507,9 +573,13 @@ def main() -> int:
         subtitles = work_dir / "captions.srt"
         create_test_video(source)
         subtitles.write_text(
-            f"1\n00:00:02,000 --> 00:00:02,500\n{CAPTION_TEXT}\n",
+            "1\n00:00:00,200 --> 00:00:00,600\nDROPPED BEFORE ZERO\n\n"
+            "2\n00:00:00,500 --> 00:00:01,000\nCROSSING ZERO\n\n"
+            f"3\n00:00:02,000 --> 00:00:02,500\n{CAPTION_TEXT}\n",
             encoding="utf-8",
         )
+        shutil.copy2(source, evidence / "source.mp4")
+        shutil.copy2(subtitles, evidence / "source.srt")
         original_hashes = {"video": sha256(source), "srt": sha256(subtitles)}
 
         source_probe = probe_video(source, expected_duration=VIDEO_DURATION)
@@ -526,7 +596,19 @@ def main() -> int:
                 f"CLI 与网页导出的 {label} SRT 不一致",
             )
 
+        require(
+            [cue.text for cue in read_srt(Path(cli_results["negative"]["srt"]))]
+            == ["CROSSING ZERO", CAPTION_TEXT],
+            "提前偏移的 SRT 未丢弃完全越过零点的字幕或未保留跨零字幕",
+        )
+        require(
+            read_srt(Path(cli_results["negative"]["srt"]))[0].start == 0,
+            "跨零字幕导出后未从零点开始",
+        )
         report = {
+            "execution_command": "CAPTIONCUT_VERIFY_DIR=verification/subtitle_sync_preview/ffmpeg-run-20261215 uv run python scripts/smoke_subtitle_sync_preview.py",
+            "ffmpeg_version": run(["ffmpeg", "-version"]).stdout.splitlines()[0],
+            "ffprobe_version": run(["ffprobe", "-version"]).stdout.splitlines()[0],
             "source": {
                 **source_probe,
                 "sha256": original_hashes["video"],
@@ -539,6 +621,10 @@ def main() -> int:
         report_path = evidence / "subtitle-sync-preview.json"
         report_path.write_text(
             json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        (evidence / "command-log.json").write_text(
+            json.dumps(COMMANDS, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
 
