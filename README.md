@@ -1,10 +1,11 @@
 # CaptionCut 本地字幕剪辑台
 
-CaptionCut 是在本机运行的视频字幕编辑与导出工具。它可以载入视频和 SRT，调整字幕时间与样式，在预览中检查效果，并导出 SRT 或烧录中文字幕的视频。视频剪辑、字幕编辑和导出在本机完成。字幕翻译是可选的联网功能，用户确认后才会将字幕文本发送给 MyMemory。CaptionCut 不包含语音识别。
+CaptionCut 是在本机运行的字幕格式转换与视频字幕编辑工具。它可以在 SRT 与 WebVTT（VTT）之间双向转换，也可以载入视频和 SRT，调整字幕时间与样式，在预览中检查效果，并导出 SRT 或烧录中文字幕的视频。视频剪辑、字幕编辑和导出在本机完成。字幕翻译是可选的联网功能，用户确认后才会将字幕文本发送给 MyMemory。CaptionCut 不包含语音识别。
 
 ## 主要功能
 
 - 在本地网页中编辑字幕、搜索台词、校准字幕时间，并预览和导出视频。
+- 通过命令行在 SRT 与 WebVTT（VTT）之间双向转换字幕文件。
 - 导入两种语言的字幕并对齐，也可生成双语字幕或使用在线翻译。
 - 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT。
 - 调整字幕字体、位置和样式，处理竖屏构图、音频及固定区域打码。
@@ -13,7 +14,7 @@ CaptionCut 是在本机运行的视频字幕编辑与导出工具。它可以载
 
 ## 系统要求与安装
 
-需要 Python 3.10 或更高版本。视频预览和视频导出需要 FFmpeg 的 `ffmpeg` 与 `ffprobe` 命令；将中文字幕烧录到视频还需要系统中安装可显示中文的字体。单独导出 SRT 不需要字体。
+需要 Python 3.10 或更高版本。CaptionCut 无运行时 Python 依赖，字幕格式转换不需要 FFmpeg。视频预览和视频导出需要 FFmpeg 的 `ffmpeg` 与 `ffprobe` 命令；将中文字幕烧录到视频还需要系统中安装可显示中文的字体。单独导出 SRT 不需要字体。
 
 Ubuntu 或 Debian 可运行以下命令安装 FFmpeg 和 Noto CJK 字体：
 
@@ -62,6 +63,37 @@ python -m pip install .
 ```
 
 之后运行 `captioncut` 命令前，先在仓库根目录激活虚拟环境。重新打开终端时，Linux 或 macOS 运行 `source .venv/bin/activate`，Windows PowerShell 运行 `& .\.venv\Scripts\Activate.ps1`。
+
+## SRT 与 WebVTT 格式转换
+
+安装 CaptionCut 后，可用同一个命令双向转换。输入和输出格式根据文件扩展名识别，支持 `.srt` 与 `.vtt`；输出文件需使用另一种格式，并且不能覆盖输入文件。转换保留字幕时间和文本，包括多行文本；WebVTT 的 cue 标识、显示设置和 NOTE、STYLE、REGION 元数据不会写入转换结果。
+
+Linux 和 macOS 可用仓库自带的 SRT 样例验证完整往返：
+
+```bash
+CONVERT_DIR="$(mktemp -d)"
+captioncut subtitle-convert examples/sample.srt --output "$CONVERT_DIR/sample.vtt"
+captioncut subtitle-convert "$CONVERT_DIR/sample.vtt" --output "$CONVERT_DIR/sample-round-trip.srt"
+head -n 12 "$CONVERT_DIR/sample.vtt"
+head -n 12 "$CONVERT_DIR/sample-round-trip.srt"
+```
+
+PowerShell 对应命令如下：
+
+```powershell
+$convertDir = Join-Path $env:TEMP "captioncut-subtitle-convert"
+New-Item -ItemType Directory -Force -Path $convertDir | Out-Null
+captioncut subtitle-convert examples/sample.srt --output (Join-Path $convertDir "sample.vtt")
+captioncut subtitle-convert (Join-Path $convertDir "sample.vtt") --output (Join-Path $convertDir "sample-round-trip.srt")
+Get-Content (Join-Path $convertDir "sample.vtt") -TotalCount 12
+Get-Content (Join-Path $convertDir "sample-round-trip.srt") -TotalCount 12
+```
+
+转换后 SRT 的序号和空行格式可能会重新生成，因此应检查字幕条目、时间码和文本，不要用逐字节比较来验证往返结果。也可运行项目提供的转换冒烟脚本，验证中文、多行文本及毫秒时间轴在 SRT→VTT→SRT 后保持一致：
+
+```bash
+python scripts/smoke_subtitle_format_convert.py
+```
 
 ## 首次启动网页
 
