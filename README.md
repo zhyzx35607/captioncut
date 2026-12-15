@@ -340,9 +340,30 @@ python -m pytest -q tests/test_quote_clips_browser.py
 
 ## 查找并批量替换字幕错词
 
-导入视频和 SRT 后，在字幕编辑器的“查找与批量替换”面板中输入错词和正确写法，点击查找。命中列表会显示每条字幕的起止时间，以及替换前后的完整内容；可先浏览并取消不应修改的条目，再一次应用所选替换。应用后字幕列表和视频画面预览会立即显示更新后的内容，项目也会保存修改。
+导入视频和主字幕 SRT 后，在字幕编辑器的“查找与批量替换”面板中填写原词和新词，点击“预览命中”。命中列表会显示每条字幕的起止时间，以及替换前后的完整内容；默认全选，可取消不应修改的条目，也可重新选择全部命中项。确认后点击“应用所选替换”，字幕列表和视频画面预览会立即更新，修改也会同步到项目和后续导出。未选中的命中项保持不变，仍可继续选择并应用。
 
-例如，字幕中多次把品牌名“星河”识别为“星合”，可以查找“星合”并替换为“星河”。查看每个时间点的上下文后，勾选需要修改的字幕再应用；需要统一修正时可选择全部命中项。之后像平常一样点击“导出裁剪后 SRT”或“导出带字幕视频”，最终字幕会进入现有 SRT 导出和 FFmpeg 视频烧录流程。
+例如，字幕中多次把品牌名“星河”识别为“星合”，可以查找“星合”并替换为“星河”。检查每个时间点的上下文并应用所选条目后，像平常一样点击“导出裁剪后 SRT”或“导出带字幕视频”；替换后的字幕会进入现有 SRT 导出和 FFmpeg 视频烧录流程，原始素材文件不会被覆盖。
+
+也可以直接用命令行预览或替换 SRT。查找按文本逐字匹配并区分大小写；每条选中字幕中的所有匹配处都会替换。省略输出路径时只显示命中数量和每条字幕的时间、替换前后文本，不写入文件：
+
+```bash
+captioncut replace captions.srt --find 剪影 --replace 剪映
+```
+
+指定 `-o` 后，命令会先显示同样的预览，再请求确认并将结果写入新 SRT。可用 `--select` 只选择特定命中的字幕序号（从 1 开始，按输入 SRT 的字幕序号计数，逗号分隔）；默认选择全部命中项。确认前会拒绝覆盖输入文件：
+
+```bash
+captioncut replace captions.srt --find 剪影 --replace 剪映 -o corrected.srt
+captioncut replace captions.srt --find 剪影 --replace 剪映 --select 1,3 -o corrected.srt
+```
+
+需要在脚本或自动化中无交互导出时，可加 `--yes` 跳过确认，但必须指定新输出路径：
+
+```bash
+captioncut replace captions.srt --find 剪影 --replace 剪映 --select 1,3 -o corrected.srt --yes
+```
+
+只需确认命令参数时，可运行 `captioncut replace --help`。
 
 ## 检测并剪除长时间静音
 
@@ -660,6 +681,7 @@ uv run python -m playwright install --with-deps --only-shell chromium
 ```bash
 uv run python -m compileall -q src/captioncut
 uv run captioncut --help
+uv run captioncut replace --help
 uv run captioncut serve --help
 uv run captioncut render --help
 uv run captioncut bilingual-align --help
@@ -692,3 +714,12 @@ uv run pytest -q tests/test_audio_ducking_smoke.py
 ```
 
 该冒烟测试会用 FFmpeg 生成人声视频和独立音乐，启动本地网页服务，上传音乐、试听混音并导出 MP4，检查说话时压低、恢复、淡入淡出和导出音轨。其余测试也会生成并导出真实视频，检查画幅、时长、字幕烧录、网页预览与下载。项目不依赖语音识别模型或 API 密钥；字幕翻译为可选联网功能。
+
+只需验证字幕批量替换时，可运行单元测试和网页端到端冒烟测试：
+
+```bash
+uv run pytest -q tests/test_batch_caption_replace.py tests/test_caption_replace_cli.py
+uv run pytest -q tests/test_batch_caption_replace_smoke.py tests/test_subtitle_text_replace_smoke.py
+```
+
+网页冒烟测试需要前文所述的 Playwright Chromium；它们会验证 CLI 输出、部分命中替换、播放器预览以及 SRT 和视频导出。

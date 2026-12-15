@@ -37,20 +37,26 @@ def test_editor_previews_and_applies_partial_batch_replacement_before_export(tmp
     root = Path(__file__).parents[1]
     example_srt = root / "examples" / "sample.srt"
     cues = read_srt(example_srt)
+    test_cues = [
+        SubtitleCue(0.5, 1.2, cues[0].text),
+        SubtitleCue(1.2, 2.0, cues[1].text),
+        SubtitleCue(2.0, 2.9, cues[2].text),
+    ]
     misspelled_cues = [
         SubtitleCue(0.1, 0.4, f"{cues[0].text}剪影"),
         *[
             SubtitleCue(cue.start, cue.end, f"{cue.text}剪影")
-            for cue in cues
+            for cue in test_cues
         ],
     ]
     imported_srt = tmp_path / "示例字幕.srt"
     write_srt(misspelled_cues, imported_srt)
+    original_srt_bytes = imported_srt.read_bytes()
     expected_cues = [
         SubtitleCue(0.1, 0.4, "清晨，光线缓缓铺开。剪映"),
-        SubtitleCue(cues[0].start, cues[0].end, "清晨，光线缓缓铺开。剪影"),
-        SubtitleCue(cues[1].start, cues[1].end, "一段想法，值得被认真记录。剪映"),
-        SubtitleCue(cues[2].start, cues[2].end, "把每个瞬间，剪成自己的故事。剪映"),
+        SubtitleCue(test_cues[0].start, test_cues[0].end, "清晨，光线缓缓铺开。剪影"),
+        SubtitleCue(test_cues[1].start, test_cues[1].end, "一段想法，值得被认真记录。剪映"),
+        SubtitleCue(test_cues[2].start, test_cues[2].end, "把每个瞬间，剪成自己的故事。剪映"),
     ]
 
     port_socket = socket.socket()
@@ -85,6 +91,22 @@ def test_editor_previews_and_applies_partial_batch_replacement_before_export(tmp
             browser = playwright.chromium.launch()
             try:
                 page = browser.new_page(accept_downloads=True)
+                browser_errors = []
+
+                def record_console_error(message):
+                    if message.type == "error":
+                        browser_errors.append(f"console: {message.text}")
+
+                page.on("console", record_console_error)
+                page.on("pageerror", lambda error: browser_errors.append(f"pageerror: {error}"))
+                page.on(
+                    "response",
+                    lambda response: browser_errors.append(
+                        f"HTTP {response.status}: {response.url}"
+                    )
+                    if response.status >= 500
+                    else None,
+                )
                 page.goto(base, wait_until="domcontentloaded")
                 page.locator("#videoFile").set_input_files(str(root / "tests" / "fixtures" / "sample.mp4"))
                 page.wait_for_function("() => document.querySelector('#video').readyState >= 2")
@@ -94,6 +116,16 @@ def test_editor_previews_and_applies_partial_batch_replacement_before_export(tmp
                 page.locator("#replaceNewText").fill("剪映")
                 page.wait_for_function("() => !document.querySelector('#replaceFind').disabled")
 
+                page.locator("#replaceOldText").fill("不存在的词语")
+                page.wait_for_function("() => !document.querySelector('#replaceFind').disabled")
+                page.locator("#replaceFind").click()
+                page.wait_for_function(
+                    "() => document.querySelector('#replaceStatus').textContent.includes('没有找到包含该原词的字幕')"
+                )
+                assert page.locator("#replaceHits .replace-hit").count() == 0
+
+                page.locator("#replaceOldText").fill("剪影")
+                page.wait_for_function("() => !document.querySelector('#replaceFind').disabled")
                 page.locator("#replaceFind").click()
                 page.wait_for_function("() => document.querySelectorAll('#replaceHits .replace-hit').length === 4")
                 hits = page.locator("#replaceHits .replace-hit")
@@ -102,7 +134,7 @@ def test_editor_previews_and_applies_partial_batch_replacement_before_export(tmp
                 assert "铺开。剪映" in hits.nth(0).locator(".replace-hit-diff > span").nth(1).text_content()
 
                 hits.nth(1).locator("input").uncheck()
-                assert page.locator("#replaceSelectionCount").text_content() == "3 / 4 条已选"
+                assert page.locator("#replaceSelectionCount").text_content() == "共 4 条命中 · 已选 3 条"
                 page.locator("#replaceApply").click()
                 page.wait_for_function(
                     "() => document.querySelectorAll('#replaceHits .replace-hit').length === 1"
@@ -123,12 +155,13 @@ def test_editor_previews_and_applies_partial_batch_replacement_before_export(tmp
                 )
 
                 with page.expect_response(lambda response: response.url.endswith("/api/subtitles/export")) as srt_response:
-                    page.locator("#exportSrt").click()
+                    page.locator("#replaceExport").click()
                 srt_result = srt_response.value.json()
                 exported_srt = tmp_path / "最终字幕.srt"
                 with urllib.request.urlopen(base + srt_result["url"]) as response:
                     exported_srt.write_bytes(response.read())
                 assert read_srt(exported_srt) == expected_cues
+                assert imported_srt.read_bytes() == original_srt_bytes
 
                 with page.expect_response(
                     lambda response: response.url.endswith("/api/video/export"), timeout=60_000
@@ -154,6 +187,7 @@ def test_editor_previews_and_applies_partial_batch_replacement_before_export(tmp
                 assert _red_pixels(_frame(output_video, 0.2)) > _red_pixels(
                     _frame(root / "tests" / "fixtures" / "sample.mp4", 0.2)
                 ) + 10
+                assert not browser_errors, "浏览器发生错误：" + "; ".join(browser_errors)
             finally:
                 browser.close()
     finally:

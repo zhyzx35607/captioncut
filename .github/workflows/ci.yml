@@ -66,6 +66,7 @@ jobs:
           uv run captioncut silence-cut --help
           uv run captioncut retime --help
           uv run captioncut subtitle-convert --help
+          uv run captioncut replace --help
           uv run captioncut highlight-reel --help
           uv run captioncut region-blur --help
           uv run python -m captioncut.gif_export --help
@@ -139,3 +140,5 @@ jobs:
         run: uv run pytest -q tests/test_video_preview.py
       - name: 实跑字幕预览与成片导出冒烟测试
         run: uv run python scripts/smoke_subtitle_burn_preview.py
+      - name: 运行批量字幕文本替换回归与浏览器冒烟测试
+        run: uv run pytest -q tests/test_batch_caption_replace.py tests/test_caption_replace_cli.py tests/test_batch_caption_replace_smoke.py tests/test_subtitle_text_replace_smoke.py
