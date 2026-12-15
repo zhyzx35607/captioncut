@@ -1,74 +1,141 @@
 # CaptionCut 本地字幕剪辑台
 
-CaptionCut 是一款在本机运行的视频剪辑工具。导入视频后，可以编辑字幕、设置片段范围和样式并导出新视频，也可以在真实预览画面上框出手机号、地址等敏感区域，设置生效时间，检查实际模糊预览帧后导出打码副本。原始文件会保留；除用户主动请求字幕翻译外，视频、字幕编辑和导出均在本机完成。翻译使用 MyMemory 在线服务，只有用户在网页确认或主动运行翻译命令后，字幕文本才会发送给该服务；需连接互联网，且受服务可用性与额度限制。翻译并非离线功能。局部打码使用固定区域，不会跟踪移动目标。CaptionCut 不包含语音识别。
+CaptionCut 是在本机运行的视频字幕编辑与导出工具。它可以载入视频和 SRT，调整字幕时间与样式，在预览中检查效果，并导出 SRT 或烧录中文字幕的视频。视频剪辑、字幕编辑和导出在本机完成。字幕翻译是可选的联网功能，用户确认后才会将字幕文本发送给 MyMemory。CaptionCut 不包含语音识别。
 
-## 功能
+## 主要功能
 
-- 本地网页预览视频，导入并逐条编辑 SRT 字幕。
-- 将现有字幕发送至 MyMemory 在线翻译为所选语言；翻译结果按原字幕逐条对应，可单独修改、双语预览并导出单语或双语 SRT，保持原字幕时间轴。
-- 导入主字幕和第二语言 SRT，按时间重叠自动对齐，在同一时间轴检查双语条目、修正未匹配项，并预览或导出上下双行字幕；原字幕文件保持不变。
-- 搜索字幕关键词并定位命中内容；勾选连续字幕组成独立视频片段，调整每段起止时间、逐段预览，并分别导出 MP4 和对应 SRT。
-- 在真实字幕列表中多选想保留的句子，设置统一的片段前后留白，预览预计合集时长并按原视频顺序导出视频和重新计时的 SRT；相互重叠的留白区间会自动合并。
-- 用两个对白时间点校准越播越偏的字幕，在整条字幕轨预览后应用或撤销，并导出校准后的 SRT；导入的原字幕文件保持不变。
-- 按 SRT 中的章节标题或指定时间点创建短片段，编辑名称、起止时间和顺序，逐段预览后批量导出视频及对应 SRT。
-- 调整字幕整体偏移和视频片段起止时间，并编辑字体、字号、文字颜色、描边、背景与屏幕位置。
-- 保存、重命名、删除字幕样式预设，并将预设快速应用到其他视频项目。
-- 项目会保存字幕内容与当前样式，重启网页后可重新打开；样式预览与烧录视频使用相同设置。
-- 单独导出字幕文件，或生成裁剪后带中文字幕的新视频。
-- 为所选视频片段设置音频淡入、淡出时长，生成试听后导出保留画面、字幕与片段范围的新视频。
-- 添加独立背景音乐，调节音乐音量和淡入淡出，并在人声说话时自动压低音乐；可先试听混音，再导出带字幕视频。
-- 将横屏视频改为 9:16、1:1 或保留原比例，可拖动固定取景框裁切，也可保留完整画面并填充模糊背景；预览与 FFmpeg 成片使用相同画布尺寸和字幕布局。
-- 为横屏视频分析主体位置并生成随时间变化的竖屏取景轨迹，在网页预览跟随效果后导出动态裁切成片。
-- 在视频预览画面上框选手机号、地址等固定敏感区域，拖动调整矩形框，设置模糊强度和生效时间，查看实际滤镜预览帧，再导出保留音轨的新视频；区域不会跟踪移动目标。
-- 用 `captioncut crop` 以裁切或模糊背景方式导出视频，保留时间范围与音轨，并将字幕绘制到目标画布。
-- 从视频中单独导出完整音轨，可选 WAV、MP3 或 AAC；网页会在导出前显示音轨时长与目标格式，命令行支持批量处理。
-- 根据真实音轨检测长静音，可调节音量阈值、最短静音时长和剪辑边界前后的保留时长，在时间轴逐段试听、选择保留或剪除，再沿用现有字幕与音频设置通过 FFmpeg 导出紧凑视频。
-- 提供 `captioncut render` 命令行入口，使用与网页相同的字幕时间换算和 FFmpeg 导出实现。
-- 提供 `captioncut preview` 命令行入口，可先导出指定时间段的字幕预览视频，再使用相同的字幕样式参数烧录成片。
-- 使用 `captioncut lint` 检查 SRT 或 VTT 字幕，生成 Markdown 或 JSON 问题报告；可在现有渲染与导出前检查，不改写源字幕。
-- 附带原创短视频生成脚本和中文字幕样例，无需下载素材。
+- 在本地网页中编辑字幕、搜索台词、校准字幕时间，并预览和导出视频。
+- 导入两种语言的字幕并对齐，也可生成双语字幕或使用在线翻译。
+- 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT。
+- 调整字幕字体、位置和样式，处理竖屏构图、音频及固定区域打码。
+- 使用命令行预览、渲染视频、检查字幕，或调用其他导出工具。
+- 使用仓库自带的原创样片和 SRT，无需额外下载素材。
 
-## 安装
+## 系统要求与安装
 
-需要 Python 3.10 或更高版本，以及包含 `ffmpeg` 和 `ffprobe` 命令的 FFmpeg。字幕预览和烧录中文字幕还需要系统中安装中文字体。Ubuntu 或 Debian 可以运行：
+需要 Python 3.10 或更高版本。视频预览和视频导出需要 FFmpeg 的 `ffmpeg` 与 `ffprobe` 命令；将中文字幕烧录到视频还需要系统中安装可显示中文的字体。单独导出 SRT 不需要字体。
+
+Ubuntu 或 Debian 可运行以下命令安装 FFmpeg 和 Noto CJK 字体：
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y ffmpeg fonts-noto-cjk
+ffmpeg -version
+ffprobe -version
+fc-match "Noto Sans CJK SC"
 ```
 
-macOS 可以用 Homebrew 安装 FFmpeg，并确保系统中有中文字体：
+macOS 可通过 Homebrew 安装 FFmpeg，并在“字体册”中安装 Noto Sans CJK 或思源黑体：
 
 ```bash
+brew update
 brew install ffmpeg
+ffmpeg -version
+ffprobe -version
 ```
 
-Windows 用户可安装 FFmpeg 并将其 `bin` 目录加入 `PATH`，再安装思源黑体或其他中文字体。建议确认 `ffmpeg`、`ffprobe` 在终端中都能运行。
+Windows 用户需安装 FFmpeg，将其 `bin` 目录加入 `PATH`，然后关闭并重新打开 PowerShell。安装 Noto Sans CJK 或思源黑体后，可在 PowerShell 中确认 FFmpeg 命令可用：
 
-在仓库根目录创建虚拟环境并安装 CaptionCut：
+```powershell
+ffmpeg -version
+ffprobe -version
+```
+
+如系统找不到 `ffmpeg`，安装 FFmpeg 后重新打开终端，并确认 `ffmpeg -version` 与 `ffprobe -version` 均能运行。若导出的视频中文字幕显示为方框或缺字，请先安装中文字库，在 CaptionCut 字体设置中选择已安装的字体名称，再运行同一条预览或导出命令。
+
+在仓库根目录创建 Python 虚拟环境并安装 CaptionCut。Linux 和 macOS 使用：
 
 ```bash
-export TMPDIR="${TMPDIR:-$(mktemp -d)}"
-python3 -m venv "$TMPDIR/venv"
-source "$TMPDIR/venv/bin/activate"
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install .
 ```
 
-安装完成后请保持虚拟环境处于激活状态，并在仓库根目录运行后续命令。这样 `captioncut` 命令会使用刚安装的项目环境。
+Windows PowerShell 使用：
 
-Windows PowerShell 可将虚拟环境路径改为 `$env:TEMP\venv`，并用 `& "$env:TEMP\venv\Scripts\Activate.ps1"` 激活。之后可在任意目录运行 `captioncut`。
-
-## 一分钟上手
-
-生成一段原创几何动画短片，然后启动网页编辑器：
-
-```bash
-python examples/generate_sample.py --output "$TMPDIR/captioncut-demo.mp4"
-captioncut serve
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install .
 ```
 
-在浏览器打开终端显示的本地地址，选择 `$TMPDIR/captioncut-demo.mp4` 和 `examples/sample.srt`。播放视频或点击字幕定位，修改字幕文本和时间，设置片段范围、字幕字号及位置，然后分别导出 SRT 和带字幕视频。按 `Ctrl-C` 停止服务。
+之后运行 `captioncut` 命令前，先在仓库根目录激活虚拟环境。重新打开终端时，Linux 或 macOS 运行 `source .venv/bin/activate`，Windows PowerShell 运行 `& .\.venv\Scripts\Activate.ps1`。
+
+## 首次启动网页
+
+在仓库根目录、虚拟环境已激活的终端中生成示例视频并启动网页编辑器。以下是 Linux 和 macOS 命令：
+
+```bash
+WORK_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/captioncut-first-run"
+mkdir -p "$WORK_DIR"
+python examples/generate_sample.py --output "$WORK_DIR/demo.mp4"
+captioncut serve --workspace "$WORK_DIR/workspace"
+```
+
+Windows PowerShell 可运行：
+
+```powershell
+$workDir = Join-Path $env:LOCALAPPDATA "CaptionCut\FirstRun"
+New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+python examples/generate_sample.py --output (Join-Path $workDir "demo.mp4")
+captioncut serve --workspace (Join-Path $workDir "workspace")
+```
+
+在浏览器打开终端显示的本地地址，点击“选择本地视频”并选择刚生成的 `demo.mp4`，再点击“导入主字幕 SRT”并选择仓库中的 `examples/sample.srt`。播放器会显示视频和字幕。播放检查后，可点击“导出裁剪后 SRT”单独保存字幕，或点击“导出带字幕视频”生成新视频。按 `Ctrl-C` 停止服务。
+
+## 字幕偏移、预览与完整导出
+
+“整体偏移（秒）”和命令行 `--offset` 的单位都是秒，可输入到毫秒精度，例如 `0.001` 秒等于 `1` 毫秒。正值让字幕延后，负值让字幕提前，`0` 表示不调整。导出时偏移后的字幕不能超出源视频时长。下例将字幕延后 0.3 秒，先生成前 5 秒的预览，再导出完整视频和对应的校正 SRT。
+
+Linux 或 macOS 在新的终端中运行时，先回到仓库根目录并激活虚拟环境。以下命令可连续复制执行，工作文件保存在用户缓存目录中：
+
+```bash
+source .venv/bin/activate
+WORK_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/captioncut-first-run"
+mkdir -p "$WORK_DIR"
+python examples/generate_sample.py --output "$WORK_DIR/demo.mp4"
+
+captioncut preview "$WORK_DIR/demo.mp4" \
+  -s examples/sample.srt \
+  --start 0 --duration 5 --offset 0.3 \
+  --font-size 36 --position-x 50 --position-y 92 \
+  -o "$WORK_DIR/preview.mp4"
+
+captioncut render "$WORK_DIR/demo.mp4" \
+  -s examples/sample.srt \
+  --offset 0.3 \
+  --srt-output "$WORK_DIR/corrected.srt" \
+  -o "$WORK_DIR/output.mp4"
+
+test -s "$WORK_DIR/preview.mp4"
+test -s "$WORK_DIR/output.mp4"
+test -s "$WORK_DIR/corrected.srt"
+```
+
+PowerShell 中先在仓库根目录激活虚拟环境并设置同一工作目录，然后执行预览和完整导出：
+
+```powershell
+& .\.venv\Scripts\Activate.ps1
+$workDir = Join-Path $env:LOCALAPPDATA "CaptionCut\FirstRun"
+New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+python examples/generate_sample.py --output (Join-Path $workDir "demo.mp4")
+
+captioncut preview (Join-Path $workDir "demo.mp4") `
+  -s examples/sample.srt `
+  --start 0 --duration 5 --offset 0.3 `
+  --font-size 36 --position-x 50 --position-y 92 `
+  -o (Join-Path $workDir "preview.mp4")
+
+captioncut render (Join-Path $workDir "demo.mp4") `
+  -s examples/sample.srt `
+  --offset 0.3 `
+  --srt-output (Join-Path $workDir "corrected.srt") `
+  -o (Join-Path $workDir "output.mp4")
+```
+
+如果此前因缺少 FFmpeg 或中文字库导致生成失败，安装依赖后重新打开终端并激活 `.venv`，再从上面的命令中重跑样片生成、预览或导出步骤。完整渲染成功后，`output.mp4` 是烧录字幕的成片，`corrected.srt` 是按整体偏移校正的字幕文件，输入样例不会被覆盖。
 
 ## 勾选字幕导出精彩合集
 
