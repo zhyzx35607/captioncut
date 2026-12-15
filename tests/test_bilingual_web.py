@@ -81,14 +81,49 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
                 expect(page.locator("#bilingualSummary")).to_contain_text(
                     "已匹配 1 对 · 未匹配主字幕 1 条 · 未匹配第二语言 1 条"
                 )
+                expect(page.locator("#bilingualSummary")).to_contain_text("存在未匹配字幕，双语导出已停用")
+                expect(page.locator("#bilingualSummary")).to_have_class("bilingual-summary has-warning")
                 expect(page.locator("#segments .bilingual-row")).to_have_count(3)
                 expect(page.locator("#segments .is-unmatched")).to_have_count(2)
+                expect(page.locator("#exportSrt")).to_be_disabled()
+                expect(page.locator("#exportVideo")).to_be_disabled()
+                expect(page.locator("#replaceExport")).to_be_disabled()
                 first = page.locator('#segments .segment[data-index="0"]')
                 expect(first.locator("textarea").nth(0)).to_have_value("你好世界")
                 expect(first.locator("textarea").nth(1)).to_have_value("Hello world")
+                expect(first.locator(".bilingual-conflicts")).to_contain_text("主字幕 #1：0.500–1.500 秒")
+                expect(first.locator(".bilingual-conflicts")).to_contain_text("第二语言 #1：0.650–1.450 秒")
+
+                page.locator("#subtitleMode").select_option("primary")
+                expect(page.locator("#exportSrt")).to_be_enabled()
+                expect(page.locator("#exportVideo")).to_be_enabled()
+                expect(page.locator("#replaceExport")).to_be_enabled()
+                monolingual = evidence / "网页单语.srt"
+                with page.expect_download() as mono_download:
+                    page.locator("#exportSrt").click()
+                mono_download.value.save_as(monolingual)
+                assert read_srt(monolingual) == [
+                    SubtitleCue(0.5, 1.5, "你好世界"),
+                    SubtitleCue(2.0, 2.5, "欢迎回来"),
+                ]
+                page.locator("#subtitleMode").select_option("bilingual")
+                expect(page.locator("#exportSrt")).to_be_disabled()
 
                 page.get_by_label("主字幕第 2 条匹配的第二语言", exact=True).select_option("1")
                 expect(page.locator("#segments .is-unmatched")).to_have_count(0)
+                expect(page.locator("#bilingualSummary")).to_contain_text("时间冲突")
+                expect(page.locator("#exportSrt")).to_be_disabled()
+                expect(page.locator("#exportVideo")).to_be_disabled()
+                expect(page.locator('#segments .segment[data-index="1"] .bilingual-conflicts')).to_contain_text(
+                    "第二语言 #2：2.600–2.900 秒"
+                )
+                page.get_by_label("第二语言第 1 条字幕开始时间（秒）", exact=True).fill("0.5")
+                page.get_by_label("第二语言第 1 条字幕结束时间（秒）", exact=True).fill("1.5")
+                page.get_by_label("第二语言第 2 条字幕开始时间（秒）", exact=True).fill("2")
+                page.get_by_label("第二语言第 2 条字幕结束时间（秒）", exact=True).fill("2.5")
+                expect(page.locator("#bilingualSummary")).not_to_have_class("bilingual-summary has-warning")
+                expect(page.locator("#exportSrt")).to_be_enabled()
+                expect(page.locator("#exportVideo")).to_be_enabled()
                 page.get_by_label("第二语言第 2 条字幕文本", exact=True).fill("Welcome back")
                 page.locator("#video").evaluate("video => { video.pause(); video.currentTime = 0.9; }")
                 for mode, text in (
@@ -134,7 +169,7 @@ def test_editor_aligns_corrects_reopens_and_exports_bilingual_video(tmp_path: Pa
                 srt_download.value.save_as(merged)
                 assert read_srt(merged) == [
                     SubtitleCue(0.5, 1.5, "你好世界\nHello world"),
-                    SubtitleCue(2.0, 2.9, "欢迎回来\nWelcome back"),
+                    SubtitleCue(2.0, 2.5, "欢迎回来\nWelcome back"),
                 ]
                 output = evidence / "网页双语成片.mp4"
                 with page.expect_download(timeout=60_000) as video_download:

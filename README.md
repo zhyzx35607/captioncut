@@ -6,7 +6,7 @@ CaptionCut 是在本机运行的字幕格式转换与视频字幕编辑工具。
 
 - 在本地网页中编辑字幕、搜索台词、校准字幕时间，并预览和导出视频。
 - 通过命令行在 SRT 与 WebVTT（VTT）之间双向转换字幕文件。
-- 导入两种语言的字幕并对齐，也可生成双语字幕或使用在线翻译。
+- 并排编辑和预览两种语言的字幕，检查配对与时间差，手动校正后导出双语 SRT 或视频，也可在线生成译文。
 - 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT。
 - 调整字幕字体、位置和样式，处理竖屏构图、音频及固定区域打码。
 - 使用命令行预览、渲染视频、检查字幕，或调用其他导出工具。
@@ -116,6 +116,14 @@ captioncut serve --workspace (Join-Path $workDir "workspace")
 ```
 
 在浏览器打开终端显示的本地地址，点击“选择本地视频”并选择刚生成的 `demo.mp4`，再点击“导入主字幕 SRT”并选择仓库中的 `examples/sample.srt`。播放器会显示视频和字幕。播放检查后，可点击“导出裁剪后 SRT”单独保存字幕，或点击“导出带字幕视频”生成新视频。按 `Ctrl-C` 停止服务。
+
+已有视频和字幕时，无需生成样片；在仓库根目录、虚拟环境已激活的终端中，运行一条命令即可启动网页编辑器：
+
+```bash
+captioncut serve --workspace ./captioncut-workspace
+```
+
+按终端显示的本地地址打开网页，按 `Ctrl-C` 停止服务。GIF 示例目录也提供启动网页编辑器的脚本 `examples/gif_export/一键启动.sh`；它通过 `uv run` 启动本地服务，需要已安装 `uv`，并非通用安装器。
 
 ## 字幕偏移、预览与完整导出
 
@@ -288,9 +296,15 @@ captioncut translation-review "$translation_dir/待复核翻译.json" \
 
 ## 导入并预览双语字幕
 
-在字幕剪辑台载入视频和主字幕 SRT，再导入第二语言 SRT。CaptionCut 会根据字幕时间重叠自动建立对应关系，并在同一时间轴并排列出两种语言；没有自动对应上的条目会单独标出，可手动选择另一侧字幕进行匹配或解除匹配。切换显示模式可分别预览主字幕、第二语言或双语字幕。确认画面后，沿用现有视频导出流程烧录字幕，也可下载合并后的 SRT；两个导入文件不会被覆盖。
+启动网页编辑器后，依次导入视频、主字幕 SRT 和第二语言 SRT。两份字幕会在编辑区按条目左右并排，方便同时修改文本和起止时间。CaptionCut 会自动建立一对一匹配，并检查时间是否一致；时间重叠只是匹配候选的依据，不表示两条字幕的起止时间相同，也不保证文本对应正确。
 
-命令行也可检查自动对齐结果并手动指定对应项。条目序号从 1 开始；未匹配条目可通过 `--pair` 与另一侧字幕建立关联：
+检查提示会列出已匹配对数、两侧未匹配条目，以及时间不一致或重叠冲突。涉及不一致的条目会显示主字幕和第二语言各自的序号与具体起止时间，便于对照定位；即使两侧都已匹配，也可能仍有时间差，不能只依据已匹配数量判断检查通过。
+
+使用行内下拉菜单可手动修改对应关系或解除错误配对；一对一匹配会自动解除旧关联。手动配对不会修改任一侧的起止时间，也不能消除时间差。请核对文本，在左右两栏修正有误的起止时间；需要重新计算对应关系时，点击“按时间重新对齐”，再逐条检查提示。仍有未修正的时间不一致或对齐冲突时，不能导出合并双语 SRT，不会通过扩大两条字幕的合并时间范围来绕过检查。
+
+确认检查通过后，可选择“只显示主字幕”“只显示第二语言”或“双语（主字幕在上）”预览。双语模式下，点击“导出合并双语 SRT”保存主字幕在上、译文在下的字幕，也可点击“导出带字幕视频”烧录双语字幕。导入的两份 SRT 不会被覆盖。
+
+命令行可检查匹配结果与时间冲突，序号从 1 开始；`--pair 主字幕序号:第二语言序号` 手动配对，`--unpair-primary` 和 `--unpair-secondary` 分别解除指定一侧的匹配：
 
 ```bash
 captioncut bilingual-align 主字幕.srt \
@@ -298,17 +312,26 @@ captioncut bilingual-align 主字幕.srt \
 captioncut bilingual-align 主字幕.srt \
   --secondary-subtitles 译文.srt \
   --pair 2:3 --pair 4:5
+captioncut bilingual-align 主字幕.srt \
+  --secondary-subtitles 译文.srt \
+  --unpair-primary 2 --unpair-secondary 4
 ```
 
-导出时，`--subtitle-mode` 可选择双语、只保留主字幕或只保留第二语言；设置 `--srt-output` 会另外写出同一模式的字幕文件：
+每次运行都会重新读取输入字幕并自动匹配；配对和解除配对只对本次命令生效，不会写回源 SRT。它们只修正对应关系，不能修复时间差。时间有误时，请在网页中编辑，或另存修正后的 SRT，再重新检查。导出时须在同一条命令中指定所需配对参数；存在未修正的时间冲突时，双语 SRT 导出会取消，并保留原有输出文件。
+
+以下命令使用已校正的两份字幕导出合并 SRT，再导出双语视频。`--subtitle-mode` 可设为 `bilingual`（默认）、`primary` 或 `secondary`；`--srt-output` 导出与所选模式相同的 SRT，输出路径须与两份输入字幕不同：
 
 ```bash
-captioncut render input.mp4 -s 主字幕.srt \
-  --secondary-subtitles 译文.srt --subtitle-mode bilingual \
+captioncut bilingual-align 主字幕-已校正.srt \
+  --secondary-subtitles 译文-已校正.srt \
+  --srt-output /tmp/合并字幕.srt
+
+captioncut render input.mp4 -s 主字幕-已校正.srt \
+  --secondary-subtitles 译文-已校正.srt --subtitle-mode bilingual \
   --srt-output /tmp/合并字幕.srt -o /tmp/双语成片.mp4
 ```
 
-`--pair` 的序号格式为“主字幕:第二语言字幕”。如需解除当前匹配，可使用 `--unpair-primary` 或 `--unpair-secondary` 指定相应一侧的序号。运行 `captioncut bilingual-align --help` 和 `captioncut render --help` 查看完整参数。
+运行 `captioncut bilingual-align --help` 和 `captioncut render --help` 查看完整参数。
 
 ## 搜索字幕并定位金句
 

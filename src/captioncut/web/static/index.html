@@ -153,8 +153,11 @@
     .bilingual-controls { display:flex; flex-wrap:wrap; align-items:end; gap:10px; padding:12px 15px; border-bottom:1px solid var(--line); background:#f7faf8; }
     .bilingual-controls label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
     .bilingual-summary { flex-basis:100%; margin:0; color:var(--muted); font-size:13px; }
+    .bilingual-summary.has-warning { color:#8a5a00; font-weight:600; }
     .bilingual-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:12px; border-bottom:1px solid var(--line); }
     .bilingual-row.is-unmatched { background:#fffaf0; }
+    .bilingual-row.has-conflict { background:#fff3f0; }
+    .bilingual-conflicts { grid-column:1 / -1; color:#9b2c18; font-size:13px; font-weight:600; }
     .bilingual-cell { display:grid; align-content:start; gap:7px; min-width:0; }
     .bilingual-cell strong { font-size:13px; }
     .bilingual-cell label { display:grid; gap:4px; color:var(--muted); font-size:12px; }
@@ -801,6 +804,13 @@
     let secondarySegments = [];
     let subtitlePairs = {};
     let alignmentRequestToken = 0;
+    let alignmentValidationToken = 0;
+    let alignmentValidationTimer = 0;
+    let alignmentValidationPending = false;
+    let alignmentValidationError = '';
+    let alignmentConflicts = [];
+    let alignmentValidationAttemptedSnapshot = '';
+    let alignmentValidationSnapshot = '';
     let translationBusy = false;
     let translationLanguagesReady = false;
     let translationRevision = 0;
@@ -1942,6 +1952,117 @@
       return Math.max(...[row.primary, row.secondary].filter(Boolean).map(cue => Number(cue.end)));
     }
 
+    function alignmentSnapshot() {
+      return JSON.stringify({ segments, secondary_segments: secondarySegments, pairs: subtitlePairs });
+    }
+
+    function refreshBilingualConflictRows() {
+      list.querySelectorAll('.bilingual-row').forEach(row => {
+        const primaryIndex = Number(row.dataset.index);
+        const secondaryIndex = Number(row.dataset.secondaryIndex);
+        const relevant = alignmentConflicts.filter(conflict =>
+          conflict.primary_indices.includes(primaryIndex) || conflict.secondary_indices.includes(secondaryIndex));
+        row.classList.toggle('has-conflict', relevant.length > 0);
+        row.querySelector('.bilingual-conflicts')?.remove();
+        if (relevant.length) {
+          const details = document.createElement('div');
+          details.className = 'bilingual-conflicts';
+          details.setAttribute('role', 'status');
+          details.textContent = relevant.map(conflict => conflict.message).join('；');
+          row.append(details);
+        }
+      });
+    }
+
+    function refreshBilingualSummary() {
+      if (!secondarySegments.length) {
+        bilingualSummary.classList.remove('has-warning');
+        bilingualSummary.textContent = '导入两份 SRT 后，可在右侧并排检查并修正匹配；原字幕文件保持不变。';
+        return;
+      }
+      const matched = Object.keys(subtitlePairs).length;
+      const unmatchedPrimary = segments.length - matched;
+      const unmatchedSecondary = secondarySegments.length - matched;
+      const hasUnmatched = unmatchedPrimary > 0 || unmatchedSecondary > 0;
+      const hasWarning = hasUnmatched || alignmentValidationPending || Boolean(alignmentValidationError) || alignmentConflicts.length > 0;
+      bilingualSummary.classList.toggle('has-warning', hasWarning);
+      const counts = `已匹配 ${matched} 对 · 未匹配主字幕 ${unmatchedPrimary} 条 · 未匹配第二语言 ${unmatchedSecondary} 条`;
+      const statuses = [];
+      if (hasUnmatched) statuses.push('存在未匹配字幕，双语导出已停用。');
+      if (alignmentValidationPending) statuses.push('正在检查两轨时间，检查完成前双语导出已停用。');
+      else if (alignmentValidationError) statuses.push(`时间冲突检查失败，双语导出已停用：${alignmentValidationError}`);
+      else if (alignmentConflicts.length) statuses.push(`时间冲突 ${alignmentConflicts.length} 项，双语导出已停用。请按各行列出的两轨时间修正。`);
+      else statuses.push('时间对齐检查完成，无时间冲突。');
+      bilingualSummary.textContent = `${counts} · ${statuses.join(' ')} 下拉选择可修正对应关系。`;
+    }
+
+    function setAlignmentValidation(result, snapshot) {
+      alignmentConflicts = result.conflicts || [];
+      alignmentValidationError = '';
+      alignmentValidationPending = false;
+      alignmentValidationAttemptedSnapshot = snapshot;
+      alignmentValidationSnapshot = snapshot;
+      refreshBilingualSummary();
+      refreshBilingualConflictRows();
+      updateExportControls();
+    }
+
+    function scheduleBilingualValidation() {
+      window.clearTimeout(alignmentValidationTimer);
+      const snapshot = alignmentSnapshot();
+      if (!segments.length || !secondarySegments.length) {
+        ++alignmentValidationToken;
+        alignmentValidationPending = false;
+        alignmentValidationError = '';
+        alignmentConflicts = [];
+        alignmentValidationAttemptedSnapshot = snapshot;
+        alignmentValidationSnapshot = snapshot;
+        refreshBilingualSummary();
+        refreshBilingualConflictRows();
+        return;
+      }
+      if (snapshot === alignmentValidationAttemptedSnapshot) {
+        refreshBilingualSummary();
+        refreshBilingualConflictRows();
+        return;
+      }
+      const token = ++alignmentValidationToken;
+      alignmentValidationPending = true;
+      alignmentValidationError = '';
+      alignmentConflicts = [];
+      alignmentValidationSnapshot = '';
+      refreshBilingualSummary();
+      refreshBilingualConflictRows();
+      updateExportControls();
+      alignmentValidationTimer = window.setTimeout(async () => {
+        try {
+          const result = await request('/api/bilingual/align', {
+            method: 'POST', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ segments, secondary_segments: secondarySegments, pairs: subtitlePairs })
+          });
+          if (token !== alignmentValidationToken || snapshot !== alignmentSnapshot()) return;
+          setAlignmentValidation(result, snapshot);
+        } catch (error) {
+          if (token !== alignmentValidationToken || snapshot !== alignmentSnapshot()) return;
+          alignmentValidationPending = false;
+          alignmentValidationError = error.message;
+          alignmentValidationAttemptedSnapshot = snapshot;
+          alignmentValidationSnapshot = '';
+          refreshBilingualSummary();
+          refreshBilingualConflictRows();
+          updateExportControls();
+        }
+      }, 160);
+    }
+
+    function bilingualExportBlocked() {
+      if (subtitleMode.value !== 'bilingual' || !segments.length || !secondarySegments.length) return false;
+      const matched = Object.keys(subtitlePairs).length;
+      const hasUnmatched = segments.length > matched || secondarySegments.length > matched;
+      return hasUnmatched || alignmentValidationPending || Boolean(alignmentValidationError)
+        || alignmentConflicts.length > 0 || alignmentValidationSnapshot !== alignmentSnapshot();
+    }
+
     function visibleSubtitleCues(primaryCues = segments) {
       const hasText = cue => cue && String(cue.text).trim();
       if (subtitleMode.value === 'primary') return primaryCues.filter(hasText);
@@ -1958,12 +2079,22 @@
 
     async function alignSubtitleTracks() {
       const token = ++alignmentRequestToken;
-      if (!segments.length || !secondarySegments.length) { subtitlePairs = {}; return; }
+      if (!segments.length || !secondarySegments.length) {
+        subtitlePairs = {};
+        scheduleBilingualValidation();
+        return;
+      }
+      const primarySnapshot = JSON.stringify(segments);
+      const secondarySnapshot = JSON.stringify(secondarySegments);
       const result = await request('/api/bilingual/align', {
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ segments, secondary_segments: secondarySegments })
       });
-      if (token === alignmentRequestToken) subtitlePairs = result.pairs;
+      if (token === alignmentRequestToken && primarySnapshot === JSON.stringify(segments)
+        && secondarySnapshot === JSON.stringify(secondarySegments)) {
+        subtitlePairs = result.pairs;
+        setAlignmentValidation(result, alignmentSnapshot());
+      }
     }
 
     function pairSubtitle(primaryIndex, secondaryIndex) {
@@ -1978,6 +2109,13 @@
 
     function restoreBilingualProject(project) {
       ++alignmentRequestToken;
+      ++alignmentValidationToken;
+      window.clearTimeout(alignmentValidationTimer);
+      alignmentValidationPending = false;
+      alignmentValidationError = '';
+      alignmentConflicts = [];
+      alignmentValidationAttemptedSnapshot = '';
+      alignmentValidationSnapshot = '';
       secondarySegments = project.secondary_segments || [];
       subtitlePairs = project.pairs || {};
       subtitleMode.value = project.subtitle_mode || 'primary';
@@ -2775,7 +2913,7 @@
           if (!secondary) {
             clearReplacePreview(); clearMontageResults(); refreshCaptionSearch(); updateMontageControls();
           }
-          updateExportControls(); updatePreview(); scheduleProjectSave();
+          scheduleBilingualValidation(); updateExportControls(); updatePreview(); scheduleProjectSave();
         });
         wrapper.append(input); times.append(wrapper);
       }
@@ -2787,7 +2925,7 @@
         if (!secondary) {
           clearReplacePreview(); clearMontageResults(); refreshCaptionSearch(); updateExportControls(); updateMontageControls();
         }
-        updateExportControls(); updatePreview(); scheduleProjectSave();
+        scheduleBilingualValidation(); updateExportControls(); updatePreview(); scheduleProjectSave();
       });
       const seek = document.createElement('button');
       seek.textContent = '定位预览';
@@ -3189,8 +3327,13 @@
       realignSubtitlesButton.disabled = !segments.length || !secondarySegments.length;
       if (secondarySegments.length) {
         const matched = Object.keys(subtitlePairs).length;
-        bilingualSummary.textContent = `已匹配 ${matched} 对 · 未匹配主字幕 ${segments.length - matched} 条 · 未匹配第二语言 ${secondarySegments.length - matched} 条。下拉选择可修正对应关系。`;
+        const unmatchedPrimary = segments.length - matched;
+        const unmatchedSecondary = secondarySegments.length - matched;
+        const hasUnmatched = unmatchedPrimary > 0 || unmatchedSecondary > 0;
+        bilingualSummary.classList.toggle('has-warning', hasUnmatched);
+        bilingualSummary.textContent = `已匹配 ${matched} 对 · 未匹配主字幕 ${unmatchedPrimary} 条 · 未匹配第二语言 ${unmatchedSecondary} 条。${hasUnmatched ? '请检查未匹配字幕及可能的时间冲突；' : ''}下拉选择可修正对应关系。`;
       } else {
+        bilingualSummary.classList.remove('has-warning');
         bilingualSummary.textContent = '导入两份 SRT 后，可在右侧并排检查并修正匹配；原字幕文件保持不变。';
       }
       if (!segments.length && !secondarySegments.length) {
@@ -3231,6 +3374,7 @@
       updatePreview();
       updateChapterControls();
       refreshCaptionSearch();
+      scheduleBilingualValidation();
     }
 
     function updateExportControls() {
@@ -3240,9 +3384,10 @@
       const hasSubtitles = cueState.cues.length > 0;
       updateOffsetStatus(cueState);
       const previewPending = Boolean(retimePreview);
-      exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending;
+      const bilingualBlocked = bilingualExportBlocked();
+      exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending || bilingualBlocked;
       replaceExportButton.disabled = exportSrtButton.disabled;
-      exportVideoButton.disabled = !videoName || videoExportBusy || previewPending || (sourceHasSubtitles && !hasSubtitles);
+      exportVideoButton.disabled = !videoName || videoExportBusy || previewPending || bilingualBlocked || (sourceHasSubtitles && !hasSubtitles);
       exportVideoButton.textContent = sourceHasSubtitles ? '导出带字幕视频' : '导出视频';
       exportSrtButton.textContent = subtitleMode.value === 'bilingual' ? '导出合并双语 SRT' : '导出 SRT 字幕';
     }
@@ -3631,6 +3776,11 @@
     }
 
     exportSrtButton.addEventListener('click', async () => {
+      if (bilingualExportBlocked()) {
+        updateExportControls();
+        report('双语字幕存在未匹配条目或时间冲突，请先修正后导出。', true);
+        return;
+      }
       exportSrtButton.disabled = true;
       report('正在整理并导出裁剪后的 SRT…');
       try {
@@ -3640,11 +3790,16 @@
         download(result.url);
         report(`SRT 已导出：${result.name}`);
       } catch (error) { report(error.message, true); }
-      finally { exportSrtButton.disabled = false; }
+      finally { updateExportControls(); }
     });
 
     exportVideoButton.addEventListener('click', async () => {
       if (!videoName || videoExportBusy) return;
+      if (bilingualExportBlocked()) {
+        updateExportControls();
+        report('双语字幕存在未匹配条目或时间冲突，请先修正后导出。', true);
+        return;
+      }
       const hasSubtitles = visibleSubtitleCues().some(item => String(item.text).trim());
       videoExportBusy = true;
       updateExportControls();

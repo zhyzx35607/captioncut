@@ -13,6 +13,29 @@ DisplayMode = Literal["primary", "secondary", "bilingual"]
 
 
 @dataclass(frozen=True, slots=True)
+class AlignmentConflict:
+    """当前配对或同序号候选中时间不一致的具体字幕条目。"""
+
+    primary_indices: tuple[int, ...]
+    secondary_indices: tuple[int, ...]
+    start: float
+    end: float
+    start_delta: float
+    end_delta: float
+    kind: Literal["matched", "same_index_candidate"] = "matched"
+
+    @property
+    def message(self) -> str:
+        primary = "、".join(str(index + 1) for index in self.primary_indices)
+        secondary = "、".join(str(index + 1) for index in self.secondary_indices)
+        return (
+            f"主字幕第 {primary} 条与第二语言第 {secondary} 条时间不一致"
+            f"（第二语言起点差 {self.start_delta:+.3f} 秒，"
+            f"终点差 {self.end_delta:+.3f} 秒）。"
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class BilingualRow:
     """编辑器中的一行对应关系；任一侧为空表示尚未匹配。"""
 
@@ -40,10 +63,20 @@ def _copy_cues(cues: Iterable[SubtitleCue]) -> list[SubtitleCue]:
     return [SubtitleCue(cue.start, cue.end, cue.text) for cue in cues]
 
 
+def _same_timeline(primary: list[SubtitleCue], secondary: list[SubtitleCue]) -> bool:
+    return len(primary) == len(secondary) and all(
+        left.start == right.start and left.end == right.end
+        for left, right in zip(primary, secondary)
+    )
+
+
 def _initial_pairs(
     primary: list[SubtitleCue], secondary: list[SubtitleCue]
 ) -> dict[int, int]:
     """按交叠时长由大到小建立确定的一对一初始匹配。"""
+
+    if _same_timeline(primary, secondary):
+        return {index: index for index in range(len(primary))}
 
     overlaps: list[tuple[float, float, int, int]] = []
     for primary_index, left in enumerate(primary):
@@ -63,6 +96,51 @@ def _initial_pairs(
             pairs[primary_index] = secondary_index
             used_secondary.add(secondary_index)
     return pairs
+
+
+def _alignment_conflicts(
+    primary: list[SubtitleCue],
+    secondary: list[SubtitleCue],
+    pairs: Mapping[int, int],
+) -> list[AlignmentConflict]:
+    """检查当前配对，以及同段数字幕逐条时间轴的差异。"""
+
+    candidates = set(pairs.items())
+    if len(primary) == len(secondary):
+        candidates.update((index, index) for index in range(len(primary)))
+
+    conflicts: list[AlignmentConflict] = []
+    for primary_index, secondary_index in candidates:
+        left = primary[primary_index]
+        right = secondary[secondary_index]
+        start_delta = right.start - left.start
+        end_delta = right.end - left.end
+        if start_delta or end_delta:
+            conflicts.append(
+                AlignmentConflict(
+                    (primary_index,),
+                    (secondary_index,),
+                    min(left.start, right.start),
+                    max(left.end, right.end),
+                    start_delta,
+                    end_delta,
+                    (
+                        "matched"
+                        if pairs.get(primary_index) == secondary_index
+                        else "same_index_candidate"
+                    ),
+                )
+            )
+
+    return sorted(
+        conflicts,
+        key=lambda conflict: (
+            conflict.start,
+            conflict.end,
+            conflict.primary_indices,
+            conflict.secondary_indices,
+        ),
+    )
 
 
 class BilingualTrack:
@@ -103,6 +181,12 @@ class BilingualTrack:
         """返回主字幕索引到第二语言索引的副本，索引从 0 开始。"""
 
         return dict(self._pairs)
+
+    @property
+    def conflicts(self) -> list[AlignmentConflict]:
+        """返回时间不同的当前配对和同段数字幕的同序号条目。"""
+
+        return _alignment_conflicts(self.primary, self.secondary, self._pairs)
 
     @property
     def rows(self) -> list[BilingualRow]:
@@ -169,7 +253,7 @@ class BilingualTrack:
         return self.rows
 
     def visible_cues(self, mode: DisplayMode = "bilingual") -> list[SubtitleCue]:
-        """返回用于播放器或 FFmpeg 导出的字幕；双语条目按上下两行合并。"""
+        """返回预览字幕；双语按上下两行合并，保留未修正的时间范围。"""
 
         if mode == "primary":
             return _copy_cues(self.primary)
@@ -185,8 +269,17 @@ class BilingualTrack:
         return cues
 
     def to_srt(self, mode: DisplayMode = "bilingual") -> str:
-        """生成所选显示模式的合并 SRT 文本。"""
+        """生成 SRT 文本；双语导出要求逐条匹配且时间一致。"""
 
+        if mode == "bilingual":
+            conflicts = self.conflicts
+            if conflicts:
+                raise ValueError(
+                    "双语字幕存在时间对齐冲突，无法导出："
+                    + " ".join(conflict.message for conflict in conflicts)
+                )
+            if any(not row.matched for row in self.rows):
+                raise ValueError("双语字幕存在未匹配条目，请完成逐条匹配后再导出。")
         return serialize_srt(self.visible_cues(mode))
 
     def write_srt(self, path: str | Path, mode: DisplayMode = "bilingual") -> Path:
@@ -197,8 +290,9 @@ class BilingualTrack:
             resolved_target = target.resolve()
             if any(resolved_target == source.resolve() for source in self.source_paths):
                 raise ValueError("合并字幕输出路径不能覆盖导入的原字幕文件。")
+        content = self.to_srt(mode)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(self.to_srt(mode), encoding="utf-8")
+        target.write_text(content, encoding="utf-8")
         return target
 
 
@@ -210,4 +304,10 @@ def align_cues(
     return BilingualTrack(primary, secondary).rows
 
 
-__all__ = ["BilingualRow", "BilingualTrack", "DisplayMode", "align_cues"]
+__all__ = [
+    "AlignmentConflict",
+    "BilingualRow",
+    "BilingualTrack",
+    "DisplayMode",
+    "align_cues",
+]

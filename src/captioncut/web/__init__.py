@@ -263,6 +263,61 @@ def _bilingual_track(data: Mapping[str, object]) -> BilingualTrack:
     )
 
 
+def _bilingual_conflicts(
+    data: Mapping[str, object], track: BilingualTrack
+) -> list[dict[str, object]]:
+    primary = _project_segments(data.get("segments", []))
+    secondary = _project_segments(data.get("secondary_segments", []))
+    primary_indices = [index for index, cue in enumerate(primary) if str(cue["text"]).strip()]
+    secondary_indices = [index for index, cue in enumerate(secondary) if str(cue["text"]).strip()]
+    result = []
+    for conflict in track.conflicts:
+        primary_index = conflict.primary_indices[0]
+        secondary_index = conflict.secondary_indices[0]
+        kind = (
+            "matched"
+            if track.pairs.get(primary_index) == secondary_index
+            else "same_index_candidate"
+        )
+        primary_cues = [
+            {"index": primary_indices[index], **primary[primary_indices[index]]}
+            for index in conflict.primary_indices
+        ]
+        secondary_cues = [
+            {"index": secondary_indices[index], **secondary[secondary_indices[index]]}
+            for index in conflict.secondary_indices
+        ]
+        sides = [
+            f"{label} #{cue['index'] + 1}：{cue['start']:.3f}–{cue['end']:.3f} 秒"
+            for label, cues in (("主字幕", primary_cues), ("第二语言", secondary_cues))
+            for cue in cues
+        ]
+        label = {
+            "matched": "当前匹配时间不一致",
+            "same_index_candidate": "同序号候选时间不一致",
+            "ambiguous_overlap": "多候选时间重叠冲突",
+        }[kind]
+        message = " · ".join([label, *sides])
+        if conflict.start_delta is not None and conflict.end_delta is not None:
+            message += (
+                f" · 第二语言起点差 {conflict.start_delta:+.3f} 秒，"
+                f"终点差 {conflict.end_delta:+.3f} 秒"
+            )
+        result.append({
+            "kind": kind,
+            "primary_indices": [cue["index"] for cue in primary_cues],
+            "secondary_indices": [cue["index"] for cue in secondary_cues],
+            "primary_cues": primary_cues,
+            "secondary_cues": secondary_cues,
+            "start": conflict.start,
+            "end": conflict.end,
+            "start_delta": conflict.start_delta,
+            "end_delta": conflict.end_delta,
+            "message": message,
+        })
+    return result
+
+
 def _bilingual_settings(data: Mapping[str, object]) -> dict[str, object]:
     """项目保存保留空文本行，配对序号始终对应编辑器中的原始行。"""
     primary = _project_segments(data.get("segments", []))
@@ -986,8 +1041,13 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     return
 
                 if parsed.path == "/api/bilingual/align":
-                    settings = _bilingual_settings(self._body_json())
-                    self._json({"pairs": settings["pairs"]})
+                    data = self._body_json()
+                    settings = _bilingual_settings(data)
+                    track = _bilingual_track({**data, "pairs": settings["pairs"]})
+                    self._json({
+                        "pairs": settings["pairs"],
+                        "conflicts": _bilingual_conflicts(data, track),
+                    })
                     return
 
                 if parsed.path in (
@@ -1338,7 +1398,39 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     duration = ffprobe_duration(video)
                     if "secondary_segments" in data:
                         track = _bilingual_track(data)
-                        cues = track.visible_cues(data.get("subtitle_mode", "bilingual"))
+                        mode = data.get("subtitle_mode", "bilingual")
+                        cues = track.visible_cues(mode)
+                        if mode == "bilingual":
+                            conflicts = _bilingual_conflicts(data, track)
+                            if conflicts:
+                                self._json({
+                                    "error": "存在时间对齐冲突，已取消导出；请先修正冲突后重试。",
+                                    "code": "alignment_conflicts",
+                                    "conflicts": conflicts,
+                                }, 409)
+                                return
+                            unmatched = [row for row in track.rows if not row.matched]
+                            if unmatched:
+                                self._json({
+                                    "error": "存在未匹配字幕，已取消双语导出；请先完成逐条匹配。",
+                                    "code": "unmatched_segments",
+                                    "unmatched": [
+                                        {
+                                            "primary_index": (
+                                                row.primary_index + 1
+                                                if row.primary_index is not None
+                                                else None
+                                            ),
+                                            "secondary_index": (
+                                                row.secondary_index + 1
+                                                if row.secondary_index is not None
+                                                else None
+                                            ),
+                                        }
+                                        for row in unmatched
+                                    ],
+                                }, 409)
+                                return
                     else:
                         cues = _segments(data.get("segments"))
                     cues = _shifted(cues, _seconds(data.get("offset"), "字幕偏移", 0) or 0)
