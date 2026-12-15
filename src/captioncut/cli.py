@@ -32,10 +32,11 @@ from .subtitle_chapters import (
     sort_segments,
 )
 from .subtitle_translation.cli import register_commands as register_translation_commands
+from .subtitle_styles import DEFAULT_STYLE, normalize_style
 from .subtitles import clip_cues, read_srt, shift_cues, write_srt
 from .two_point_retiming import apply_two_point_retiming
 from .vertical_reframe import export_reframe
-from .video.render import VideoError, ffprobe_duration, render_video
+from .video.render import VideoError, ffprobe_duration, preview_video, render_video
 
 
 def _position(value: str) -> int | str:
@@ -49,6 +50,22 @@ def _position(value: str) -> int | str:
     if not 0 <= percent <= 100:
         raise argparse.ArgumentTypeError("字幕位置百分比必须在 0 到 100 之间")
     return percent
+
+
+def _percentage(value: str) -> int:
+    try:
+        percent = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("位置请填写 0 到 100 的整数百分比") from error
+    if not 0 <= percent <= 100:
+        raise argparse.ArgumentTypeError("位置百分比必须在 0 到 100 之间")
+    return percent
+
+
+def _subtitle_color(value: str) -> str:
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", value) is None:
+        raise argparse.ArgumentTypeError("字幕颜色请使用 #RRGGBB 格式")
+    return value.upper()
 
 
 def _pair_indexes(value: str) -> tuple[int, int]:
@@ -92,6 +109,69 @@ def _non_negative_duration(value: str) -> float:
     if not math.isfinite(duration) or duration < 0:
         raise argparse.ArgumentTypeError("保留时长必须是大于或等于 0 的有限数值")
     return duration
+
+
+def _positive_duration(value: str) -> float:
+    duration = _non_negative_duration(value)
+    if duration <= 0:
+        raise argparse.ArgumentTypeError("时长必须大于 0 秒")
+    return duration
+
+
+def _render_style(args: argparse.Namespace) -> tuple[dict[str, object] | None, int]:
+    style: dict[str, object] | None = None
+    if args.style_file:
+        style_path = Path(args.style_file).expanduser()
+        style = normalize_style(json.loads(style_path.read_text(encoding="utf-8")))
+    elif args.style_preset:
+        built_in_presets = list_styles()
+        preset = next(
+            (
+                item
+                for item in built_in_presets
+                if item["id"] == args.style_preset
+                or item["name"].casefold() == args.style_preset.casefold()
+            ),
+            None,
+        )
+        if preset is None:
+            workspace = Path(args.workspace or Path.cwd() / ".captioncut").expanduser()
+            saved_presets = PresetStore(workspace / "subtitle-style-presets.json").list()
+            preset = next(
+                (
+                    item
+                    for item in saved_presets
+                    if item["id"] == args.style_preset
+                    or item["name"].casefold() == args.style_preset.casefold()
+                ),
+                None,
+            )
+        if preset is None:
+            raise ValueError(f"字幕样式预设不存在：{args.style_preset}")
+        style = normalize_style(preset["style"])
+
+    has_style_override = any(
+        value is not None
+        for value in (args.color, args.position_x, args.position_y)
+    )
+    if style is None and has_style_override:
+        style = dict(DEFAULT_STYLE)
+        if isinstance(args.position, int):
+            style["position_y"] = 100 - args.position
+        else:
+            style["position_y"] = {"bottom": 92, "center": 50, "top": 8}[args.position]
+
+    if style is not None:
+        for key, value in (
+            ("font_size", args.font_size),
+            ("color", args.color),
+            ("position_x", args.position_x),
+            ("position_y", args.position_y),
+        ):
+            if value is not None:
+                style[key] = value
+
+    return style, 40 if args.font_size is None else args.font_size
 
 
 def _bilingual_track(primary: str | Path, args: argparse.Namespace) -> BilingualTrack:
@@ -197,36 +277,7 @@ def _render(args: argparse.Namespace) -> int:
     if output.resolve() in protected_sources:
         raise ValueError("视频输出路径不能覆盖输入视频或输入字幕文件。")
 
-    style = None
-    if args.style_file:
-        style_path = Path(args.style_file).expanduser()
-        style = json.loads(style_path.read_text(encoding="utf-8"))
-    elif args.style_preset:
-        built_in_presets = list_styles()
-        preset = next(
-            (
-                item
-                for item in built_in_presets
-                if item["id"] == args.style_preset
-                or item["name"].casefold() == args.style_preset.casefold()
-            ),
-            None,
-        )
-        if preset is None:
-            workspace = Path(args.workspace or Path.cwd() / ".captioncut").expanduser()
-            saved_presets = PresetStore(workspace / "subtitle-style-presets.json").list()
-            preset = next(
-                (
-                    item
-                    for item in saved_presets
-                    if item["id"] == args.style_preset
-                    or item["name"].casefold() == args.style_preset.casefold()
-                ),
-                None,
-            )
-        if preset is None:
-            raise ValueError(f"字幕样式预设不存在：{args.style_preset}")
-        style = preset["style"]
+    style, font_size = _render_style(args)
 
     if track is not None:
         export_bilingual_video(
@@ -237,7 +288,7 @@ def _render(args: argparse.Namespace) -> int:
             subtitles_output=srt_output,
             start=args.start,
             end=args.end,
-            font_size=args.font_size,
+            font_size=font_size,
             position=args.position,
             style=style,
             offset=args.offset,
@@ -249,7 +300,7 @@ def _render(args: argparse.Namespace) -> int:
             output,
             start=args.start,
             end=args.end,
-            font_size=args.font_size,
+            font_size=font_size,
             position=args.position,
             burn_subtitles=True,
             style=style,
@@ -260,6 +311,34 @@ def _render(args: argparse.Namespace) -> int:
     print(f"视频已导出：{output}")
     if srt_output is not None:
         print(f"字幕文件已导出：{srt_output}")
+    return 0
+
+
+def _preview(args: argparse.Namespace) -> int:
+    video = Path(args.video).expanduser()
+    subtitles = Path(args.subtitles).expanduser()
+    output = Path(args.output).expanduser()
+    if output.resolve() in {video.resolve(), subtitles.resolve()}:
+        raise ValueError("预览输出路径不能覆盖输入视频或输入字幕文件。")
+
+    style = dict(DEFAULT_STYLE)
+    style.update(
+        {
+            "font_size": args.font_size,
+            "color": args.color or DEFAULT_STYLE["color"],
+            "position_x": DEFAULT_STYLE["position_x"] if args.position_x is None else args.position_x,
+            "position_y": DEFAULT_STYLE["position_y"] if args.position_y is None else args.position_y,
+        }
+    )
+    preview_video(
+        video,
+        read_srt(subtitles),
+        output,
+        start=args.start,
+        duration=args.duration,
+        style=style,
+    )
+    print(f"预览视频已导出：{output}")
     return 0
 
 
@@ -717,6 +796,7 @@ def build_parser() -> argparse.ArgumentParser:
             "captioncut bilingual-align 主字幕.srt --secondary-subtitles 译文.srt；"
             "captioncut translate 主字幕.srt --source-language zh-CN --target-language en --review-output 翻译校对.json；"
             "captioncut highlight-reel input.mp4 -s captions.srt --select 1,3 --padding 0.15 -o highlights.mp4 --srt-output highlights.srt；"
+            "captioncut preview input.mp4 -s captions.srt --start 3 --duration 4 -o preview.mp4；"
             "captioncut render input.mp4 -s 主字幕.srt --secondary-subtitles 译文.srt -o 双语.mp4；"
             "captioncut region-blur video.mp4 --regions regions.json -o blurred.mp4；"
             "captioncut crop video.mp4 --ratio 9:16 --horizontal 70 -o vertical.mp4；"
@@ -808,6 +888,28 @@ def build_parser() -> argparse.ArgumentParser:
     highlight_reel.add_argument("--srt-output", required=True, metavar="SRT文件", help="按合集新时间轴重排的字幕输出路径")
     highlight_reel.set_defaults(run=_highlight_reel)
 
+    preview = commands.add_parser(
+        "preview",
+        help="导出带字幕的短视频预览片段",
+        description="从输入视频指定时间开始，导出一段烧录字幕的短视频，便于检查字幕样式。",
+        epilog=(
+            "示例：\n"
+            "  captioncut preview input.mp4 -s captions.srt --start 3 --duration 4 "
+            "--font-size 40 --color '#FFFFFF' --position-x 50 --position-y 92 -o preview.mp4"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    preview.add_argument("video", help="输入视频文件")
+    preview.add_argument("-s", "--subtitles", required=True, metavar="SRT文件", help="输入 SRT 字幕文件")
+    preview.add_argument("-o", "--output", required=True, metavar="MP4文件", help="预览视频的输出路径")
+    preview.add_argument("--start", type=_non_negative_duration, default=0, metavar="秒", help="预览片段在源视频中的起点，默认 0 秒")
+    preview.add_argument("--duration", type=_positive_duration, default=3, metavar="秒", help="预览片段时长，默认 3 秒")
+    preview.add_argument("--font-size", type=int, default=40, metavar="N", help="字幕字号，范围 8–200，默认 40")
+    preview.add_argument("--color", type=_subtitle_color, metavar="#RRGGBB", help="字幕颜色，默认 #FFFFFF")
+    preview.add_argument("--position-x", type=_percentage, metavar="百分比", help="水平位置，0 为左侧、100 为右侧，默认 50")
+    preview.add_argument("--position-y", type=_percentage, metavar="百分比", help="垂直位置，0 为顶部、100 为底部，默认 92")
+    preview.set_defaults(run=_preview)
+
     render = commands.add_parser("render", help="按片段范围裁剪视频并烧录字幕")
     render.add_argument("video", help="输入视频文件")
     render.add_argument("-s", "--subtitles", required=True, help="输入 SRT 字幕文件")
@@ -816,7 +918,10 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--start", type=float, help="裁剪起点，单位为秒，默认从头开始")
     render.add_argument("--end", type=float, help="裁剪终点，单位为秒，默认直到结尾")
     render.add_argument("--offset", type=float, default=0, help="整体字幕偏移秒数，正数延后，负数提前")
-    render.add_argument("--font-size", type=int, default=40, help="字幕字号，默认 40")
+    render.add_argument("--font-size", type=int, help="覆盖样式中的字幕字号，范围 8–200；默认 40")
+    render.add_argument("--color", type=_subtitle_color, metavar="#RRGGBB", help="覆盖样式中的字幕颜色")
+    render.add_argument("--position-x", type=_percentage, metavar="百分比", help="覆盖样式中的水平位置，0 为左侧、100 为右侧")
+    render.add_argument("--position-y", type=_percentage, metavar="百分比", help="覆盖样式中的垂直位置，0 为顶部、100 为底部")
     style_source = render.add_mutually_exclusive_group()
     style_source.add_argument(
         "--style-file",

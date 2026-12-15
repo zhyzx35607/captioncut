@@ -54,6 +54,7 @@ jobs:
           uv run captioncut --help
           uv run captioncut serve --help
           uv run captioncut render --help
+          uv run captioncut preview --help
           uv run captioncut lint --help
           uv run captioncut bilingual-align --help
           uv run captioncut translate --help
@@ -131,3 +132,7 @@ jobs:
         run: bash scripts/smoke_ci_export_recovery.sh
       - name: 运行竖屏裁切端到端冒烟测试
         run: uv run pytest -q tests/test_vertical_reframe_smoke.py
+      - name: 运行字幕预览单元回归测试
+        run: uv run pytest -q tests/test_video_preview.py
+      - name: 实跑字幕预览与成片导出冒烟测试
+        run: uv run python scripts/smoke_subtitle_burn_preview.py
