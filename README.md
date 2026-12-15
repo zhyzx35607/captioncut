@@ -573,6 +573,25 @@ captioncut render "$TMPDIR/captioncut-offset-demo.mp4" \
 
 先播放 `captioncut-offset-preview.mp4` 检查偏移效果；确认后，第二条完整渲染命令会同时导出按相同偏移校正的 SRT 和烧录字幕的视频。原始 SRT 保持不变。
 
+### 仅偏移连续字幕范围
+
+`captioncut offset-range` 按 SRT 条目序号选择范围，序号从 1 开始，起点和终点都包含在范围内。下面用仓库脚本通过 FFmpeg 生成 22 秒样片和 7 条字幕，只将第 2 至第 5 条提前 0.2 秒，导出校正后的 SRT 和实际视频预览。范围之外的字幕保持原时间。
+
+```bash
+WORK_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/captioncut-offset-range"
+mkdir -p "$WORK_DIR"
+python examples/two_point_retiming/generate_sample.py --output-dir "$WORK_DIR"
+
+captioncut offset-range "$WORK_DIR/人为漂移字幕.srt" \
+  --start-cue 2 --end-cue 5 --offset -0.2 \
+  -o "$WORK_DIR/范围偏移.srt" \
+  --video "$WORK_DIR/原创夜航短片.mp4" \
+  --preview-start 1 --preview-duration 10.5 \
+  --preview-output "$WORK_DIR/范围预览.mp4"
+```
+
+检查 `范围预览.mp4` 中字幕与画面的对应情况。若预览显示偏移量仍需调整，修改 `--offset` 后重跑同一命令，例如改成 `--offset -0.1`；CaptionCut 会重新生成目标 SRT 和预览视频，导入的原 SRT 不会被修改。只导出 SRT 时可省略 `--video` 和 `--preview-output`；要生成预览则两项都需要指定。正偏移会延后字幕，也可用 `--advance-ms` 或 `--delay-ms` 以毫秒设置偏移。
+
 也可以先生成一段带字幕的预览视频，再用相同的字号、颜色和画面位置导出成片。预览使用起点和时长指定范围，渲染使用起点和终点；以下示例都处理视频的第 1 至 5 秒：
 
 ```bash
@@ -603,6 +622,7 @@ captioncut audio-export --help
 captioncut audio-duck --help
 captioncut silence-cut --help
 captioncut retime --help
+captioncut offset-range --help
 python -m captioncut.gif_export --help
 ```
 

@@ -8,6 +8,7 @@ import math
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 from .aspect_crop import export_crop
@@ -32,7 +33,14 @@ from .subtitle_chapters import (
 )
 from .subtitle_translation.cli import register_commands as register_translation_commands
 from .subtitle_styles import DEFAULT_STYLE, normalize_style
-from .subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
+from .subtitles import (
+    SubtitleCue,
+    clip_cues,
+    read_srt,
+    shift_cue_range,
+    shift_cues,
+    write_srt,
+)
 from .two_point_retiming import apply_two_point_retiming
 from .vertical_reframe import export_reframe
 from .video.render import VideoError, ffprobe_duration, preview_video, render_video
@@ -505,6 +513,96 @@ def _retime(args: argparse.Namespace) -> int:
     return 0
 
 
+def _write_srt_atomically(cues: list[SubtitleCue], path: Path) -> Path:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary_file:
+            temporary_path = Path(temporary_file.name)
+        write_srt(cues, temporary_path)
+        os.replace(temporary_path, target)
+        return target
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def _offset_range(args: argparse.Namespace) -> int:
+    subtitles = Path(args.subtitles).expanduser()
+    output = Path(args.output).expanduser()
+    if subtitles.resolve() == output.resolve():
+        raise ValueError("字幕输出路径不能覆盖导入的原字幕文件。")
+
+    video = Path(args.video).expanduser() if args.video else None
+    preview_output = (
+        Path(args.preview_output).expanduser() if args.preview_output else None
+    )
+    if (video is None) != (preview_output is None):
+        raise ValueError("实际预览请同时指定 --video 和 --preview-output。")
+    if video is not None and output.resolve() == video.resolve():
+        raise ValueError("字幕输出路径不能覆盖输入视频文件。")
+
+    cues = _read_srt(subtitles)
+    start_index = args.start_cue
+    end_index = args.end_cue
+    if start_index > end_index:
+        raise ValueError("字幕范围起点不能晚于终点。")
+    if end_index >= len(cues):
+        raise ValueError(
+            f"字幕范围超出文件内容，共有 {len(cues)} 条字幕，"
+            f"所选终点为 {end_index + 1}。"
+        )
+
+    offset = _subtitle_offset(args)
+    shifted = shift_cue_range(cues, start_index, end_index, offset)
+    selected_before = cues[start_index : end_index + 1]
+    selected_after = shifted[start_index : end_index + 1]
+
+    if video is not None and preview_output is not None:
+        protected_preview_paths = {
+            subtitles.resolve(),
+            output.resolve(),
+            video.resolve(),
+        }
+        if preview_output.resolve() in protected_preview_paths:
+            raise ValueError("预览视频输出路径不能覆盖输入文件或字幕输出文件。")
+        _validate_offset_cues(video, selected_after, offset)
+        preview_video(
+            video,
+            shifted,
+            preview_output,
+            start=args.preview_start,
+            duration=args.preview_duration,
+        )
+
+    _write_srt_atomically(shifted, output)
+    print(
+        f"字幕 {start_index + 1}–{end_index + 1} 的前后对照，"
+        f"整体偏移 {offset:+.3f} 秒："
+    )
+    for cue_number, (cue, shifted_cue) in enumerate(
+        zip(selected_before, selected_after, strict=True), start=start_index + 1
+    ):
+        display_text = cue.text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", " / ")
+        print(f"  第 {cue_number} 条：{display_text}")
+        print(f"    偏移前 {cue.start:.3f}–{cue.end:.3f} 秒")
+        note = "（写入 SRT 时起点截为 0 秒）" if shifted_cue.start < 0 else ""
+        print(
+            f"    偏移后 {shifted_cue.start:.3f}–{shifted_cue.end:.3f} 秒{note}"
+        )
+
+    print(f"偏移后的字幕已导出：{output}")
+    if preview_output is not None:
+        print(f"字幕预览视频已导出：{preview_output}")
+    return 0
+
+
 def _highlight_reel(args: argparse.Namespace) -> int:
     video = Path(args.video).expanduser()
     subtitles = Path(args.subtitles).expanduser()
@@ -879,6 +977,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "示例：captioncut serve；"
             "captioncut bilingual-align 主字幕.srt --secondary-subtitles 译文.srt；"
+            "captioncut offset-range captions.srt --start-cue 2 --end-cue 5 --offset 0.25 -o adjusted.srt；"
             "captioncut translate 主字幕.srt --source-language zh-CN --target-language en --review-output 翻译校对.json；"
             "captioncut highlight-reel input.mp4 -s captions.srt --select 1,3 --padding 0.15 -o highlights.mp4 --srt-output highlights.srt；"
             "captioncut preview input.mp4 -s captions.srt --start 3 --duration 4 -o preview.mp4；"
@@ -946,6 +1045,71 @@ def build_parser() -> argparse.ArgumentParser:
     retime.add_argument("--source-b", type=float, required=True, help="第二处对白在原字幕中的时间（秒）")
     retime.add_argument("--target-b", type=float, required=True, help="第二处对白在视频中的目标时间（秒）")
     retime.set_defaults(run=_retime)
+
+    offset_range = commands.add_parser(
+        "offset-range",
+        help="仅偏移 SRT 中一段连续字幕并导出前后对照",
+        description=(
+            "按字幕文件中的条目序号选择一个 1 起始闭区间，只对区间内字幕应用整体时间偏移。"
+            "正偏移延后字幕，负偏移提前字幕。任何选中字幕完全早于或到达 0 秒都会拒绝整个调整，"
+            "以避免静默丢失字幕。如果起点晚于终点或序号超出文件范围也会报错。"
+        ),
+        epilog=(
+            "示例：\n"
+            "  captioncut offset-range captions.srt --start-cue 2 --end-cue 5 --offset 0.25 -o adjusted.srt\n"
+            "  captioncut offset-range captions.srt --start-cue 2 --end-cue 5 --advance-ms 250 -o adjusted.srt "
+            "--video input.mp4 --preview-output preview.mp4"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    offset_range.add_argument("subtitles", metavar="SRT文件", help="输入 SRT 字幕文件")
+    offset_range.add_argument(
+        "--start-cue",
+        type=_positive_index,
+        required=True,
+        metavar="N",
+        help="范围起始字幕序号，按 SRT 条目从 1 开始计数，包含该条",
+    )
+    offset_range.add_argument(
+        "--end-cue",
+        type=_positive_index,
+        required=True,
+        metavar="N",
+        help="范围结束字幕序号，按 SRT 条目从 1 开始计数，包含该条",
+    )
+    _add_subtitle_offset_options(offset_range)
+    offset_range.add_argument(
+        "-o",
+        "--output",
+        required=True,
+        metavar="SRT文件",
+        help="偏移后 SRT 的输出路径",
+    )
+    offset_range.add_argument(
+        "--video",
+        metavar="视频文件",
+        help="可选输入视频，与 --preview-output 一起生成字幕预览",
+    )
+    offset_range.add_argument(
+        "--preview-output",
+        metavar="MP4文件",
+        help="可选预览视频输出路径，须同时指定 --video",
+    )
+    offset_range.add_argument(
+        "--preview-start",
+        type=_non_negative_duration,
+        default=0,
+        metavar="秒",
+        help="视频预览起点，默认 0 秒",
+    )
+    offset_range.add_argument(
+        "--preview-duration",
+        type=_positive_duration,
+        default=3,
+        metavar="秒",
+        help="视频预览时长，默认 3 秒",
+    )
+    offset_range.set_defaults(run=_offset_range)
 
     highlight_reel = commands.add_parser(
         "highlight-reel",

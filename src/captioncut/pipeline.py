@@ -9,6 +9,7 @@ from .subtitles import (
     SubtitleCue,
     clip_cues,
     read_srt,
+    shift_cue_range,
     shift_cues,
     write_srt,
 )
@@ -70,6 +71,7 @@ __all__ = [
     "ffprobe_duration",
     "read_srt",
     "run_pipeline",
+    "shift_cue_range",
     "shift_cues",
     "write_srt",
 ]

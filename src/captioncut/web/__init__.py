@@ -202,6 +202,56 @@ def _shifted(cues, offset: float):
     return shifted
 
 
+def _range_adjustment(value: object, cue_count: int) -> tuple[int, int, float] | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise TypeError("范围偏移格式无效")
+
+    start_index = value.get("start_index")
+    end_index = value.get("end_index")
+    if (
+        isinstance(start_index, bool)
+        or not isinstance(start_index, int)
+        or isinstance(end_index, bool)
+        or not isinstance(end_index, int)
+        or start_index < 0
+        or end_index < start_index
+        or end_index >= cue_count
+    ):
+        raise ValueError(
+            f"连续字幕范围必须是 1 到 {cue_count} 之间的整数，且起始序号不能晚于终止序号。"
+        )
+
+    offset = _seconds(value.get("offset"), "范围偏移")
+    if offset is None:
+        raise ValueError("范围偏移必须是有限数值")
+    return start_index, end_index, offset
+
+
+def _shifted_for_export(cues, offset: float, adjustment: tuple[int, int, float] | None):
+    source_cues = list(cues)
+    if adjustment is None:
+        return _shifted(source_cues, offset)
+
+    start_index, end_index, range_offset = adjustment
+    shifted = []
+    for index, cue in enumerate(source_cues):
+        in_range = start_index <= index <= end_index
+        cue_offset = offset + (range_offset if in_range else 0)
+        start = cue.start + cue_offset
+        end = cue.end + cue_offset
+        if end <= 0:
+            if in_range:
+                raise ValueError(
+                    f"第 {index + 1} 条字幕调整后的终点为 {end:.3f} 秒，"
+                    "整条字幕位于 0 秒前，无法应用范围偏移。"
+                )
+            continue
+        shifted.append(SubtitleCue(start, end, cue.text))
+    return shifted
+
+
 def _validate_cues_within_duration(cues, duration: float) -> None:
     for index, cue in enumerate(cues, 1):
         if cue.end > duration:
@@ -1341,7 +1391,11 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         cues = track.visible_cues(data.get("subtitle_mode", "bilingual"))
                     else:
                         cues = _segments(data.get("segments"))
-                    cues = _shifted(cues, _seconds(data.get("offset"), "字幕偏移", 0) or 0)
+                    offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
+                    range_adjustment = _range_adjustment(
+                        data.get("range_adjustment"), len(cues)
+                    )
+                    cues = _shifted_for_export(cues, offset, range_adjustment)
                     if cues:
                         _validate_cues_within_duration(cues, duration)
                     start = _seconds(data.get("start"), "裁剪起点")

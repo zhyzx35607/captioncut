@@ -115,6 +115,9 @@
     .offset-controls { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
     .offset-controls button { padding:6px 8px; font-size:12px; }
     .offset-status { flex-basis:100%; margin:0; }
+    .range-shift-controls { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+    .range-shift-controls button { padding:7px 10px; }
+    .range-shift-status { white-space:pre-line; margin:0; }
     .style-editor { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px 12px; width:100%; }
     .style-editor label { min-width:0; }
     .style-editor input[type=range] { width:100%; }
@@ -493,6 +496,14 @@
           </div>
           <p id="offsetStatus" class="hint offset-status" role="status" aria-live="polite">导入字幕后显示偏移、跨零截断和零点前移除的条数。</p>
           <span class="hint">正偏移延后字幕，负偏移提前字幕；导出时偏移后字幕不得超出视频时长。</span>
+          <div class="range-shift-controls" role="group" aria-label="连续字幕范围偏移">
+            <label for="rangeStart">起始字幕序号<input id="rangeStart" type="number" min="1" step="1" value="1" disabled></label>
+            <label for="rangeEnd">终止字幕序号<input id="rangeEnd" type="number" min="1" step="1" value="1" disabled></label>
+            <label for="rangeOffset">范围偏移（秒）<input id="rangeOffset" type="number" step="0.001" value="0" disabled></label>
+            <button id="previewRangeShift" type="button" disabled>预览范围调整</button>
+            <button id="applyRangeShift" type="button" disabled>应用范围调整</button>
+          </div>
+          <p id="rangeShiftStatus" class="hint range-shift-status" role="status" aria-live="polite">导入字幕后可选择连续字幕范围，预览调整前后的时间。</p>
           <div class="style-heading">
             <strong>字幕样式</strong>
             <div class="preset-actions">
@@ -671,6 +682,12 @@
     const secondarySubtitleInput = document.querySelector('#secondarySubtitleFile');
     const subtitleMode = document.querySelector('#subtitleMode');
     const offsetStatus = document.querySelector('#offsetStatus');
+    const rangeStartInput = document.querySelector('#rangeStart');
+    const rangeEndInput = document.querySelector('#rangeEnd');
+    const rangeOffsetInput = document.querySelector('#rangeOffset');
+    const previewRangeShiftButton = document.querySelector('#previewRangeShift');
+    const applyRangeShiftButton = document.querySelector('#applyRangeShift');
+    const rangeShiftStatus = document.querySelector('#rangeShiftStatus');
     const realignSubtitlesButton = document.querySelector('#realignSubtitles');
     const bilingualSummary = document.querySelector('#bilingualSummary');
     const translationSourceLanguage = document.querySelector('#translationSourceLanguage');
@@ -794,6 +811,7 @@
     const projectSelect = document.querySelector('#projectSelect');
     let videoName = '';
     let segments = [];
+    let rangeAdjustment = null;
     let retimePreview = null;
     let retimeUndoSegments = null;
     let secondarySegments = [];
@@ -1488,18 +1506,99 @@
       document.querySelector('#offset').dispatchEvent(new Event('input', { bubbles: true }));
     }
 
-    function shiftedSubtitleCues(cues) {
+    function subtitleCueSignature(cues, mode = subtitleMode.value) {
+      return JSON.stringify({
+        mode,
+        cues: cues.map(cue => ({
+          start: Number(cue.start),
+          end: Number(cue.end),
+          text: String(cue.text)
+        }))
+      });
+    }
+
+    function activeRangeAdjustment() {
+      if (!rangeAdjustment) return null;
+      if (rangeAdjustment.signature !== subtitleCueSignature(visibleSubtitleCues())) {
+        clearRangeAdjustment('字幕内容或显示模式已变化，已清除已应用的范围偏移。请重新选择范围。');
+        return null;
+      }
+      return rangeAdjustment;
+    }
+
+    function clearRangeAdjustment(message = '') {
+      rangeAdjustment = null;
+      if (message) rangeShiftStatus.textContent = message;
+    }
+
+    function updateRangeControls() {
+      const cues = visibleSubtitleCues();
+      activeRangeAdjustment();
+      const disabled = !videoName || !cues.length || Boolean(retimePreview);
+      rangeStartInput.max = String(Math.max(1, cues.length));
+      rangeEndInput.max = String(Math.max(1, cues.length));
+      rangeStartInput.disabled = disabled;
+      rangeEndInput.disabled = disabled;
+      rangeOffsetInput.disabled = disabled;
+      previewRangeShiftButton.disabled = disabled;
+      applyRangeShiftButton.disabled = disabled;
+    }
+
+    function rangeAdjustmentPayload() {
+      const adjustment = activeRangeAdjustment();
+      if (!adjustment) return null;
+      return {
+        start_index: adjustment.startIndex,
+        end_index: adjustment.endIndex,
+        offset: adjustment.offset
+      };
+    }
+
+    function rangeAdjustmentFromInputs(cues) {
+      const first = Number(rangeStartInput.value);
+      const last = Number(rangeEndInput.value);
+      const offset = Number(rangeOffsetInput.value);
+      if (!Number.isInteger(first) || !Number.isInteger(last)
+        || first < 1 || last < first || last > cues.length) {
+        return { error: `连续字幕范围必须是 1 到 ${cues.length} 之间的整数，且起始序号不能晚于终止序号。` };
+      }
+      if (!Number.isFinite(offset)) return { error: '范围偏移必须是有限数值。' };
+      return {
+        adjustment: {
+          startIndex: first - 1,
+          endIndex: last - 1,
+          offset,
+          signature: subtitleCueSignature(cues)
+        }
+      };
+    }
+
+    function shiftedSubtitleCues(cues, requestedAdjustment = undefined) {
+      const adjustment = requestedAdjustment === undefined ? activeRangeAdjustment() : requestedAdjustment;
+      if (adjustment && (adjustment.startIndex < 0 || adjustment.endIndex >= cues.length
+        || adjustment.startIndex > adjustment.endIndex)) {
+        return { cues: [], clippedCount: 0, droppedCount: 0, error: '已选字幕范围不再有效，请重新选择连续字幕范围。' };
+      }
       const offset = offsetValue();
       const shifted = [];
       let clippedCount = 0;
       let droppedCount = 0;
-      cues.forEach((cue, sourceIndex) => {
-        if (!String(cue.text).trim()) return;
-        const start = Number(cue.start) + offset;
-        const end = Number(cue.end) + offset;
+      for (const [sourceIndex, cue] of cues.entries()) {
+        if (!String(cue.text).trim()) continue;
+        const inRange = adjustment && sourceIndex >= adjustment.startIndex && sourceIndex <= adjustment.endIndex;
+        const cueOffset = offset + (inRange ? adjustment.offset : 0);
+        const start = Number(cue.start) + cueOffset;
+        const end = Number(cue.end) + cueOffset;
         if (end <= 0) {
+          if (inRange) {
+            const cueNumber = sourceIndex + 1;
+            return {
+              cues: [], clippedCount, droppedCount,
+              error: `第 ${cueNumber} 条字幕调整后的终点为 ${end.toFixed(3)} 秒，整条字幕位于 0 秒前，无法应用范围偏移。`
+            };
+          }
           droppedCount++;
-          return;
+          continue;
         }
         if (start < 0) clippedCount++;
         shifted.push({
@@ -1509,11 +1608,64 @@
           displayStart: Math.max(0, start),
           sourceIndex
         });
-      });
-      return { cues: shifted, clippedCount, droppedCount };
+      }
+      return { cues: shifted, clippedCount, droppedCount, error: null };
     }
 
+    function rangeShiftDescription(adjustment, cues, heading) {
+      const lines = cues.slice(adjustment.startIndex, adjustment.endIndex + 1).map((cue, index) => {
+        const cueNumber = adjustment.startIndex + index + 1;
+        const start = Number(cue.start);
+        const end = Number(cue.end);
+        const newStart = start + offsetValue() + adjustment.offset;
+        const newEnd = end + offsetValue() + adjustment.offset;
+        return `第 ${cueNumber} 条字幕 ${start.toFixed(3)}–${end.toFixed(3)} 秒 → ${newStart.toFixed(3)}–${newEnd.toFixed(3)} 秒`;
+      });
+      return `${heading}：连续字幕第 ${adjustment.startIndex + 1}–${adjustment.endIndex + 1} 条，范围偏移 ${adjustment.offset >= 0 ? '+' : ''}${adjustment.offset.toFixed(3)} 秒。\n${lines.join('\n')}`;
+    }
+
+    function previewRangeShift() {
+      const cues = visibleSubtitleCues();
+      const result = rangeAdjustmentFromInputs(cues);
+      if (result.error) {
+        rangeShiftStatus.textContent = result.error;
+        return;
+      }
+      const cueState = shiftedSubtitleCues(cues, result.adjustment);
+      if (cueState.error) {
+        rangeShiftStatus.textContent = cueState.error;
+        return;
+      }
+      rangeShiftStatus.textContent = rangeShiftDescription(result.adjustment, cues, '调整预览');
+    }
+
+    function applyRangeShift() {
+      const cues = visibleSubtitleCues();
+      const result = rangeAdjustmentFromInputs(cues);
+      if (result.error) {
+        rangeShiftStatus.textContent = result.error;
+        return;
+      }
+      const cueState = shiftedSubtitleCues(cues, result.adjustment);
+      if (cueState.error) {
+        rangeShiftStatus.textContent = cueState.error;
+        return;
+      }
+      rangeAdjustment = result.adjustment;
+      rangeShiftStatus.textContent = rangeShiftDescription(rangeAdjustment, cues, '已应用');
+      updatePreview();
+      updateExportControls();
+      scheduleProjectSave();
+    }
+
+    previewRangeShiftButton.addEventListener('click', previewRangeShift);
+    applyRangeShiftButton.addEventListener('click', applyRangeShift);
+
     function updateOffsetStatus(cueState) {
+      if (cueState.error) {
+        offsetStatus.textContent = cueState.error;
+        return;
+      }
       if (!cueState.cues.length) {
         offsetStatus.textContent = cueState.droppedCount
           ? `整体偏移 ${offsetValue().toFixed(3)} 秒后没有有效字幕；零点前移除 ${cueState.droppedCount} 条。`
@@ -3232,13 +3384,15 @@
 
     function updateExportControls() {
       updateTranslationControls();
+      updateRangeControls();
       const sourceHasSubtitles = visibleSubtitleCues().some(item => String(item.text).trim());
       const cueState = shiftedSubtitleCues(visibleSubtitleCues());
       const hasSubtitles = cueState.cues.length > 0;
       updateOffsetStatus(cueState);
       const previewPending = Boolean(retimePreview);
-      exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending;
-      exportVideoButton.disabled = !videoName || videoExportBusy || previewPending || (sourceHasSubtitles && !hasSubtitles);
+      exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending || Boolean(cueState.error);
+      exportVideoButton.disabled = !videoName || videoExportBusy || previewPending
+        || (sourceHasSubtitles && !hasSubtitles) || Boolean(cueState.error);
       exportVideoButton.textContent = sourceHasSubtitles ? '导出带字幕视频' : '导出视频';
       exportSrtButton.textContent = subtitleMode.value === 'bilingual' ? '导出合并双语 SRT' : '导出 SRT 字幕';
     }
@@ -3585,6 +3739,7 @@
         pairs: subtitlePairs,
         subtitle_mode: subtitleMode.value,
         offset: offsetValue(),
+        range_adjustment: rangeAdjustmentPayload(),
         start: clipStartInput.value,
         end: clipEndInput.value,
         style: currentStyle(),

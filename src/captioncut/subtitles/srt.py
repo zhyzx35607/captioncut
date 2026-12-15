@@ -146,6 +146,41 @@ def shift_cues(cues: Iterable[SubtitleCue], offset: float) -> list[SubtitleCue]:
     return shifted
 
 
+def shift_cue_range(
+    cues: Iterable[SubtitleCue],
+    start_index: int,
+    end_index: int,
+    offset: float,
+) -> list[SubtitleCue]:
+    """只平移字幕列表中按 0 起始索引指定的闭区间。"""
+
+    source_cues = list(cues)
+    if start_index > end_index:
+        raise ValueError("选中字幕范围起点不能晚于终点。")
+    if start_index < 0 or end_index >= len(source_cues):
+        raise IndexError("选中字幕范围超出条目范围。")
+
+    selected_cues = source_cues[start_index : end_index + 1]
+    offset = float(offset)
+    if not math.isfinite(offset):
+        raise ValueError("字幕偏移必须是有限数值。")
+    removed_cues = [cue for cue in selected_cues if cue.end + offset <= 0]
+    if removed_cues:
+        raise ValueError(
+            f"偏移会使选中范围内 {len(removed_cues)} 条字幕完全早于或到达 0 秒，"
+            "为避免丢失字幕已取消调整；请减小负偏移量或修改原字幕时间。"
+        )
+
+    shifted_range = shift_cues(selected_cues, offset)
+
+    unchanged_cues = [SubtitleCue(cue.start, cue.end, cue.text) for cue in source_cues]
+    return (
+        unchanged_cues[:start_index]
+        + shifted_range
+        + unchanged_cues[end_index + 1 :]
+    )
+
+
 def update_cue(
     cues: Iterable[SubtitleCue],
     index: int,
