@@ -56,7 +56,8 @@ def apply_two_point_retiming(
     """按两个对齐点调整字幕起止时间，返回新列表且不修改原字幕对象。
 
     当两个对齐点的偏移量相同时，线性倍率为 1，结果自然退化为整体平移。
-    映射后的负时间裁到 0，完全落在 0 秒之前的字幕会被丢弃，与 ``shift_cues`` 一致。
+    完全落在 0 秒之前的字幕会被丢弃，跨过 0 秒的字幕保留负开始时间，
+    与 ``shift_cues`` 的内部时间处理一致。写入 SRT 时再从 0 秒开始。
     """
 
     mapping = TwoPointMapping(source_a, target_a, source_b, target_b)
@@ -66,7 +67,7 @@ def apply_two_point_retiming(
         end = mapping.map_time(cue.end)
         if end <= 0:
             continue
-        adjusted.append(SubtitleCue(max(0.0, start), end, cue.text))
+        adjusted.append(SubtitleCue(start, end, cue.text))
     return adjusted
 
 

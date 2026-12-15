@@ -87,7 +87,7 @@ captioncut serve --workspace (Join-Path $workDir "workspace")
 
 ## 字幕偏移、预览与完整导出
 
-“整体偏移（秒）”和命令行 `--offset` 的单位都是秒，可输入到毫秒精度，例如 `0.001` 秒等于 `1` 毫秒。正值让字幕延后，负值让字幕提前，`0` 表示不调整。导出时偏移后的字幕不能超出源视频时长。下例将字幕延后 0.3 秒，先生成前 5 秒的预览，再导出完整视频和对应的校正 SRT。
+“整体偏移（秒）”和命令行 `--offset` 的单位都是秒，可输入到毫秒精度，例如 `0.001` 秒等于 `1` 毫秒。正值让字幕延后，负值让字幕提前，`0` 表示不调整。在网页中修改“整体偏移（秒）”后，播放器中的字幕会立即更新，项目也会自动保存。导出时偏移后的字幕不能超出源视频时长。下例先预览延后和提前的效果，再将偏移改为 0.1 秒重新生成预览并导出校正后的 SRT 和完整视频。
 
 Linux 或 macOS 在新的终端中运行时，先回到仓库根目录并激活虚拟环境。以下命令可连续复制执行，工作文件保存在用户缓存目录中：
 
@@ -103,13 +103,27 @@ captioncut preview "$WORK_DIR/demo.mp4" \
   --font-size 36 --position-x 50 --position-y 92 \
   -o "$WORK_DIR/preview.mp4"
 
+captioncut preview "$WORK_DIR/demo.mp4" \
+  -s examples/sample.srt \
+  --start 0 --duration 5 --offset -0.3 \
+  --font-size 36 --position-x 50 --position-y 92 \
+  -o "$WORK_DIR/preview-early.mp4"
+
+# 将偏移改为 0.1 秒后重跑，更新同一路径的预览文件。
+captioncut preview "$WORK_DIR/demo.mp4" \
+  -s examples/sample.srt \
+  --start 0 --duration 5 --offset 0.1 \
+  --font-size 36 --position-x 50 --position-y 92 \
+  -o "$WORK_DIR/preview.mp4"
+
 captioncut render "$WORK_DIR/demo.mp4" \
   -s examples/sample.srt \
-  --offset 0.3 \
+  --offset 0.1 \
   --srt-output "$WORK_DIR/corrected.srt" \
   -o "$WORK_DIR/output.mp4"
 
 test -s "$WORK_DIR/preview.mp4"
+test -s "$WORK_DIR/preview-early.mp4"
 test -s "$WORK_DIR/output.mp4"
 test -s "$WORK_DIR/corrected.srt"
 ```
@@ -128,9 +142,22 @@ captioncut preview (Join-Path $workDir "demo.mp4") `
   --font-size 36 --position-x 50 --position-y 92 `
   -o (Join-Path $workDir "preview.mp4")
 
+captioncut preview (Join-Path $workDir "demo.mp4") `
+  -s examples/sample.srt `
+  --start 0 --duration 5 --offset -0.3 `
+  --font-size 36 --position-x 50 --position-y 92 `
+  -o (Join-Path $workDir "preview-early.mp4")
+
+# 将偏移改为 0.1 秒后重跑，更新同一路径的预览文件。
+captioncut preview (Join-Path $workDir "demo.mp4") `
+  -s examples/sample.srt `
+  --start 0 --duration 5 --offset 0.1 `
+  --font-size 36 --position-x 50 --position-y 92 `
+  -o (Join-Path $workDir "preview.mp4")
+
 captioncut render (Join-Path $workDir "demo.mp4") `
   -s examples/sample.srt `
-  --offset 0.3 `
+  --offset 0.1 `
   --srt-output (Join-Path $workDir "corrected.srt") `
   -o (Join-Path $workDir "output.mp4")
 ```

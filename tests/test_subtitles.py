@@ -44,6 +44,34 @@ def test_shift_and_clip_cues_crop_overlap_and_exclude_boundary_only_cues():
     assert clipped == [SubtitleCue(0, 3, "跨越裁剪区间")]
 
 
+def test_shift_cues_preserves_negative_start_for_cues_crossing_zero():
+    source = [
+        SubtitleCue(1, 2, "跨过零点"),
+        SubtitleCue(2, 3, "从零点开始"),
+        SubtitleCue(0, 0.5, "完全在零点前"),
+    ]
+
+    shifted = shift_cues(source, -1.5)
+
+    assert shifted == [
+        SubtitleCue(-0.5, 0.5, "跨过零点"),
+        SubtitleCue(0.5, 1.5, "从零点开始"),
+    ]
+
+
+def test_serialize_srt_trims_crossing_zero_and_drops_pre_zero_cues():
+    cues = [
+        SubtitleCue(-1, -0.1, "不写出"),
+        SubtitleCue(-0.5, 0.25, "从零点写出"),
+        SubtitleCue(0.25, 1, "保留原时间"),
+    ]
+
+    assert serialize_srt(cues) == (
+        "1\n00:00:00,000 --> 00:00:00,250\n从零点写出\n\n"
+        "2\n00:00:00,250 --> 00:00:01,000\n保留原时间\n"
+    )
+
+
 def test_clip_without_end_and_invalid_window():
     assert clip_cues([SubtitleCue(2, 4, "字幕")], 3) == [SubtitleCue(0, 1, "字幕")]
 
