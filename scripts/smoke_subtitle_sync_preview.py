@@ -21,7 +21,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOT = PROJECT_ROOT / "src"
 sys.path.insert(0, str(SOURCE_ROOT))
 
-from captioncut.subtitles import SubtitleCue, read_srt  # noqa: E402
+from captioncut.subtitles import read_srt  # noqa: E402
 
 
 VIDEO_DURATION = 5.0
@@ -355,7 +355,7 @@ def set_video_time(page: Any, timestamp: float) -> None:
     page.wait_for_function(
         "time => { const video = document.querySelector('#video'); "
         "return video && !video.seeking && Math.abs(video.currentTime - time) < 0.15; }",
-        timestamp,
+        arg=timestamp,
         timeout=10_000,
     )
 
@@ -420,7 +420,7 @@ def check_web(
 
                 video_name = page.evaluate("window.captionCutCropState.videoName")
                 require(bool(video_name), "网页未完成视频导入")
-                uploaded_video = workspace / video_name
+                uploaded_video = workspace / "uploads" / video_name
                 require(uploaded_video.is_file(), f"网页工作区未保存上传视频：{uploaded_video}")
                 require(
                     sha256(uploaded_video) == sha256(source),
