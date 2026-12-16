@@ -275,7 +275,7 @@ def check_web(
     screenshots.mkdir(parents=True, exist_ok=True)
     screenshot_path = screenshots / "two-anchor-preview.png"
     browser_errors: list[str] = []
-    http_5xx: list[str] = []
+    http_errors: list[str] = []
     port = available_port()
     base_url = f"http://127.0.0.1:{port}"
     environment = os.environ.copy()
@@ -320,10 +320,10 @@ def check_web(
                 page.on("pageerror", lambda error: browser_errors.append(str(error)))
                 page.on(
                     "response",
-                    lambda response: http_5xx.append(
+                    lambda response: http_errors.append(
                         f"HTTP {response.status} {response.url}"
                     )
-                    if response.status >= 500
+                    if response.status >= 400
                     else None,
                 )
                 page.set_default_timeout(20_000)
@@ -395,7 +395,7 @@ def check_web(
                 page.locator("#retimeUndo").click()
                 page.wait_for_function(
                     "() => document.querySelectorAll('#segments .segment').length === 8 "
-                    "&& Number(document.querySelector('#segments .segment input').value) === 5"
+                    "&& Number(document.querySelector('#segments .segment input[type=number]').value) === 5"
                 )
                 restored_rows = page.locator("#segments .segment").all()
                 source_cues = read_srt(subtitles_path)
@@ -414,8 +414,8 @@ def check_web(
                         f"Web undo did not restore cue {index} text.",
                     )
                 require(page.locator("#retimeUndo").is_hidden(), "Web undo control remained visible.")
+                require(not http_errors, f"Web requests returned HTTP errors: {http_errors}")
                 require(not browser_errors, f"Browser console/page errors: {browser_errors}")
-                require(not http_5xx, f"Web requests returned HTTP 5xx: {http_5xx}")
             finally:
                 browser.close()
     finally:
@@ -438,7 +438,7 @@ def check_web(
         "server_log": str(server_log_path),
         "workspace": str(workspace),
         "browser_errors": browser_errors,
-        "http_5xx": http_5xx,
+        "http_errors": http_errors,
     }
 
 
@@ -505,9 +505,16 @@ def main() -> int:
                 "-1",
                 "-i",
                 str(short_video),
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=channel_layout=stereo:sample_rate=48000",
                 "-t",
                 str(VIDEO_DURATION),
-                "-an",
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a:0",
                 "-c:v",
                 "libx264",
                 "-preset",
@@ -516,6 +523,10 @@ def main() -> int:
                 "27",
                 "-pix_fmt",
                 "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "64k",
                 "-movflags",
                 "+faststart",
                 str(video_path),
