@@ -289,8 +289,8 @@
   <main>
     <section class="toolbar" aria-label="导入素材">
       <label>选择本地视频<input id="videoFile" type="file" accept="video/*"></label>
-      <label>导入主字幕 SRT<input id="subtitleFile" type="file" accept=".srt,application/x-subrip"></label>
-      <label>导入第二语言 SRT<input id="secondarySubtitleFile" type="file" accept=".srt,application/x-subrip"></label>
+      <label>导入主字幕 SRT / WebVTT<input id="subtitleFile" type="file" accept=".srt,.vtt,application/x-subrip,text/vtt"></label>
+      <label>导入第二语言 SRT / WebVTT<input id="secondarySubtitleFile" type="file" accept=".srt,.vtt,application/x-subrip,text/vtt"></label>
       <button id="addCue" disabled>新增字幕</button>
       <div class="project-actions">
         <label>已保存项目<select id="projectSelect"><option value="">选择项目</option></select></label>
@@ -298,7 +298,7 @@
         <label>项目名称<input id="projectName" type="text" maxlength="48" placeholder="项目名称"></label>
       </div>
     </section>
-    <div class="status" id="status" role="status" aria-live="polite">先选择视频，再导入 SRT 或新增字幕。</div>
+    <div class="status" id="status" role="status" aria-live="polite">先选择视频，再导入 SRT / WebVTT 或新增字幕。</div>
     <section class="gif-workspace panel" aria-labelledby="gifHeading">
       <h2 id="gifHeading">截取片段并导出 GIF</h2>
       <div class="gif-layout">
@@ -344,7 +344,7 @@
             </select>
           </label>
           <button id="realignSubtitles" type="button" disabled>按时间重新对齐</button>
-          <p id="bilingualSummary" class="bilingual-summary" aria-live="polite">导入两份 SRT 后，可在右侧并排检查并修正匹配；原字幕文件保持不变。</p>
+          <p id="bilingualSummary" class="bilingual-summary" aria-live="polite">导入两份 SRT / WebVTT 字幕后，可在右侧并排检查并修正匹配；原字幕文件保持不变。</p>
         </div>
         <section class="crop-workspace" id="verticalReframe" aria-labelledby="verticalReframeHeading">
           <div class="crop-heading">
@@ -523,6 +523,7 @@
           <input id="position" type="number" value="8" hidden aria-hidden="true">
         </div>
         <div class="clip-actions" style="padding:0 14px 14px">
+          <label>导出格式<select id="subtitleExportFormat"><option value="srt" selected>SRT</option><option value="vtt">WebVTT</option></select></label>
           <button id="exportSrt" disabled>导出裁剪后 SRT</button>
           <button id="exportVideo" class="primary" disabled>导出带字幕视频</button>
         </div>
@@ -665,7 +666,7 @@
             <div id="quoteClipResults" class="quote-clip-results" aria-live="polite"></div>
           </div>
         </section>
-        <div id="segments" class="segment-list"><div class="empty">导入 SRT 或定位播放位置后新增字幕。</div></div>
+        <div id="segments" class="segment-list"><div class="empty">导入 SRT / WebVTT 或定位播放位置后新增字幕。</div></div>
       </div>
     </section>
   </main>
@@ -687,6 +688,7 @@
     const captionPreview = document.querySelector('#captionPreview');
     const addCueButton = document.querySelector('#addCue');
     const exportSrtButton = document.querySelector('#exportSrt');
+    const subtitleExportFormat = document.querySelector('#subtitleExportFormat');
     const exportVideoButton = document.querySelector('#exportVideo');
     const retimeCueA = document.querySelector('#retimeCueA');
     const retimeCueB = document.querySelector('#retimeCueB');
@@ -1208,6 +1210,14 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || '请求失败');
       return data;
+    }
+
+    function subtitleFormatFromName(name) {
+      return String(name || '').toLowerCase().endsWith('.vtt') ? 'vtt' : 'srt';
+    }
+
+    function subtitleFormatLabel(format) {
+      return String(format).toLowerCase() === 'vtt' ? 'WebVTT' : 'SRT';
     }
 
     function updateReplaceControls() {
@@ -1977,7 +1987,7 @@
     function refreshBilingualSummary() {
       if (!secondarySegments.length) {
         bilingualSummary.classList.remove('has-warning');
-        bilingualSummary.textContent = '导入两份 SRT 后，可在右侧并排检查并修正匹配；原字幕文件保持不变。';
+        bilingualSummary.textContent = '导入两份字幕后，可在右侧并排检查并修正匹配；原字幕文件保持不变。';
         return;
       }
       const matched = Object.keys(subtitlePairs).length;
@@ -3334,7 +3344,7 @@
         bilingualSummary.textContent = `已匹配 ${matched} 对 · 未匹配主字幕 ${unmatchedPrimary} 条 · 未匹配第二语言 ${unmatchedSecondary} 条。${hasUnmatched ? '请检查未匹配字幕及可能的时间冲突；' : ''}下拉选择可修正对应关系。`;
       } else {
         bilingualSummary.classList.remove('has-warning');
-        bilingualSummary.textContent = '导入两份 SRT 后，可在右侧并排检查并修正匹配；原字幕文件保持不变。';
+        bilingualSummary.textContent = '导入两份 SRT / WebVTT 字幕后，可在右侧并排检查并修正匹配；原字幕文件保持不变。';
       }
       if (!segments.length && !secondarySegments.length) {
         list.innerHTML = '<div class="empty">暂无字幕</div>';
@@ -3389,7 +3399,10 @@
       replaceExportButton.disabled = exportSrtButton.disabled;
       exportVideoButton.disabled = !videoName || videoExportBusy || previewPending || bilingualBlocked || (sourceHasSubtitles && !hasSubtitles);
       exportVideoButton.textContent = sourceHasSubtitles ? '导出带字幕视频' : '导出视频';
-      exportSrtButton.textContent = subtitleMode.value === 'bilingual' ? '导出合并双语 SRT' : '导出 SRT 字幕';
+      const formatLabel = subtitleExportFormat.value === 'vtt' ? 'WebVTT' : 'SRT';
+      exportSrtButton.textContent = subtitleMode.value === 'bilingual'
+        ? `导出合并双语 ${formatLabel}`
+        : `导出 ${formatLabel} 字幕`;
     }
 
     videoInput.addEventListener('change', async () => {
@@ -3438,7 +3451,7 @@
         loadAudioInfo(videoName);
         await saveProject();
         if (token !== projectLoadToken) return;
-        report(`已导入 ${result.name}，可导入 SRT 或新增字幕。`);
+        report(`已导入 ${result.name}，可导入 SRT / WebVTT 或新增字幕。`);
       } catch (error) { report(error.message, true); }
     });
 
@@ -3448,7 +3461,8 @@
       if (!videoName) { report('请先导入视频。', true); return; }
       resetMontageSelection();
       clearReplacePreview('字幕已更改，请重新预览批量替换。');
-      report('正在读取 SRT 字幕…');
+      const formatLabel = subtitleFormatLabel(subtitleFormatFromName(file.name));
+      report(`正在读取 ${formatLabel} 字幕…`);
       try {
         const form = new FormData(); form.append('file', file);
         const result = await request('/api/subtitles/import', { method: 'POST', body: form });
@@ -3458,7 +3472,7 @@
         resetChapters();
         render();
         scheduleProjectSave();
-        report(`已导入 ${result.name}，共 ${segments.length} 条字幕。`);
+        report(`已导入 ${result.name}（${subtitleFormatLabel(result.format)}），共 ${segments.length} 条字幕。`);
       } catch (error) { report(error.message, true); }
       finally { subtitleInput.value = ''; }
     });
@@ -3467,7 +3481,8 @@
       const file = secondarySubtitleInput.files[0];
       if (!file) return;
       if (!videoName) { report('请先导入视频。', true); return; }
-      report('正在导入第二语言字幕并按时间对齐…');
+      const formatLabel = subtitleFormatLabel(subtitleFormatFromName(file.name));
+      report(`正在导入第二语言 ${formatLabel} 字幕并按时间对齐…`);
       try {
         const form = new FormData(); form.append('file', file);
         const result = await request('/api/subtitles/import', { method: 'POST', body: form });
@@ -3477,7 +3492,7 @@
         subtitleMode.value = 'bilingual';
         render();
         scheduleProjectSave();
-        report(`已导入第二语言 ${result.name}，共 ${secondarySegments.length} 条字幕。请在右侧检查匹配结果。`);
+        report(`已导入第二语言 ${result.name}（${subtitleFormatLabel(result.format)}），共 ${secondarySegments.length} 条字幕。请在右侧检查匹配结果。`);
       } catch (error) { render(); report(error.message, true); }
       finally { secondarySubtitleInput.value = ''; }
     });
@@ -3485,6 +3500,8 @@
     subtitleMode.addEventListener('change', () => {
       updatePreview(); updateExportControls(); scheduleProjectSave();
     });
+
+    subtitleExportFormat.addEventListener('change', updateExportControls);
 
     realignSubtitlesButton.addEventListener('click', async () => {
       realignSubtitlesButton.disabled = true;
@@ -3782,13 +3799,16 @@
         return;
       }
       exportSrtButton.disabled = true;
-      report('正在整理并导出裁剪后的 SRT…');
+      const format = subtitleExportFormat.value;
+      const formatLabel = subtitleFormatLabel(format);
+      report(`正在整理并导出裁剪后的 ${formatLabel}…`);
       try {
         const result = await request('/api/subtitles/export', {
-          method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(exportOptions())
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({...exportOptions(), format})
         });
         download(result.url);
-        report(`SRT 已导出：${result.name}`);
+        report(`${formatLabel} 已导出：${result.name}`);
       } catch (error) { report(error.message, true); }
       finally { updateExportControls(); }
     });

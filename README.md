@@ -1,11 +1,11 @@
 # CaptionCut 本地字幕剪辑台
 
-CaptionCut 是在本机运行的字幕格式转换与视频字幕编辑工具。它可以在 SRT 与 WebVTT（VTT）之间双向转换，也可以载入视频和 SRT，调整字幕时间与样式，在预览中检查效果，并导出 SRT 或烧录中文字幕的视频。视频剪辑、字幕编辑和导出在本机完成。字幕翻译是可选的联网功能，用户确认后才会将字幕文本发送给 MyMemory。CaptionCut 不包含语音识别。
+CaptionCut 是在本机运行的字幕格式转换与视频字幕编辑工具。它可以在 SRT 与 WebVTT（VTT）之间双向转换，也可以载入视频和 SRT 或 WebVTT，调整字幕时间与样式，在预览中检查效果，并导出 SRT、WebVTT 或烧录中文字幕的视频。视频剪辑、字幕编辑和导出在本机完成。字幕翻译是可选的联网功能，用户确认后才会将字幕文本发送给 MyMemory。CaptionCut 不包含语音识别。
 
 ## 主要功能
 
-- 在本地网页中编辑字幕、搜索台词、校准字幕时间，并预览和导出视频。
-- 通过命令行在 SRT 与 WebVTT（VTT）之间双向转换字幕文件。
+- 在本地网页中导入 SRT 或 WebVTT，编辑字幕、搜索台词、校准字幕时间，并选择格式导出字幕。
+- 通过命令行在 SRT 与 WebVTT（VTT）之间双向转换，也可在字幕处理命令中使用 VTT 文件。
 - 并排编辑和预览两种语言的字幕，检查配对与时间差，手动校正后导出双语 SRT 或视频，也可在线生成译文。
 - 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT。
 - 调整字幕字体、位置和样式，处理竖屏构图、音频及固定区域打码。
@@ -95,6 +95,17 @@ Get-Content (Join-Path $convertDir "sample-round-trip.srt") -TotalCount 12
 python scripts/smoke_subtitle_format_convert.py
 ```
 
+其他命令行字幕处理也可直接读取 `.vtt`。字幕输出格式根据输出文件扩展名选择；例如 `preview`、`render`、`replace` 和 `retime` 可使用 VTT 输入，`render` 用 `.vtt` 结尾的 `--subtitle-output` 导出裁剪并校正时间后的 VTT：
+
+```bash
+python examples/generate_sample.py --output "$TMPDIR/captioncut-demo.mp4"
+captioncut subtitle-convert examples/sample.srt --output "$TMPDIR/captioncut-demo.vtt"
+captioncut render "$TMPDIR/captioncut-demo.mp4" \
+  --subtitles "$TMPDIR/captioncut-demo.vtt" \
+  --subtitle-output "$TMPDIR/captioncut-demo-clipped.vtt" \
+  --output "$TMPDIR/captioncut-demo-captioned.mp4"
+```
+
 ## 首次启动网页
 
 在仓库根目录、虚拟环境已激活的终端中生成示例视频并启动网页编辑器。以下是 Linux 和 macOS 命令：
@@ -115,7 +126,7 @@ python examples/generate_sample.py --output (Join-Path $workDir "demo.mp4")
 captioncut serve --workspace (Join-Path $workDir "workspace")
 ```
 
-在浏览器打开终端显示的本地地址，点击“选择本地视频”并选择刚生成的 `demo.mp4`，再点击“导入主字幕 SRT”并选择仓库中的 `examples/sample.srt`。播放器会显示视频和字幕。播放检查后，可点击“导出裁剪后 SRT”单独保存字幕，或点击“导出带字幕视频”生成新视频。按 `Ctrl-C` 停止服务。
+在浏览器打开终端显示的本地地址，点击“选择本地视频”并选择刚生成的 `demo.mp4`，再点击“导入主字幕 SRT / WebVTT”并选择仓库中的 `examples/sample.srt`。也可导入 UTF-8 编码的 `.vtt` 文件。播放器会显示视频和字幕。播放检查后，可在“导出格式”中选择 SRT 或 WebVTT，再导出裁剪后的字幕；也可点击“导出带字幕视频”生成新视频。按 `Ctrl-C` 停止服务。
 
 已有视频和字幕时，无需生成样片；在仓库根目录、虚拟环境已激活的终端中，运行一条命令即可启动网页编辑器：
 

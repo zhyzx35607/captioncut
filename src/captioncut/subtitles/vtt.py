@@ -9,10 +9,16 @@ from pathlib import Path
 from .srt import SubtitleCue, _seconds_to_milliseconds
 
 
-_TIMING = re.compile(r"^\s*(\S+)\s+-->\s+(\S+)(?:[ \t]+.*)?$")
+_TIMING = re.compile(
+    r"^(?P<start>\S+)[ \t]+-->[ \t]+(?P<end>\S+)"
+    r"(?:[ \t]+(?P<settings>.*))?$"
+)
 _TIMECODE = re.compile(
     r"^(?:(?P<hours>\d{2,}):)?(?P<minutes>\d{2}):"
     r"(?P<seconds>\d{2})\.(?P<millis>\d{3})$"
+)
+_TIMESTAMP_LIKE = re.compile(
+    r"^\d+:\d+(?::\d*)?(?:[.,]\d*)?(?=$|[ \t]|[-=])"
 )
 
 
@@ -32,12 +38,12 @@ def _time_to_seconds(value: str) -> float:
     )
 
 
-def _blocks(lines: list[str], start: int) -> list[list[str]]:
-    result: list[list[str]] = []
-    current: list[str] = []
-    for line in lines[start:]:
+def _blocks(lines: list[str], start: int) -> list[list[tuple[int, str]]]:
+    result: list[list[tuple[int, str]]] = []
+    current: list[tuple[int, str]] = []
+    for line_number, line in enumerate(lines[start:], start=start + 1):
         if line.strip():
-            current.append(line)
+            current.append((line_number, line))
         elif current:
             result.append(current)
             current = []
@@ -46,13 +52,37 @@ def _blocks(lines: list[str], start: int) -> list[list[str]]:
     return result
 
 
+def _is_note_block(line: str) -> bool:
+    return line == "NOTE" or line.startswith(("NOTE ", "NOTE\t"))
+
+
+def _is_metadata_block(line: str) -> bool:
+    return _is_note_block(line) or line in {"STYLE", "REGION"}
+
+
+def _is_timing_candidate(line: str) -> bool:
+    return "-->" in line or _TIMESTAMP_LIKE.match(line) is not None
+
+
+def _cue_error(
+    cue_number: int,
+    line_number: int,
+    message: str,
+    identifier: str | None = None,
+) -> ValueError:
+    cue_label = f"WebVTT 字幕块 {cue_number}"
+    if identifier:
+        cue_label += f"（标识符 {identifier!r}）"
+    return ValueError(f"{cue_label}，第 {line_number} 行：{message}")
+
+
 def parse_vtt(content: str) -> list[SubtitleCue]:
-    """解析 WebVTT 文本，支持 BOM、可选 cue 标识和多行字幕。"""
+    """解析 WebVTT 文本，支持 BOM、cue 标识、元数据和多行字幕。"""
 
     normalized = content.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     lines = normalized.split("\n")
     if not lines or re.fullmatch(r"WEBVTT(?:[ \t].*)?", lines[0]) is None:
-        raise ValueError("WebVTT 文件必须以 WEBVTT 标头开头。")
+        raise ValueError("WebVTT 文件必须以 WEBVTT 标头开头（第 1 行）。")
 
     header_end = next(
         (index for index in range(1, len(lines)) if not lines[index].strip()),
@@ -60,32 +90,76 @@ def parse_vtt(content: str) -> list[SubtitleCue]:
     )
     for index in range(1, header_end):
         if "-->" in lines[index]:
-            raise ValueError(f"无效的 WebVTT 标头：{lines[index]}")
+            raise ValueError(
+                f"WebVTT 标头第 {index + 1} 行无效：{lines[index]!r}"
+            )
 
     cues: list[SubtitleCue] = []
     for block in _blocks(lines, header_end + 1):
-        first_line = block[0].strip()
-        is_metadata = (
-            first_line == "NOTE"
-            or first_line.startswith("NOTE ")
-            or first_line.startswith("NOTE\t")
-            or first_line in {"STYLE", "REGION"}
-        )
-        has_identifier_timing = len(block) > 1 and _TIMING.fullmatch(block[1]) is not None
-        if is_metadata and not has_identifier_timing:
-            continue
+        first_line_number, first_line = block[0]
+        identifier: str | None = None
+        timing_index = 0
 
-        timing_index = 0 if _TIMING.fullmatch(block[0]) is not None else 1
-        if timing_index >= len(block):
-            raise ValueError("WebVTT cue 缺少时间范围。")
-        match = _TIMING.fullmatch(block[timing_index])
+        if len(block) > 1 and _is_timing_candidate(block[1][1]):
+            identifier = first_line
+            timing_index = 1
+        elif _TIMING.fullmatch(first_line) is None and not _is_timing_candidate(first_line):
+            if _is_metadata_block(first_line):
+                continue
+            if len(block) == 1:
+                raise _cue_error(
+                    len(cues) + 1,
+                    first_line_number,
+                    "缺少时间行",
+                    first_line,
+                )
+            identifier = first_line
+            timing_index = 1
+
+        timing_line_number, timing_line = block[timing_index]
+        match = _TIMING.fullmatch(timing_line)
+        cue_number = len(cues) + 1
         if match is None:
-            raise ValueError(f"无效的 WebVTT 时间范围：{block[timing_index]}")
-        start = _time_to_seconds(match.group(1))
-        end = _time_to_seconds(match.group(2))
-        text = "\n".join(block[timing_index + 1 :]).strip()
+            raise _cue_error(
+                cue_number,
+                timing_line_number,
+                f"时间行无效：{timing_line!r}",
+                identifier,
+            )
+        if identifier is not None and "-->" in identifier:
+            raise _cue_error(
+                cue_number,
+                first_line_number,
+                "字幕标识符不能包含“-->”",
+                identifier,
+            )
+
+        try:
+            start = _time_to_seconds(match.group("start"))
+            end = _time_to_seconds(match.group("end"))
+        except ValueError as error:
+            raise _cue_error(
+                cue_number,
+                timing_line_number,
+                str(error),
+                identifier,
+            ) from error
+        if end <= start:
+            raise _cue_error(
+                cue_number,
+                timing_line_number,
+                "结束时间必须晚于开始时间",
+                identifier,
+            )
+
+        text = "\n".join(line for _, line in block[timing_index + 1 :]).strip()
         if not text:
-            raise ValueError("WebVTT cue 缺少字幕内容。")
+            raise _cue_error(
+                cue_number,
+                timing_line_number,
+                "缺少字幕文本",
+                identifier,
+            )
         cues.append(SubtitleCue(start, end, text))
     return cues
 
