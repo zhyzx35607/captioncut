@@ -156,6 +156,7 @@ def test_editor_previews_and_applies_partial_batch_replacement_before_export(tmp
 
                 with page.expect_response(lambda response: response.url.endswith("/api/subtitles/export")) as srt_response:
                     page.locator("#replaceExport").click()
+                assert srt_response.value.ok, srt_response.value.text()
                 srt_result = srt_response.value.json()
                 exported_srt = tmp_path / "最终字幕.srt"
                 with urllib.request.urlopen(base + srt_result["url"]) as response:

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from captioncut.bilingual_tracks import BilingualTrack
+from captioncut.bilingual_tracks import AlignmentConflict, BilingualTrack
 from captioncut.subtitles import SubtitleCue, parse_srt
 from captioncut.video.render import render_video
 
@@ -38,6 +38,123 @@ def _frame(path: Path, second: float) -> bytes:
     )
 
 
+def test_equal_count_and_identical_timeline_align_by_segment_index() -> None:
+    primary = [
+        SubtitleCue(0, 2, "主字幕 1"),
+        SubtitleCue(1, 3, "主字幕 2"),
+    ]
+    secondary = [
+        SubtitleCue(0, 2, "译文 1"),
+        SubtitleCue(1, 3, "译文 2"),
+    ]
+
+    track = BilingualTrack(primary, secondary)
+
+    assert track.pairs == {0: 0, 1: 1}
+    assert track.conflicts == []
+    assert track.visible_cues("bilingual") == [
+        SubtitleCue(0, 2, "主字幕 1\n译文 1"),
+        SubtitleCue(1, 3, "主字幕 2\n译文 2"),
+    ]
+    assert parse_srt(track.to_srt()) == track.visible_cues("bilingual")
+
+
+def test_overlap_alignment_reports_exact_paired_entries_and_deltas() -> None:
+    track = BilingualTrack(
+        [SubtitleCue(0, 2, "主字幕 1"), SubtitleCue(2, 4, "主字幕 2")],
+        [SubtitleCue(1, 3, "译文")],
+    )
+
+    assert track.pairs == {0: 0}
+    assert track.conflicts == [AlignmentConflict((0,), (0,), 0, 3, 1, 1, "matched")]
+    assert track.conflicts[0].message == (
+        "主字幕第 1 条与第二语言第 1 条时间不一致"
+        "（第二语言起点差 +1.000 秒，终点差 +1.000 秒）。"
+    )
+
+
+@pytest.mark.parametrize(
+    ("secondary_start", "secondary_end", "start_delta", "end_delta"),
+    [
+        (1.001, 2, 0.001, 0),
+        (1, 2.001, 0, 0.001),
+        (0.999, 1.999, -0.001, -0.001),
+        (3, 4, 2, 2),
+    ],
+)
+def test_timeline_differences_are_reported_even_without_overlap(
+    secondary_start: float,
+    secondary_end: float,
+    start_delta: float,
+    end_delta: float,
+) -> None:
+    track = BilingualTrack(
+        [SubtitleCue(1, 2, "主字幕")],
+        [SubtitleCue(secondary_start, secondary_end, "译文")],
+    )
+
+    assert len(track.conflicts) == 1
+    conflict = track.conflicts[0]
+    assert conflict.primary_indices == (0,)
+    assert conflict.secondary_indices == (0,)
+    assert conflict.start_delta == pytest.approx(start_delta)
+    assert conflict.end_delta == pytest.approx(end_delta)
+    with pytest.raises(ValueError, match="时间对齐冲突") as error:
+        track.to_srt()
+    assert conflict.message in str(error.value)
+
+
+def test_same_index_differences_are_reported_when_overlap_matches_other_entries() -> None:
+    track = BilingualTrack(
+        [SubtitleCue(0, 1, "主字幕 1"), SubtitleCue(2, 3, "主字幕 2")],
+        [SubtitleCue(2, 3, "译文 1"), SubtitleCue(4, 5, "译文 2")],
+    )
+
+    assert track.pairs == {1: 0}
+    assert track.conflicts == [
+        AlignmentConflict((0,), (0,), 0, 3, 2, 2, "same_index_candidate"),
+        AlignmentConflict((1,), (1,), 2, 5, 2, 2, "same_index_candidate"),
+    ]
+
+
+@pytest.mark.parametrize("missing", ["primary", "secondary"])
+def test_unmatched_entries_block_bilingual_but_not_monolingual_export(
+    missing: str,
+) -> None:
+    primary = [SubtitleCue(0, 1, "主字幕")]
+    secondary = [SubtitleCue(0, 1, "译文")]
+    if missing == "primary":
+        primary = []
+    else:
+        secondary = []
+    track = BilingualTrack(primary, secondary)
+
+    assert track.conflicts == []
+    assert len(track.visible_cues("bilingual")) == 1
+    with pytest.raises(ValueError, match="未匹配条目"):
+        track.to_srt()
+    assert parse_srt(track.to_srt("primary")) == primary
+    assert parse_srt(track.to_srt("secondary")) == secondary
+
+
+@pytest.mark.parametrize("secondary", [[SubtitleCue(0.001, 1, "译文")], []])
+def test_rejected_bilingual_export_has_no_filesystem_side_effects(
+    tmp_path: Path, secondary: list[SubtitleCue]
+) -> None:
+    track = BilingualTrack([SubtitleCue(0, 1, "主字幕")], secondary)
+    existing = tmp_path / "existing.srt"
+    existing.write_bytes(b"keep this output")
+
+    with pytest.raises(ValueError):
+        track.write_srt(existing)
+    assert existing.read_bytes() == b"keep this output"
+
+    nested = tmp_path / "not-created" / "output.srt"
+    with pytest.raises(ValueError):
+        track.write_srt(nested)
+    assert not nested.parent.exists()
+
+
 def test_align_correct_switch_and_write_combined_srt_without_changing_sources(
     tmp_path: Path,
 ) -> None:
@@ -59,9 +176,25 @@ def test_align_correct_switch_and_write_combined_srt_without_changing_sources(
     track = BilingualTrack.from_files(primary, secondary)
     assert track.pairs == {0: 0}
     assert [row.matched for row in track.rows] == [True, False, False]
+    conflicts = track.conflicts
+    assert [conflict.primary_indices for conflict in conflicts] == [(0,), (1,)]
+    assert [conflict.secondary_indices for conflict in conflicts] == [(0,), (1,)]
+    assert [conflict.start_delta for conflict in conflicts] == pytest.approx([0.2, 1.2])
+    assert [conflict.end_delta for conflict in conflicts] == pytest.approx([-0.1, 1])
 
     track.pair(1, 1)
     assert track.pairs == {0: 0, 1: 1}
+    assert [conflict.kind for conflict in conflicts] == [
+        "matched",
+        "same_index_candidate",
+    ]
+    assert [conflict.kind for conflict in track.conflicts] == ["matched", "matched"]
+    assert [conflict.start_delta for conflict in track.conflicts] == pytest.approx(
+        [conflict.start_delta for conflict in conflicts]
+    )
+    assert [conflict.end_delta for conflict in track.conflicts] == pytest.approx(
+        [conflict.end_delta for conflict in conflicts]
+    )
     assert track.visible_cues("primary") == [
         SubtitleCue(0.5, 1.5, "你好"),
         SubtitleCue(2, 3, "欢迎回来"),
@@ -76,8 +209,22 @@ def test_align_correct_switch_and_write_combined_srt_without_changing_sources(
     ]
 
     merged = tmp_path / "双语.srt"
+    with pytest.raises(ValueError, match="时间对齐冲突"):
+        track.write_srt(merged)
+    assert not merged.exists()
+    assert parse_srt(track.to_srt("primary")) == track.primary
+    assert parse_srt(track.to_srt("secondary")) == track.secondary
+
+    track.secondary = [
+        SubtitleCue(0.5, 1.5, "Hello"),
+        SubtitleCue(2, 3, "Welcome back"),
+    ]
+    assert track.conflicts == []
     track.write_srt(merged)
     assert parse_srt(merged.read_text(encoding="utf-8")) == track.visible_cues("bilingual")
+    for source in (primary, secondary):
+        with pytest.raises(ValueError, match="不能覆盖"):
+            track.write_srt(source)
     assert primary.read_bytes() == original_primary
     assert secondary.read_bytes() == original_secondary
 

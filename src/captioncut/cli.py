@@ -293,6 +293,26 @@ def _print_alignment(track: BilingualTrack) -> None:
             f"{status} {row.start:.3f}–{row.end:.3f} 秒 | "
             f"主字幕 {primary_index}: {primary_text} | 第二语言 {secondary_index}: {secondary_text}"
         )
+        if not row.matched:
+            if row.primary_index is not None:
+                print(
+                    f"时间对齐冲突：主字幕第 {row.primary_index + 1} 条当前未匹配第二语言字幕"
+                    f"（{row.start:.3f}–{row.end:.3f} 秒）。"
+                )
+            else:
+                print(
+                    f"时间对齐冲突：第二语言第 {row.secondary_index + 1} 条当前未匹配主字幕"
+                    f"（{row.start:.3f}–{row.end:.3f} 秒）。"
+                )
+    for conflict in track.conflicts:
+        print(
+            f"时间对齐冲突：{conflict.message} "
+            f"相关时间范围：{conflict.start:.3f}–{conflict.end:.3f} 秒。"
+        )
+
+
+def _has_unresolved_alignment_conflicts(track: BilingualTrack) -> bool:
+    return bool(track.conflicts) or any(not row.matched for row in track.rows)
 
 
 def _add_bilingual_options(command: argparse.ArgumentParser, *, required: bool = False) -> None:
@@ -353,6 +373,13 @@ def _render(args: argparse.Namespace) -> int:
     offset = _subtitle_offset(args)
     if args.secondary_subtitles:
         track = _bilingual_track(subtitles, args)
+        if (
+            srt_output is not None
+            and args.subtitle_mode == "bilingual"
+            and _has_unresolved_alignment_conflicts(track)
+        ):
+            _print_alignment(track)
+            raise ValueError("存在时间对齐冲突，已取消合并字幕导出；请先修正冲突后重试。")
         cues = _shift_subtitles(track.visible_cues(args.subtitle_mode), offset)
     else:
         if args.pair or args.unpair_primary or args.unpair_secondary:
@@ -438,6 +465,8 @@ def _bilingual_align(args: argparse.Namespace) -> int:
     track = _bilingual_track(primary, args)
     _print_alignment(track)
     if args.srt_output:
+        if _has_unresolved_alignment_conflicts(track):
+            raise ValueError("存在时间对齐冲突，已取消合并字幕导出；请先修正冲突后重试。")
         output = Path(args.srt_output).expanduser()
         protected = {primary.resolve(), Path(args.secondary_subtitles).expanduser().resolve()}
         if output.resolve() in protected:
