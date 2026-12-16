@@ -25,6 +25,8 @@ def test_replace_cli_help_is_simplified_chinese(capsys) -> None:
     assert "位置参数:" in help_text
     assert "选项:" in help_text
     assert "显示此帮助信息并退出" in help_text
+    assert "区分大小写并逐字匹配" in help_text
+    assert "按输入 SRT 字幕序号从 1 开始" in help_text
     assert "show this help message" not in help_text
 
 
