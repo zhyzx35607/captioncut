@@ -1,0 +1,4 @@
+COMMAND=uv run pytest -q tests/test_bilingual_web.py
+EXIT=1
+HEAD=720a955492fd03fb04ca5e037f6a83418d3831db
+RESULT=Historical environment failure: Playwright could not find Chromium at /tmp/captioncut-ci-round2/captioncut-playwright-browsers/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell. The install and launch paths did not match. After aligning them, the final run passed; see ../final-ci/12-bilingual-web-regression.log.

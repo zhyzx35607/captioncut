@@ -1,0 +1,14 @@
+HEAD=720a955492fd03fb04ca5e037f6a83418d3831db
+COMMAND=bash scripts/smoke_ci_export_recovery.sh
+Using CPython 3.12.16
+Creating virtual environment at: /tmp/captioncut-final-round2-2010461/captioncut-ci-export.nBCxxS/venv
+Resolved 13 packages in 4ms
+Installed 1 package in 19ms
+ + captioncut==1.0.0 (from file:///data/factory-workspaces/auto-20261221-captioncut-replace-browser-ci-repair)
+已生成示例视频：/tmp/captioncut-final-round2-2010461/captioncut-ci-export.nBCxxS/input.mp4
+视频已导出：/tmp/captioncut-final-round2-2010461/captioncut-ci-export.nBCxxS/output.mp4
+字幕文件已导出：/tmp/captioncut-final-round2-2010461/captioncut-ci-export.nBCxxS/output.srt
+ffprobe 验证通过：640×360，4.000 秒，含 AAC 音轨
+字幕视频导出冒烟通过；ffprobe 和完整解码均通过。临时文件位于 /tmp/captioncut-final-round2-2010461/captioncut-ci-export.nBCxxS，退出时已清理。
+
+EXIT=0

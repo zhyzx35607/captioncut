@@ -1,0 +1,5 @@
+HEAD=720a955492fd03fb04ca5e037f6a83418d3831db
+COMMAND=uv run python scripts/smoke_subtitle_format_convert.py
+字幕格式转换 CLI 冒烟通过：中文、多行文本与毫秒时间轴在 SRT/VTT 双向转换后保持一致。
+
+EXIT=0

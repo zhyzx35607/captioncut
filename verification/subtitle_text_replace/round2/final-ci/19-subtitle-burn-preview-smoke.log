@@ -1,0 +1,5 @@
+HEAD=720a955492fd03fb04ca5e037f6a83418d3831db
+COMMAND=uv run python scripts/smoke_subtitle_burn_preview.py
+字幕预览与成片 CLI 冒烟通过：两种视频均可解码，输入视频未改变，失败信息符合预期。
+
+EXIT=0

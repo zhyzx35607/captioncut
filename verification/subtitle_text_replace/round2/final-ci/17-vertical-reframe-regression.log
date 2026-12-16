@@ -1,0 +1,6 @@
+HEAD=720a955492fd03fb04ca5e037f6a83418d3831db
+COMMAND=uv run pytest -q tests/test_vertical_reframe_smoke.py
+...                                                                      [100%]
+3 passed in 15.81s
+
+EXIT=0
