@@ -1,0 +1,68 @@
+import pytest
+
+from captioncut.subtitle_quality import QualityIssue, check_subtitle_quality
+from captioncut.subtitles import SubtitleCue
+
+
+def test_quality_issues_report_types_and_original_cue_indexes_without_mutating_input():
+    cues = [
+        SubtitleCue(10, 11, "late"),
+        SubtitleCue(0, 1, "early"),
+        SubtitleCue(0.5, 1, "12345678901"),
+    ]
+    original_order = cues.copy()
+    original = [(cue.start, cue.end, cue.text) for cue in cues]
+
+    issues = check_subtitle_quality(cues)
+
+    assert all(isinstance(issue, QualityIssue) for issue in issues)
+    assert [
+        (issue.kind, issue.cue_index, issue.related_cue_index) for issue in issues
+    ] == [
+        ("reading_speed", 3, None),
+        ("overlap", 3, 2),
+        ("gap", 1, 3),
+    ]
+    assert issues[0].value == pytest.approx(22)
+    assert issues[0].threshold == 20
+    assert (issues[1].start, issues[1].end, issues[1].value) == (0.5, 1, 0.5)
+    assert (issues[2].start, issues[2].end, issues[2].value) == (1, 10, 9)
+    assert [(cue.start, cue.end, cue.text) for cue in cues] == original
+    assert all(cue is original for cue, original in zip(cues, original_order))
+
+
+def test_quality_thresholds_are_strict_at_the_boundary():
+    cues = [
+        SubtitleCue(0, 1, "12345678901234567890"),
+        SubtitleCue(4, 5, "ok"),
+    ]
+
+    assert check_subtitle_quality(cues, gap_threshold=3, max_chars_per_second=20) == []
+
+
+def test_nested_cues_use_the_furthest_end_for_real_gaps():
+    cues = [
+        SubtitleCue(0, 20, "outer"),
+        SubtitleCue(1, 2, "inner"),
+        SubtitleCue(3, 4, "inner two"),
+        SubtitleCue(22, 23, "after"),
+    ]
+
+    gaps = [
+        issue
+        for issue in check_subtitle_quality(cues, gap_threshold=1.5)
+        if issue.kind == "gap"
+    ]
+
+    assert [
+        (issue.cue_index, issue.related_cue_index, issue.start, issue.end, issue.value)
+        for issue in gaps
+    ] == [(4, 1, 20, 22, 2)]
+
+
+def test_zero_duration_cue_is_rejected_before_reading_speed_calculation():
+    cue = SubtitleCue(0, 1, "text")
+    cue.end = cue.start
+
+    with pytest.raises(ValueError, match="positive duration"):
+        check_subtitle_quality([cue])

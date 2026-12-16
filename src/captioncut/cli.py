@@ -25,6 +25,7 @@ from .region_blur import preview_frame as preview_region_blur
 from .silence_cut import detect_silence, export_kept_segments, select_keep_segments
 from .silence_trim import trim_silence_segments
 from .subtitle_lint import lint_subtitle_file, render_json, render_markdown
+from .subtitle_quality import check_subtitle_quality
 from .subtitle_chapters import (
     Segment,
     clip_segment_cues,
@@ -850,8 +851,93 @@ def _lint(args: argparse.Namespace) -> int:
     output_path = Path(args.output).expanduser() if args.output else None
     if output_path is not None and output_path.resolve() == subtitle_path.resolve():
         raise ValueError("报告输出路径不能覆盖输入字幕文件。")
-    report = lint_subtitle_file(subtitle_path, max_chars=args.max_chars)
-    rendered = render_json(report) if args.format == "json" else render_markdown(report)
+    if getattr(args, "quality", False):
+        cues = _read_subtitles(subtitle_path)
+        issues = check_subtitle_quality(cues)
+        quality_labels = {
+            "gap": "字幕空档",
+            "overlap": "字幕重叠",
+            "reading_speed": "阅读速度",
+        }
+        quality_units = {
+            "gap": "秒",
+            "overlap": "秒",
+            "reading_speed": "字/秒",
+        }
+        report = {
+            "source": str(subtitle_path),
+            "format": subtitle_path.suffix.lower().lstrip("."),
+            "issue_count": len(issues),
+            "issues": [
+                {
+                    "subtitle_index": issue.cue_index,
+                    "related_subtitle_index": issue.related_cue_index,
+                    "subtitle_time": (
+                        f"{cues[issue.cue_index - 1].start:.3f}–"
+                        f"{cues[issue.cue_index - 1].end:.3f} 秒"
+                    ),
+                    "related_subtitle_time": (
+                        None
+                        if issue.related_cue_index is None
+                        else (
+                            f"{cues[issue.related_cue_index - 1].start:.3f}–"
+                            f"{cues[issue.related_cue_index - 1].end:.3f} 秒"
+                        )
+                    ),
+                    "check_time": f"{issue.start:.3f}–{issue.end:.3f} 秒",
+                    "issue_type": quality_labels[issue.kind],
+                    "unit": quality_units[issue.kind],
+                    "value": issue.value,
+                    "threshold": issue.threshold,
+                    "message": issue.message,
+                }
+                for issue in issues
+            ],
+        }
+        if args.format == "json":
+            rendered = render_json(report)
+        elif issues:
+            rows = [
+                "# 字幕质量检查报告",
+                "",
+                f"- 文件：{report['source']}",
+                f"- 格式：{report['format']}",
+                f"- 问题数量：{report['issue_count']}",
+                "",
+                "| 字幕序号 | 关联字幕序号 | 字幕时间 | 关联字幕时间 | 检查时间 | 问题类型 | 检测值 | 阈值 | 问题说明 |",
+                "| ---: | ---: | --- | --- | --- | --- | ---: | ---: | --- |",
+            ]
+            for issue in report["issues"]:
+                values = (
+                    issue["subtitle_index"],
+                    issue["related_subtitle_index"] or "—",
+                    issue["subtitle_time"],
+                    issue["related_subtitle_time"] or "—",
+                    issue["check_time"],
+                    issue["issue_type"],
+                    f"{issue['value']:.2f} {issue['unit']}",
+                    f"{issue['threshold']:.2f} {issue['unit']}",
+                    issue["message"],
+                )
+                escaped = [
+                    str(value).replace("|", "\\|").replace("\n", "<br>")
+                    for value in values
+                ]
+                rows.append("| " + " | ".join(escaped) + " |")
+            rendered = "\n".join(rows)
+        else:
+            rendered = "\n".join(
+                (
+                    "# 字幕质量检查报告",
+                    "",
+                    f"- 文件：{report['source']}",
+                    f"- 格式：{report['format']}",
+                    "- 检查通过，未发现字幕质量问题。",
+                )
+            )
+    else:
+        report = lint_subtitle_file(subtitle_path, max_chars=args.max_chars)
+        rendered = render_json(report) if args.format == "json" else render_markdown(report)
     if output_path is not None:
         output_path.write_text(rendered, encoding="utf-8")
     else:
@@ -1142,6 +1228,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     lint.add_argument("--output", metavar="路径", help="报告输出文件；默认输出到终端")
     lint.add_argument("--max-chars", type=int, default=42, metavar="N", help="单行字幕字符上限，默认 42")
+    lint.add_argument(
+        "--quality",
+        action="store_true",
+        help="改为检查字幕空档、时间重叠和阅读速度",
+    )
     lint.set_defaults(run=_lint)
 
     subtitle_convert = commands.add_parser(
