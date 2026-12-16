@@ -266,14 +266,16 @@ captioncut serve
 
 两个锚点之间使用线性映射，锚点之外也沿用同一映射外推。原字幕时间和目标视频时间都必须非负且严格递增。映射后，开始时间小于 0 的字幕会从 0 秒开始；结束时间小于或等于 0 的字幕会被移除。两个锚点偏移量相同时，双点映射等价于整轨平移。
 
-仓库提供一段 22 秒原创短片和一份人为漂移的 SRT，可直接复现。生成样片并启动网页：
+仓库提供一段 22 秒原创短片和一份人为漂移的 SRT，可直接复现。首次试用时，可把样片与网页项目都放在临时目录，避免在示例目录或仓库中留下文件：
 
 ```bash
-python3 examples/two_point_retiming/generate_sample.py
-captioncut serve
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+WORK_DIR="$(mktemp -d "$TMPDIR/captioncut-two-point.XXXXXX")"
+python3 examples/two_point_retiming/generate_sample.py --output-dir "$WORK_DIR/sample"
+captioncut serve --workspace "$WORK_DIR/workspace"
 ```
 
-导入 `examples/two_point_retiming/原创夜航短片.mp4` 和 `examples/two_point_retiming/人为漂移字幕.srt`。将原字幕第 2 秒对齐到视频第 3 秒，再将原字幕第 12 秒对齐到视频第 15 秒。预览应显示原第 7 秒的字幕标记移到第 9 秒。试用撤销后可确认标记恢复到第 7 秒，再应用调整并导出 SRT 检查时间戳。
+导入 `$WORK_DIR/sample/原创夜航短片.mp4` 和 `$WORK_DIR/sample/人为漂移字幕.srt`。将原字幕第 2 秒对齐到视频第 3 秒，再将原字幕第 12 秒对齐到视频第 15 秒。预览应显示原第 7 秒的字幕标记移到第 9 秒。校准预览就绪后、确认应用前，导出按钮会保持不可用；试用撤销后可确认标记恢复到第 7 秒，再应用调整。导出区域可选择 SRT 或 WebVTT 格式。退出网页服务后，可删除 `$WORK_DIR` 清理样片和工作区。
 
 也可用命令行生成校准后的 SRT。参数单位均为秒，输入与输出路径应不同：
 
@@ -283,7 +285,24 @@ captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
   -o /tmp/校准后的字幕.srt
 ```
 
-比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，就会将全轨字幕统一延后 1 秒。
+`retime` 可读取 SRT 或 WebVTT，输出格式由输出文件扩展名决定。下面先把样例转换为 WebVTT，再读入并导出校正后的 VTT：
+
+```bash
+captioncut subtitle-convert examples/two_point_retiming/人为漂移字幕.srt \
+  --output /tmp/人为漂移字幕.vtt
+captioncut retime /tmp/人为漂移字幕.vtt \
+  --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
+  -o /tmp/校准后的字幕.vtt
+```
+
+比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，就会将全轨字幕统一延后 1 秒。CLI 输入与输出路径必须不同。
+
+安装开发依赖和 Playwright Chromium 后，可用同一份原创样例实跑 CLI 双锚点校正、网页预览与应用、SRT/VTT 下载，并回读全部字幕时间：
+
+```bash
+uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
+uv run bash scripts/smoke_calibration_recovery.sh
+```
 
 ## 翻译字幕并预览双语效果
 
@@ -743,6 +762,8 @@ uv run ruff check .
 uv run pytest -q
 bash scripts/smoke_ci_export_recovery.sh
 ```
+
+`smoke_ci_export_recovery.sh` 可单独用于冷启动检查隔离环境中的真实字幕视频导出：它要求先设置可写的 `TMPDIR`，并要求 `uv`、`ffmpeg`、`ffprobe` 和 `python` 都能从 `PATH` 找到。脚本会在临时目录创建独立虚拟环境，生成样片、导出并验证 SRT 与视频流、完整解码视频，然后清理本次工作目录；若失败，先检查上述命令是否可用，以及临时目录是否可写且有足够空间。此脚本不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
 
 只需验证字幕翻译、校对与导出时，可运行：
 

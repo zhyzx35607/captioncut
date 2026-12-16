@@ -50,6 +50,10 @@ jobs:
           PY
       - name: 实跑 WebVTT 网页导入、预览与 FFmpeg 回读
         run: uv run python scripts/smoke_webvtt_export.py
+      - name: 运行双锚点校正回归与 SRT/VTT 网页下载实跑
+        run: |
+          uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
+          uv run bash scripts/smoke_calibration_recovery.sh
       - name: 检查命令行入口
         run: |
           uv run python -m compileall -q src/captioncut

@@ -31,7 +31,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from captioncut.subtitles import read_srt
+from captioncut.subtitles import read_srt, read_vtt
 
 
 root = Path(sys.argv[1])
@@ -70,6 +70,35 @@ subprocess.run(
     capture_output=True,
     text=True,
 )
+
+cli_retimed_path = work_dir / "命令行双锚点校正.srt"
+cli_retime = subprocess.run(
+    [
+        sys.executable,
+        "-m",
+        "captioncut",
+        "retime",
+        str(subtitle_path),
+        "--output",
+        str(cli_retimed_path),
+        "--source-a",
+        "2",
+        "--target-a",
+        "3",
+        "--source-b",
+        "12",
+        "--target-b",
+        "15",
+    ],
+    cwd=root,
+    check=True,
+    capture_output=True,
+    text=True,
+)
+cli_cues = read_srt(cli_retimed_path)
+assert [cue.text for cue in cli_cues] == expected_texts
+assert [round(cue.start, 2) for cue in cli_cues] == expected_starts
+assert [round(cue.end, 2) for cue in cli_cues] == expected_ends
 
 video_with_audio_path = work_dir / "原创夜航短片-含音轨.mp4"
 subprocess.run(
@@ -235,6 +264,29 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 assert [cue.text for cue in cues] == expected_texts
                 assert [round(cue.start, 2) for cue in cues] == expected_starts
                 assert [round(cue.end, 2) for cue in cues] == expected_ends
+
+                page.locator("#subtitleExportFormat").select_option("vtt")
+                assert page.locator("#exportSrt").is_enabled()
+                with page.expect_download() as vtt_download_info:
+                    with page.expect_response(
+                        lambda response: response.url.endswith("/api/subtitles/export")
+                    ) as vtt_export_response:
+                        page.locator("#exportSrt").click()
+                vtt_result = vtt_export_response.value.json()
+                assert vtt_result["format"] == "vtt", vtt_result
+                vtt_download = vtt_download_info.value
+                vtt_path = work_dir / vtt_download.suggested_filename
+                vtt_download.save_as(vtt_path)
+                assert vtt_path.suffix.lower() == ".vtt", vtt_path
+                assert vtt_path.name == vtt_result["name"], vtt_result
+                with urllib.request.urlopen(base_url + vtt_result["url"]) as response:
+                    vtt_response_bytes = response.read()
+                assert vtt_path.read_bytes() == vtt_response_bytes
+                vtt_cues = read_vtt(vtt_path)
+                assert [cue.text for cue in vtt_cues] == expected_texts
+                assert [round(cue.start, 2) for cue in vtt_cues] == expected_starts
+                assert [round(cue.end, 2) for cue in vtt_cues] == expected_ends
+
                 report_path = work_dir / "calibration-verification.json"
                 report_path.write_text(
                     json.dumps(
@@ -247,6 +299,24 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                                 "requested_video_time_seconds": 9.1,
                                 "actual_video_time_seconds": playback_time,
                                 "visible_caption": expected_texts[3],
+                            },
+                            "cli_retime": {
+                                "command_output": cli_retime.stdout.strip(),
+                                "file": cli_retimed_path.name,
+                                "source_anchors_seconds": [2, 12],
+                                "target_anchors_seconds": [3, 15],
+                                "cues": [
+                                    {
+                                        "text": cue.text,
+                                        "actual_start_seconds": round(cue.start, 2),
+                                        "expected_start_seconds": expected_start,
+                                        "actual_end_seconds": round(cue.end, 2),
+                                        "expected_end_seconds": expected_end,
+                                    }
+                                    for cue, expected_start, expected_end in zip(
+                                        cli_cues, expected_starts, expected_ends, strict=True
+                                    )
+                                ],
                             },
                             "browser_issues": browser_issues,
                             "export": {
@@ -264,6 +334,25 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                                     )
                                 ],
                             },
+                            "vtt_export": {
+                                "file": vtt_path.name,
+                                "api_format": vtt_result["format"],
+                                "browser_download_matches_download_endpoint": (
+                                    vtt_path.read_bytes() == vtt_response_bytes
+                                ),
+                                "cues": [
+                                    {
+                                        "text": cue.text,
+                                        "actual_start_seconds": round(cue.start, 2),
+                                        "expected_start_seconds": expected_start,
+                                        "actual_end_seconds": round(cue.end, 2),
+                                        "expected_end_seconds": expected_end,
+                                    }
+                                    for cue, expected_start, expected_end in zip(
+                                        vtt_cues, expected_starts, expected_ends, strict=True
+                                    )
+                                ],
+                            },
                             "browser_screenshot": screenshot_path.name,
                         },
                         ensure_ascii=False,
@@ -277,11 +366,15 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 print(f"Drifted subtitle fixture: {subtitle_path}")
                 print(f"Browser screenshot: {screenshot_path}")
                 print(f"Preview/export verification: {report_path}")
+                print(f"CLI two-anchor SRT: {cli_retimed_path}")
                 print(f"Exported SRT: {exported_path}")
+                print(f"Downloaded and parsed WebVTT: {vtt_path}")
                 print(f"Server log: {server_log_path}")
                 print(f"Browser health: {json.dumps(browser_issues, ensure_ascii=False)}")
                 print("Exported SRT timestamps and cue text:")
                 print(exported_path.read_text(encoding="utf-8").rstrip())
+                print("Downloaded WebVTT timestamps and cue text:")
+                print(vtt_path.read_text(encoding="utf-8").rstrip())
                 print("Preview/export time reconciliation:")
                 for index, (cue, expected_start, expected_end) in enumerate(
                     zip(cues, expected_starts, expected_ends, strict=True)
@@ -294,7 +387,10 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 assert not browser_issues["console_errors"], browser_issues
                 assert not browser_issues["page_errors"], browser_issues
                 assert not browser_issues["http_errors"], browser_issues
-                print("Calibration smoke passed: preview, playback, apply, SRT export, and browser health match.")
+                print(
+                    "Calibration smoke passed: CLI and browser two-anchor calibration, preview, playback, "
+                    "SRT/VTT export readback, and browser health match."
+                )
             finally:
                 browser.close()
     except BaseException:
