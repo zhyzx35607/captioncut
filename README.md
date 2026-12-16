@@ -297,6 +297,13 @@ captioncut retime /tmp/人为漂移字幕.vtt \
 
 比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，就会将全轨字幕统一延后 1 秒。CLI 输入与输出路径必须不同。
 
+安装开发依赖和 Playwright Chromium 后，可用同一份原创样例实跑 CLI 双锚点校正、网页预览与应用、SRT/VTT 下载，并回读全部字幕时间：
+
+```bash
+uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
+uv run bash scripts/smoke_calibration_recovery.sh
+```
+
 ## 翻译字幕并预览双语效果
 
 翻译需要联网。网页会在发送字幕前提示并要求确认；只有字幕文本会发送到 MyMemory，视频不会发送给该服务。服务可能暂时不可用或达到额度限制。
