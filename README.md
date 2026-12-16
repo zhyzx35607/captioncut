@@ -97,14 +97,23 @@ python scripts/smoke_subtitle_format_convert.py
 
 ## 平移字幕时间轴
 
-`shift-subtitles` 可逐条预览并平移 SRT 或 WebVTT 时间轴；每次运行都会显示字幕调整前后的时间。`--preview-only` 只显示结果，不写入输出文件；去掉该选项则在预览后写入新文件，输入文件保持不变。偏移可用 `--offset` 以秒指定（正数延后、负数提前），也可用 `--delay-ms` 或 `--advance-ms` 以毫秒指定；三者互斥。`--cue-range START:END` 选择从 1 开始、首尾均包含的字幕序号范围；省略时平移整条字幕轨。
+`shift-subtitles` 可批量平移一条字幕轨中的全部条目，也可指定序号范围；每次运行都会逐条显示调整前后的时间。`--offset` 以秒设置整体偏移，正数延后、负数提前；也可用 `--delay-ms` 或 `--advance-ms` 以毫秒指定，三者互斥。`--preview-only` 只预览、不写文件。输入输出扩展名决定读取和导出格式，支持 `.srt` 与 `.vtt`，因此也能在平移时转换格式；输出不能覆盖输入。
+
+以下示例分别将整轨字幕延后 0.5 秒并输出 SRT，以及提前 0.5 秒并输出 WebVTT：
+
+```bash
+captioncut shift-subtitles examples/sample.srt shifted-late.srt --offset 0.5
+captioncut shift-subtitles examples/sample.srt shifted-early.vtt --offset -0.5
+```
+
+如需先查看结果但不写出文件，可加 `--preview-only`；`--cue-range START:END` 可只平移从 1 开始、首尾均包含的序号范围，省略时平移整条字幕轨：
 
 ```bash
 captioncut shift-subtitles examples/sample.srt preview.srt --offset 0.25 --cue-range 2:3 --preview-only
 captioncut shift-subtitles examples/sample.srt shifted.srt --offset 0.25 --cue-range 2:3
 ```
 
-输入和输出扩展名须为 `.srt` 或 `.vtt`，输出不能覆盖输入；范围末尾不能超过文件中的字幕条数。提前后若字幕跨过 0 秒，导出时起点会截到 0 秒；完全落在 0 秒之前的条目不会写入。
+范围末尾不能超过文件中的字幕条数。提前后若字幕跨过 0 秒，导出时起点会截到 0 秒；完全落在 0 秒之前的条目会被省略。若省略后没有任何可写字幕，命令会报错。
 
 其他命令行字幕处理也可直接读取 `.vtt`。字幕输出格式根据输出文件扩展名选择；例如 `preview`、`render`、`replace` 和 `retime` 可使用 VTT 输入，`render` 用 `.vtt` 结尾的 `--subtitle-output` 导出裁剪并校正时间后的 VTT：
 
@@ -149,7 +158,7 @@ captioncut serve --workspace ./captioncut-workspace
 
 ## 字幕偏移、预览与完整导出
 
-“整体偏移（秒）”和命令行 `--offset` 的单位都是秒，可输入到毫秒精度，例如 `0.001` 秒等于 `1` 毫秒。正值让字幕延后，负值让字幕提前，`0` 表示不调整。在网页中修改“整体偏移（秒）”后，播放器中的字幕会立即更新，项目也会自动保存。导出时偏移后的字幕不能超出源视频时长。下例先预览延后和提前的效果，再将偏移改为 0.1 秒重新生成预览并导出校正后的 SRT 和完整视频。
+“整体偏移（秒）”和命令行 `--offset` 的单位都是秒，可输入到毫秒精度，例如 `0.001` 秒等于 `1` 毫秒。正值让字幕延后，负值让字幕提前，`0` 表示不调整。网页用法：启动 `captioncut serve`，导入视频和主字幕 SRT 或 WebVTT，在“整体偏移（秒）”输入 `0.5` 可将当前预览与导出字幕整体延后半秒，输入 `-0.5` 则提前半秒；也可点击旁边的毫秒按钮微调。播放器会立即更新，状态提示会显示跨过 0 秒而被截到 0 的条数，以及完全提前到 0 秒之前而被移除的条数。需要导出字幕时，在“导出格式”选择 SRT 或 WebVTT，再点击字幕导出按钮；下载文件采用偏移后的时间，导入的源文件不变。选择偏移后的字幕导出视频时，其时间不得超出源视频时长。下例先预览延后和提前的效果，再将偏移改为 0.1 秒重新生成预览并导出校正后的 SRT 和完整视频。
 
 Linux 或 macOS 在新的终端中运行时，先回到仓库根目录并激活虚拟环境。以下命令可连续复制执行，工作文件保存在用户缓存目录中：
 

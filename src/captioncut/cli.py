@@ -1161,9 +1161,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     shift_subtitles = commands.add_parser(
         "shift-subtitles",
-        help="预览并平移 SRT 或 WebVTT 字幕时间轴",
+        help="预览并整体平移 SRT 或 WebVTT 字幕时间轴",
         description=(
-            "逐条显示平移前后的字幕时间；正常运行时写入指定输出文件，"
+            "按相同秒数整体平移全部字幕，并逐条显示调整前后的时间；"
+            "--offset 正数表示延后、负数表示提前。正常运行时写入指定输出文件，"
             "使用 --preview-only 时只显示预览。"
         ),
     )
