@@ -95,6 +95,20 @@ Get-Content (Join-Path $convertDir "sample-round-trip.srt") -TotalCount 12
 python scripts/smoke_subtitle_format_convert.py
 ```
 
+## 字幕质量检查
+
+使用 `lint --quality` 检查 SRT 或 WebVTT。此模式只读取输入文件，不会改写字幕；默认报告超过 3 秒的字幕空档、时间重叠，以及超过每秒 20 个字符的阅读速度，并显示相关字幕序号和时间范围：
+
+```bash
+captioncut lint examples/sample.srt --quality
+```
+
+也可运行冒烟脚本验证命令能够定位断档、重叠和过快阅读，并确认源字幕字节保持不变。脚本在系统临时目录中生成输入文件，不会在仓库留下临时产物：
+
+```bash
+python scripts/smoke_subtitle_quality_report.py
+```
+
 ## 平移字幕时间轴
 
 `shift-subtitles` 可批量平移一条字幕轨中的全部条目，也可指定序号范围；每次运行都会逐条显示调整前后的时间。`--offset` 以秒设置整体偏移，正数延后、负数提前；也可用 `--delay-ms` 或 `--advance-ms` 以毫秒指定，三者互斥。`--preview-only` 只预览、不写文件。输入输出扩展名决定读取和导出格式，支持 `.srt` 与 `.vtt`，因此也能在平移时转换格式；输出不能覆盖输入。

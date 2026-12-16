@@ -10,6 +10,7 @@ import re
 import secrets
 import tempfile
 import threading
+from dataclasses import asdict
 from collections.abc import Mapping
 from email.parser import BytesParser
 from email.policy import default
@@ -50,6 +51,7 @@ from ..subtitle_chapters import (
     normalize_segments,
 )
 from ..subtitle_styles import DEFAULT_STYLE, normalize_style
+from ..subtitle_quality import check_subtitle_quality
 from ..subtitle_translation import LANGUAGES, translate_cues
 from ..subtitles import (
     SubtitleCue,
@@ -1012,10 +1014,22 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         raise ValueError(
                             f"{format_label} 文件中没有可用字幕内容，请检查字幕时间范围和文本"
                         )
+                    quality_issues = []
+                    for issue in check_subtitle_quality(cues):
+                        item = asdict(issue)
+                        cue = cues[issue.cue_index - 1]
+                        item["cue_start"] = cue.start
+                        item["cue_end"] = cue.end
+                        if issue.related_cue_index is not None:
+                            related_cue = cues[issue.related_cue_index - 1]
+                            item["related_cue_start"] = related_cue.start
+                            item["related_cue_end"] = related_cue.end
+                        quality_issues.append(item)
                     self._json({
                         "name": original_name,
                         "format": selected_format,
                         "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
+                        "quality": {"issue_count": len(quality_issues), "issues": quality_issues},
                     })
                     return
 

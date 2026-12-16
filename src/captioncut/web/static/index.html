@@ -182,6 +182,15 @@
     .bilingual-times { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
     .bilingual-times input { width:100%; min-width:0; }
     .bilingual-match { grid-column:1 / -1; color:var(--muted); font-size:12px; }
+    .quality-reports { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:10px; padding:12px; border-bottom:1px solid var(--line); background:#fbfcfb; }
+    .quality-report { display:grid; align-content:start; gap:6px; min-width:0; }
+    .quality-report h3 { margin:0; font-size:14px; }
+    .quality-report-summary,.quality-report-empty { margin:0; color:var(--muted); font-size:12px; }
+    .quality-issue-list { display:grid; gap:5px; }
+    .quality-issue { display:grid; gap:3px; width:100%; min-height:0; padding:7px 9px; text-align:left; font-size:12px; }
+    .quality-issue strong { color:#8a4d00; }
+    .quality-issue span { color:var(--muted); }
+    .segment.is-quality-highlight,.bilingual-row.is-quality-highlight { background:#fff0cf; box-shadow:inset 4px 0 #d28a16; }
     .translation-panel { display:grid; gap:10px; margin:12px; padding:12px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
     .translation-panel h3 { margin:0; font-size:15px; }
     .translation-fields { display:flex; flex-wrap:wrap; align-items:end; gap:10px; }
@@ -713,6 +722,10 @@
             <div id="quoteClipResults" class="quote-clip-results" aria-live="polite"></div>
           </div>
         </section>
+        <section id="qualityReports" class="quality-reports" aria-label="字幕质量报告" hidden>
+          <div id="primaryQualityReport" class="quality-report"></div>
+          <div id="secondaryQualityReport" class="quality-report"></div>
+        </section>
         <div id="segments" class="segment-list"><div class="empty">导入 SRT / WebVTT 或定位播放位置后新增字幕。</div></div>
       </div>
     </section>
@@ -739,6 +752,9 @@
     const video = document.querySelector('#video');
     const status = document.querySelector('#status');
     const captionPreview = document.querySelector('#captionPreview');
+    const qualityReportPanel = document.querySelector('#qualityReports');
+    const primaryQualityReport = document.querySelector('#primaryQualityReport');
+    const secondaryQualityReport = document.querySelector('#secondaryQualityReport');
     const addCueButton = document.querySelector('#addCue');
     const exportSrtButton = document.querySelector('#exportSrt');
     const subtitleExportFormat = document.querySelector('#subtitleExportFormat');
@@ -854,6 +870,8 @@
     const projectSelect = document.querySelector('#projectSelect');
     let videoName = '';
     let segments = [];
+    let subtitleQuality = { primary: null, secondary: null };
+    let qualityHighlightTimer = 0;
     let retimePreview = null;
     let retimeUndoSegments = null;
     let secondarySegments = [];
@@ -933,6 +951,101 @@
     function reportTranslation(message, error = false) {
       translationStatus.textContent = message;
       translationStatus.classList.toggle('error', error);
+    }
+
+    function qualityTimeRange(start, end) {
+      const first = Number(start);
+      const last = Number(end);
+      return Number.isFinite(first) && Number.isFinite(last)
+        ? `${first.toFixed(2)}–${last.toFixed(2)} 秒`
+        : '时间未知';
+    }
+
+    function renderQualityTrackReport(container, label, quality, track) {
+      container.replaceChildren();
+      if (!quality) return;
+
+      const heading = document.createElement('h3');
+      heading.textContent = `${label}质量检查`;
+      const issues = Array.isArray(quality.issues) ? quality.issues : [];
+      const issueCount = Number(quality.issue_count ?? issues.length);
+      const summary = document.createElement('p');
+      summary.className = 'quality-report-summary';
+      summary.textContent = `发现 ${issueCount} 项；仅供参考，不会修改字幕或阻止导出。`;
+      container.append(heading, summary);
+
+      if (!issues.length) {
+        const empty = document.createElement('p');
+        empty.className = 'quality-report-empty';
+        empty.textContent = '未发现明显空档、重叠或阅读速度过快。';
+        container.append(empty);
+        return;
+      }
+
+      const typeLabels = { gap: '字幕空档', overlap: '字幕重叠', reading_speed: '阅读速度' };
+      const issueList = document.createElement('div');
+      issueList.className = 'quality-issue-list';
+      issues.forEach(issue => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'quality-issue';
+        const title = document.createElement('strong');
+        title.textContent = `${typeLabels[issue.kind] || '质量问题'} · 第 ${issue.cue_index} 条 · ${qualityTimeRange(issue.cue_start, issue.cue_end)}`;
+        const detail = document.createElement('span');
+        detail.textContent = issue.related_cue_index == null
+          ? issue.message
+          : `关联第 ${issue.related_cue_index} 条（${qualityTimeRange(issue.related_cue_start, issue.related_cue_end)}）；${issue.message}`;
+        button.append(title, detail);
+        button.addEventListener('click', () => seekQualityIssue(track, issue));
+        issueList.append(button);
+      });
+      container.append(issueList);
+    }
+
+    function renderQualityReports() {
+      renderQualityTrackReport(primaryQualityReport, '主字幕', subtitleQuality.primary, 'primary');
+      renderQualityTrackReport(secondaryQualityReport, '第二语言', subtitleQuality.secondary, 'secondary');
+      qualityReportPanel.hidden = !subtitleQuality.primary && !subtitleQuality.secondary;
+    }
+
+    function clearQualityHighlight() {
+      window.clearTimeout(qualityHighlightTimer);
+      document.querySelectorAll('.is-quality-highlight').forEach(row => row.classList.remove('is-quality-highlight'));
+    }
+
+    function clearQualityReports() {
+      clearQualityHighlight();
+      subtitleQuality = { primary: null, secondary: null };
+      renderQualityReports();
+    }
+
+    function setQualityReport(track, quality) {
+      clearQualityHighlight();
+      subtitleQuality[track] = quality || null;
+      renderQualityReports();
+    }
+
+    function clearQualityReport(track) {
+      setQualityReport(track, null);
+    }
+
+    function seekQualityIssue(track, issue) {
+      clearQualityHighlight();
+      const cueIndices = new Set([Number(issue.cue_index) - 1]);
+      if (issue.related_cue_index != null) cueIndices.add(Number(issue.related_cue_index) - 1);
+      const rows = [...cueIndices].map(index => {
+        const selector = track === 'secondary'
+          ? `.bilingual-row[data-secondary-index="${index}"]`
+          : `.segment[data-index="${index}"]`;
+        return list.querySelector(selector);
+      }).filter(Boolean);
+      rows.forEach(row => row.classList.add('is-quality-highlight'));
+      rows[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const issueStart = Number(issue.start);
+      if (Number.isFinite(issueStart)) video.currentTime = Math.max(0, issueStart + offsetValue());
+      qualityHighlightTimer = window.setTimeout(() => {
+        document.querySelectorAll('.is-quality-highlight').forEach(row => row.classList.remove('is-quality-highlight'));
+      }, 2200);
     }
 
     function updateTranslationControls() {
@@ -1015,6 +1128,7 @@
           throw new Error('翻译服务返回了无效字幕，现有字幕保持不变。');
         }
         ++alignmentRequestToken;
+        clearQualityReport('secondary');
         secondarySegments = result.secondary_segments;
         subtitlePairs = result.pairs;
         subtitleMode.value = 'bilingual';
@@ -1431,6 +1545,7 @@
         });
         if (token !== replacementPreviewToken) return;
         segments = result.segments;
+        if (result.applied.length) clearQualityReport('primary');
         render();
         scheduleProjectSave();
         report(`已替换 ${result.applied.length} 条字幕，修改已同步到视频预览和导出。`);
@@ -2693,6 +2808,7 @@
       }
       const project = await request(`/api/project?video=${encodeURIComponent(videoKey)}`);
       if (token !== projectLoadToken) return;
+      clearQualityReports();
       videoName = project.video;
       clearAudioFadePreview();
       segments = [];
@@ -2973,6 +3089,7 @@
         input.setAttribute('aria-label', `${secondary ? '第二语言' : ''}第 ${index + 1} 条字幕${label}时间（秒）`);
         input.addEventListener('input', () => {
           cue[field] = input.value === '' ? 0 : Number(input.value);
+          clearQualityReport(secondary ? 'secondary' : 'primary');
           if (!secondary) {
             clearReplacePreview(); clearMontageResults(); refreshCaptionSearch(); updateMontageControls();
           }
@@ -2985,6 +3102,7 @@
       text.setAttribute('aria-label', `${secondary ? '第二语言' : ''}第 ${index + 1} 条字幕文本`);
       text.addEventListener('input', () => {
         cue.text = text.value;
+        clearQualityReport(secondary ? 'secondary' : 'primary');
         if (!secondary) {
           clearReplacePreview(); clearMontageResults(); refreshCaptionSearch(); updateExportControls(); updateMontageControls();
         }
@@ -3362,6 +3480,7 @@
       if (!retimePreview) return;
       retimeUndoSegments = segments.map(cue => ({ ...cue }));
       segments = retimePreview.segments;
+      clearQualityReport('primary');
       retimePreview = null;
       retimeTargetA.value = '';
       retimeTargetB.value = '';
@@ -3374,6 +3493,7 @@
       if (!retimeUndoSegments) return;
       segments = retimeUndoSegments;
       retimeUndoSegments = null;
+      clearQualityReport('primary');
       retimePreview = null;
       retimeCueA.value = '';
       retimeCueB.value = '';
@@ -3412,14 +3532,14 @@
           const start = document.createElement('input');
           start.type = 'number'; start.min = '0'; start.step = '0.01'; start.value = Number(segment.start).toFixed(2);
           start.setAttribute('aria-label', `第 ${index + 1} 条字幕开始时间（秒）`);
-          start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updateExportControls(); updatePreview(); scheduleProjectSave(); });
+          start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); clearQualityReport('primary'); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updateExportControls(); updatePreview(); scheduleProjectSave(); });
           const end = document.createElement('input');
           end.type = 'number'; end.min = '0'; end.step = '0.01'; end.value = Number(segment.end).toFixed(2);
           end.setAttribute('aria-label', `第 ${index + 1} 条字幕结束时间（秒）`);
-          end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updateExportControls(); updatePreview(); scheduleProjectSave(); });
+          end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); clearQualityReport('primary'); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updateExportControls(); updatePreview(); scheduleProjectSave(); });
           const text = document.createElement('textarea'); text.value = segment.text;
           text.setAttribute('aria-label', `第 ${index + 1} 条字幕文本`);
-          text.addEventListener('input', () => { segment.text = text.value; clearMontageResults(); clearReplacePreview(); updateExportControls(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
+          text.addEventListener('input', () => { segment.text = text.value; clearQualityReport('primary'); clearMontageResults(); clearReplacePreview(); updateExportControls(); refreshCaptionSearch(); updateMontageControls(); updatePreview(); scheduleProjectSave(); });
           const seek = document.createElement('button'); seek.textContent = '定位预览';
           seek.setAttribute('aria-label', `预览第 ${index + 1} 条字幕对应片段`);
           seek.addEventListener('click', () => {
@@ -3474,6 +3594,7 @@
         if (token !== projectLoadToken) return;
         const project = await request(`/api/project?video=${encodeURIComponent(result.video)}`);
         if (token !== projectLoadToken) return;
+        clearQualityReports();
         videoName = result.video;
         clearAudioFadePreview();
         segments = [];
@@ -3520,6 +3641,7 @@
         const form = new FormData(); form.append('file', file);
         const result = await request('/api/subtitles/import', { method: 'POST', body: form });
         segments = result.segments;
+        setQualityReport('primary', result.quality);
         subtitlePairs = {};
         await alignSubtitleTracks();
         resetChapters();
@@ -3540,6 +3662,7 @@
         const form = new FormData(); form.append('file', file);
         const result = await request('/api/subtitles/import', { method: 'POST', body: form });
         secondarySegments = result.segments;
+        setQualityReport('secondary', result.quality);
         subtitlePairs = {};
         await alignSubtitleTracks();
         subtitleMode.value = 'bilingual';
@@ -3569,6 +3692,7 @@
     addCueButton.addEventListener('click', () => {
       const start = Math.max(0, video.currentTime - offsetValue());
       clearReplacePreview();
+      clearQualityReport('primary');
       segments.push({ start: Number(start.toFixed(2)), end: Number((start + 2).toFixed(2)), text: '' });
       render();
       scheduleProjectSave();

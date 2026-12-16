@@ -204,12 +204,14 @@ jobs:
         run: uv sync --locked --group dev
       - name: 安装浏览器冒烟测试依赖
         run: uv run python -m playwright install --with-deps --only-shell chromium
-      - name: 运行字幕解析与翻译校对回归测试
-        run: uv run pytest -q tests/test_subtitles.py tests/test_subtitles_vtt.py tests/test_subtitle_convert_cli.py tests/test_subtitle_translation*.py tests/test_subtitle_lint.py
+      - name: 运行字幕解析、翻译校对与质量检查回归测试
+        run: uv run pytest -q tests/test_subtitles.py tests/test_subtitles_vtt.py tests/test_subtitle_convert_cli.py tests/test_subtitle_translation*.py tests/test_subtitle_lint.py tests/test_subtitle_quality.py
       - name: 运行双语字幕轨道与命令行回归测试
         run: uv run pytest -q tests/test_bilingual_tracks.py tests/test_bilingual_align_cli.py
       - name: 运行双语字幕编辑器端到端回归测试
         run: uv run pytest -q tests/test_bilingual_web.py
+      - name: 运行字幕质量报告浏览器端到端测试
+        run: uv run pytest -q tests/test_subtitle_quality_browser.py
       - name: 实跑双语字幕对齐、预览与视频导出
         run: uv run python scripts/smoke_bilingual_subtitle.py
       - name: 实跑字幕格式转换
@@ -218,6 +220,8 @@ jobs:
         run: uv run python scripts/smoke_shift_subtitles.py
       - name: 实跑字幕检查命令与报告格式
         run: uv run bash scripts/smoke_subtitle_lint.sh
+      - name: 实跑字幕质量报告与源文件保护
+        run: uv run python scripts/smoke_subtitle_quality_report.py
 
   caption-replace:
     runs-on: ubuntu-latest
