@@ -7,6 +7,7 @@ from captioncut.subtitles import (
     read_srt,
     serialize_srt,
     shift_cues,
+    shift_selected_cues,
     write_srt,
 )
 
@@ -57,6 +58,45 @@ def test_shift_cues_preserves_negative_start_for_cues_crossing_zero():
         SubtitleCue(-0.5, 0.5, "跨过零点"),
         SubtitleCue(0.5, 1.5, "从零点开始"),
     ]
+
+
+def test_shift_selected_cues_shifts_only_selected_and_preserves_source_order():
+    source = [
+        SubtitleCue(1, 2, "第一个"),
+        SubtitleCue(3, 4, "第二个"),
+        SubtitleCue(5, 6, "第三个"),
+    ]
+
+    shifted = shift_selected_cues(source, 2.5, indexes=[2, 0])
+
+    assert shifted == [
+        SubtitleCue(3.5, 4.5, "第一个"),
+        source[1],
+        SubtitleCue(7.5, 8.5, "第三个"),
+    ]
+    assert shifted[1] is source[1]
+
+
+def test_shift_selected_cues_defaults_to_all_and_keeps_pre_zero_cues():
+    source = [SubtitleCue(0.25, 1, "字幕")]
+
+    shifted = shift_selected_cues(source, -2)
+
+    assert shifted == [SubtitleCue(-1.75, -1, "字幕")]
+
+
+@pytest.mark.parametrize(
+    ("indexes", "error"),
+    [([-1], IndexError), ([1], IndexError), ([0, 0], ValueError), ([0.5], TypeError)],
+)
+def test_shift_selected_cues_rejects_invalid_indexes(indexes, error):
+    with pytest.raises(error):
+        shift_selected_cues([SubtitleCue(1, 2, "字幕")], 1, indexes=indexes)
+
+
+def test_shift_selected_cues_rejects_non_finite_offset():
+    with pytest.raises(ValueError, match="有限"):
+        shift_selected_cues([], float("inf"))
 
 
 def test_serialize_srt_trims_crossing_zero_and_drops_pre_zero_cues():

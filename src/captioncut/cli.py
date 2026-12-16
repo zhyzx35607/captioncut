@@ -39,9 +39,14 @@ from .subtitles import (
     SubtitleCue,
     clip_cues,
     convert_subtitle_file,
+    parse_srt,
+    parse_vtt,
     read_srt,
     read_vtt,
+    serialize_srt,
+    serialize_vtt,
     shift_cues,
+    shift_selected_cues,
     write_srt,
     write_vtt,
 )
@@ -112,6 +117,16 @@ def _selected_indexes(value: str) -> tuple[int, ...]:
     return tuple(index - 1 for index in indexes)
 
 
+def _cue_range(value: str) -> tuple[int, int]:
+    match = re.fullmatch(r"(\d+):(\d+)", value)
+    if match is None:
+        raise argparse.ArgumentTypeError("字幕范围格式应为 START:END，例如 2:5")
+    start, end = (int(part) for part in match.groups())
+    if start < 1 or end < start:
+        raise argparse.ArgumentTypeError("字幕范围必须是从 1 开始且结束序号不小于起始序号")
+    return start, end
+
+
 def _non_negative_duration(value: str) -> float:
     try:
         duration = float(value)
@@ -142,8 +157,10 @@ def _non_negative_milliseconds(value: str) -> int:
     return milliseconds
 
 
-def _add_subtitle_offset_options(command: argparse.ArgumentParser) -> None:
-    offset = command.add_mutually_exclusive_group()
+def _add_subtitle_offset_options(
+    command: argparse.ArgumentParser, *, required: bool = False
+) -> None:
+    offset = command.add_mutually_exclusive_group(required=required)
     offset.add_argument(
         "--offset",
         type=_offset,
@@ -852,6 +869,71 @@ def _subtitle_convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _validate_shift_serialization(cues: list[SubtitleCue], suffix: str) -> None:
+    if suffix == ".vtt":
+        serialized = serialize_vtt(cues)
+        restored = parse_vtt(serialized)
+    else:
+        serialized = serialize_srt(cues)
+        restored = parse_srt(serialized)
+
+    expected_cues = [cue for cue in cues if cue.end > 0]
+    if not expected_cues:
+        raise ValueError("字幕偏移后没有可写入的字幕，请减小提前量或调整字幕时间。")
+    if len(restored) != len(expected_cues):
+        raise ValueError("字幕平移结果无法完整序列化，请调整偏移量后重试。")
+    for cue, restored_cue in zip(expected_cues, restored, strict=True):
+        start_ms = max(0, round(cue.start * 1000))
+        end_ms = max(start_ms + 1, round(cue.end * 1000))
+        if (
+            restored_cue.start != start_ms / 1000
+            or restored_cue.end != end_ms / 1000
+            or restored_cue.text != cue.text
+        ):
+            raise ValueError("字幕平移结果的时间码无法正确写入，请调整偏移量后重试。")
+
+
+def _shift_subtitles_cli(args: argparse.Namespace) -> int:
+    source = Path(args.input).expanduser()
+    output = Path(args.output).expanduser()
+    source_suffix = source.suffix.lower()
+    output_suffix = output.suffix.lower()
+    if source_suffix not in {".srt", ".vtt"}:
+        raise ValueError("输入字幕格式仅支持 .srt 和 .vtt 文件。")
+    if output_suffix not in {".srt", ".vtt"}:
+        raise ValueError("输出字幕格式仅支持 .srt 和 .vtt 文件。")
+    if _paths_identify_same_file(source, output):
+        raise ValueError("输出字幕文件不能覆盖输入文件。")
+
+    cues = _read_subtitles(source)
+    if args.cue_range is None:
+        indexes = None
+    else:
+        start, end = args.cue_range
+        if end > len(cues):
+            raise ValueError(f"字幕范围超出文件内容：文件共有 {len(cues)} 条字幕。")
+        indexes = range(start - 1, end)
+
+    offset = _subtitle_offset(args)
+    shifted = shift_selected_cues(cues, offset, indexes=indexes)
+    shifted_indexes = set(range(len(cues))) if indexes is None else set(indexes)
+    print(f"字幕偏移：{offset:+.3f} 秒；共 {len(cues)} 条字幕。")
+    for index, (before, after) in enumerate(zip(cues, shifted, strict=True), 1):
+        state = "平移" if index - 1 in shifted_indexes else "保持不变"
+        print(f"\n第 {index} 条字幕（{state}）")
+        print(f"调整前：{before.start:.3f}–{before.end:.3f} 秒")
+        print(f"调整后：{after.start:.3f}–{after.end:.3f} 秒")
+
+    if args.preview_only:
+        print("仅预览，未写入输出文件。")
+        return 0
+
+    _validate_shift_serialization(shifted, output_suffix)
+    written = _write_subtitles(shifted, output)
+    print(f"字幕平移完成：{written}")
+    return 0
+
+
 def _paths_identify_same_file(left: Path, right: Path) -> bool:
     if left.resolve() == right.resolve():
         return True
@@ -1076,6 +1158,30 @@ def build_parser() -> argparse.ArgumentParser:
         help="输出 .srt 或 .vtt 字幕文件",
     )
     subtitle_convert.set_defaults(run=_subtitle_convert)
+
+    shift_subtitles = commands.add_parser(
+        "shift-subtitles",
+        help="预览并平移 SRT 或 WebVTT 字幕时间轴",
+        description=(
+            "逐条显示平移前后的字幕时间；正常运行时写入指定输出文件，"
+            "使用 --preview-only 时只显示预览。"
+        ),
+    )
+    shift_subtitles.add_argument("input", metavar="输入字幕", help="输入 .srt 或 .vtt 字幕文件")
+    shift_subtitles.add_argument("output", metavar="输出字幕", help="输出 .srt 或 .vtt 字幕文件")
+    _add_subtitle_offset_options(shift_subtitles, required=True)
+    shift_subtitles.add_argument(
+        "--cue-range",
+        type=_cue_range,
+        metavar="START:END",
+        help="只平移指定字幕序号范围（从 1 开始，首尾均包含）；默认平移全部字幕",
+    )
+    shift_subtitles.add_argument(
+        "--preview-only",
+        action="store_true",
+        help="仅显示平移前后时间，不写入输出文件",
+    )
+    shift_subtitles.set_defaults(run=_shift_subtitles_cli)
 
     replace_text = commands.add_parser(
         "replace",

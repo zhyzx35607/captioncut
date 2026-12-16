@@ -95,6 +95,17 @@ Get-Content (Join-Path $convertDir "sample-round-trip.srt") -TotalCount 12
 python scripts/smoke_subtitle_format_convert.py
 ```
 
+## 平移字幕时间轴
+
+`shift-subtitles` 可逐条预览并平移 SRT 或 WebVTT 时间轴；每次运行都会显示字幕调整前后的时间。`--preview-only` 只显示结果，不写入输出文件；去掉该选项则在预览后写入新文件，输入文件保持不变。偏移可用 `--offset` 以秒指定（正数延后、负数提前），也可用 `--delay-ms` 或 `--advance-ms` 以毫秒指定；三者互斥。`--cue-range START:END` 选择从 1 开始、首尾均包含的字幕序号范围；省略时平移整条字幕轨。
+
+```bash
+captioncut shift-subtitles examples/sample.srt preview.srt --offset 0.25 --cue-range 2:3 --preview-only
+captioncut shift-subtitles examples/sample.srt shifted.srt --offset 0.25 --cue-range 2:3
+```
+
+输入和输出扩展名须为 `.srt` 或 `.vtt`，输出不能覆盖输入；范围末尾不能超过文件中的字幕条数。提前后若字幕跨过 0 秒，导出时起点会截到 0 秒；完全落在 0 秒之前的条目不会写入。
+
 其他命令行字幕处理也可直接读取 `.vtt`。字幕输出格式根据输出文件扩展名选择；例如 `preview`、`render`、`replace` 和 `retime` 可使用 VTT 输入，`render` 用 `.vtt` 结尾的 `--subtitle-output` 导出裁剪并校正时间后的 VTT：
 
 ```bash

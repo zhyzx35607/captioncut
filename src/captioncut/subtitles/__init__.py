@@ -7,6 +7,7 @@ from .srt import (
     read_srt,
     serialize_srt,
     shift_cues,
+    shift_selected_cues,
     update_cue,
     write_srt,
 )
@@ -24,6 +25,7 @@ __all__ = [
     "serialize_srt",
     "serialize_vtt",
     "shift_cues",
+    "shift_selected_cues",
     "update_cue",
     "write_srt",
     "write_vtt",

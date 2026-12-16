@@ -27,6 +27,33 @@ def _convert(source: Path, target: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _shift(
+    source: Path, target: Path, *options: str
+) -> subprocess.CompletedProcess[str]:
+    environment = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(
+            part for part in (str(ROOT / "src"), os.environ.get("PYTHONPATH", "")) if part
+        ),
+    }
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "captioncut",
+            "shift-subtitles",
+            str(source),
+            str(target),
+            *options,
+        ],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        env=environment,
+        check=False,
+    )
+
+
 @pytest.mark.parametrize(
     ("source_name", "source_text", "target_name", "expected_text"),
     [
@@ -93,4 +120,92 @@ def test_subtitle_convert_cli_rejects_source_overwrite_without_changing_source(
 
     assert result.returncode == 1
     assert "输出字幕文件不能覆盖输入文件" in result.stderr
+    assert source.read_text(encoding="utf-8") == source_text
+
+
+SOURCE_SRT = (
+    "1\n00:00:01,000 --> 00:00:02,000\n第一条\n\n"
+    "2\n00:00:03,000 --> 00:00:04,000\n第二条\n\n"
+    "3\n00:00:05,000 --> 00:00:06,000\n第三条\n"
+)
+
+
+def test_shift_subtitles_cli_preview_only_reports_each_cue_without_writing(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "captions.srt"
+    target = tmp_path / "preview.srt"
+    source.write_text(SOURCE_SRT, encoding="utf-8")
+
+    result = _shift(source, target, "--delay-ms", "250", "--cue-range", "2:2", "--preview-only")
+
+    assert result.returncode == 0, result.stderr
+    assert "第 1 条字幕（保持不变）" in result.stdout
+    assert "调整前：1.000–2.000 秒\n调整后：1.000–2.000 秒" in result.stdout
+    assert "第 2 条字幕（平移）" in result.stdout
+    assert "调整前：3.000–4.000 秒\n调整后：3.250–4.250 秒" in result.stdout
+    assert "第 3 条字幕（保持不变）" in result.stdout
+    assert "调整前：5.000–6.000 秒\n调整后：5.000–6.000 秒" in result.stdout
+    assert "仅预览，未写入" in result.stdout
+    assert not target.exists()
+    assert source.read_text(encoding="utf-8") == SOURCE_SRT
+
+
+def test_shift_subtitles_cli_exports_selected_range_and_preserves_other_cues(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "captions.srt"
+    target = tmp_path / "shifted.srt"
+    source.write_text(SOURCE_SRT, encoding="utf-8")
+
+    result = _shift(source, target, "--advance-ms", "500", "--cue-range", "2:2")
+
+    assert result.returncode == 0, result.stderr
+    assert "字幕平移完成" in result.stdout
+    assert target.read_text(encoding="utf-8") == (
+        "1\n00:00:01,000 --> 00:00:02,000\n第一条\n\n"
+        "2\n00:00:02,500 --> 00:00:03,500\n第二条\n\n"
+        "3\n00:00:05,000 --> 00:00:06,000\n第三条\n"
+    )
+    assert source.read_text(encoding="utf-8") == SOURCE_SRT
+
+
+def test_shift_subtitles_cli_rejects_range_beyond_cue_count(tmp_path: Path) -> None:
+    source = tmp_path / "captions.srt"
+    target = tmp_path / "shifted.srt"
+    source.write_text(SOURCE_SRT, encoding="utf-8")
+
+    result = _shift(source, target, "--offset", "1", "--cue-range", "2:4")
+
+    assert result.returncode == 1
+    assert "字幕范围超出文件内容" in result.stderr
+    assert not target.exists()
+    assert source.read_text(encoding="utf-8") == SOURCE_SRT
+
+
+def test_shift_subtitles_cli_rejects_output_alias_of_input(tmp_path: Path) -> None:
+    source = tmp_path / "captions.srt"
+    output_alias = tmp_path / "captions.vtt"
+    source.write_text(SOURCE_SRT, encoding="utf-8")
+    output_alias.symlink_to(source)
+
+    result = _shift(source, output_alias, "--offset", "1")
+
+    assert result.returncode == 1
+    assert "输出字幕文件不能覆盖输入文件" in result.stderr
+    assert source.read_text(encoding="utf-8") == SOURCE_SRT
+
+
+def test_shift_subtitles_cli_supports_webvtt(tmp_path: Path) -> None:
+    source = tmp_path / "captions.vtt"
+    target = tmp_path / "shifted.vtt"
+    source_text = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n"
+    source.write_text(source_text, encoding="utf-8")
+
+    result = _shift(source, target, "--delay-ms", "250")
+
+    assert result.returncode == 0, result.stderr
+    assert target.read_text(encoding="utf-8") == (
+        "WEBVTT\n\n00:00:01.250 --> 00:00:02.250\nHello\n"
+    )
     assert source.read_text(encoding="utf-8") == source_text
