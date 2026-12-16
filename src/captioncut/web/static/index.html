@@ -3330,9 +3330,12 @@
         updateExportControls();
         return;
       }
+      const exceedsVideoDuration = Number.isFinite(videoDuration)
+        && mapped.some(cue => cue && cue.end > videoDuration);
       retimePreview = {
         segments: mapped.filter(Boolean),
-        sourceIndices: mapped.flatMap((cue, index) => cue ? [index] : [])
+        sourceIndices: mapped.flatMap((cue, index) => cue ? [index] : []),
+        canApply: !exceedsVideoDuration && mapped.some(Boolean)
       };
 
       const table = document.createElement('table');
@@ -3366,10 +3369,15 @@
       table.append(head, body);
       retimeComparison.append(table);
       retimeComparison.hidden = false;
-      retimeStatus.textContent = retimePreview.segments.length
-        ? `预览已就绪：全轨线性倍率 ${scale.toFixed(4)}，共保留 ${retimePreview.segments.length} 条字幕。确认前不会修改原字幕。`
-        : '无法形成有效的正向时间映射，请检查并修改两处锚点。';
-      retimeApplyButton.disabled = retimePreview.segments.length === 0;
+      if (exceedsVideoDuration) {
+        retimeStatus.textContent = `校正后的字幕超出视频时长（${videoDuration.toFixed(2)} 秒），请修改两处锚点后再应用。`;
+        retimeApplyButton.disabled = true;
+      } else {
+        retimeStatus.textContent = retimePreview.segments.length
+          ? `预览已就绪：全轨线性倍率 ${scale.toFixed(4)}，共保留 ${retimePreview.segments.length} 条字幕。确认前不会修改原字幕。`
+          : '无法形成有效的正向时间映射，请检查并修改两处锚点。';
+        retimeApplyButton.disabled = !retimePreview.canApply;
+      }
       updateExportControls();
     }
 
@@ -3386,7 +3394,7 @@
       updateRetimingPreview();
     });
     retimeApplyButton.addEventListener('click', () => {
-      if (!retimePreview) return;
+      if (!retimePreview?.canApply) return;
       retimeUndoSegments = segments.map(cue => ({ ...cue }));
       segments = retimePreview.segments;
       retimePreview = null;

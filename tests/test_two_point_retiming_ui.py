@@ -77,6 +77,13 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                 page.locator("#retimeTargetA").fill("3")
                 video_duration = page.locator("#video").evaluate("video => video.duration")
                 assert video_duration > 15
+                page.locator("#retimeTargetB").fill(str(video_duration - 0.5))
+                assert "校正后的字幕超出视频时长" in page.locator("#retimeStatus").inner_text()
+                assert not page.locator("#retimeComparison").is_hidden()
+                assert page.locator("#retimeComparison tbody tr").count() == 7
+                assert page.locator("#retimeApply").is_disabled()
+                assert page.locator("#exportSrt").is_disabled()
+
                 page.locator("#retimeTargetB").fill(str(video_duration + 1))
                 assert page.locator("#retimeStatus").inner_text() == (
                     f"实际时间不能超过视频时长（{video_duration:.2f} 秒）。"
