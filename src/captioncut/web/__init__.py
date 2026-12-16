@@ -1400,7 +1400,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         track = _bilingual_track(data)
                         mode = data.get("subtitle_mode", "bilingual")
                         cues = track.visible_cues(mode)
-                        if mode == "bilingual":
+                        if mode == "bilingual" and track.secondary:
                             conflicts = _bilingual_conflicts(data, track)
                             if conflicts:
                                 self._json({
