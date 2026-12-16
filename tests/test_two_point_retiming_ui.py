@@ -75,6 +75,15 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                     option = page.locator(f"{selector} option").filter(has_text=dialogue).first
                     page.locator(selector).select_option(option.get_attribute("value"))
                 page.locator("#retimeTargetA").fill("3")
+                video_duration = page.locator("#video").evaluate("video => video.duration")
+                assert video_duration > 15
+                page.locator("#retimeTargetB").fill(str(video_duration + 1))
+                assert page.locator("#retimeStatus").inner_text() == (
+                    f"实际时间不能超过视频时长（{video_duration:.2f} 秒）。"
+                )
+                assert page.locator("#retimeComparison").is_hidden()
+                assert page.locator("#retimeApply").is_disabled()
+
                 page.locator("#retimeTargetB").fill("15")
 
                 comparison = page.locator("#retimeComparison")

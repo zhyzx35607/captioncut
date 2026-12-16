@@ -3279,9 +3279,9 @@
       const indexA = retimeCueA.value === '' ? -1 : Number(retimeCueA.value);
       const indexB = retimeCueB.value === '' ? -1 : Number(retimeCueB.value);
       if (indexA < 0 || indexB < 0 || retimeTargetA.value === '' || retimeTargetB.value === '') {
-        retimeStatus.textContent = segments.length
-          ? '导入字幕后选择两句对白，并录入它们在视频中的实际时间。'
-          : '导入字幕后选择两句对白，并录入它们在视频中的实际时间。';
+        retimeStatus.textContent = segments.length >= 2
+          ? '请选择两句对白，并录入它们在视频中的实际时间。'
+          : '导入至少两句字幕后，可选择对白并录入它们在视频中的实际时间。';
         updateExportControls();
         return;
       }
@@ -3292,6 +3292,13 @@
       const sourceB = Number(cueB?.start);
       const targetA = Number(retimeTargetA.value);
       const targetB = Number(retimeTargetB.value);
+      const videoDuration = Number(video.duration);
+      if (Number.isFinite(videoDuration) && videoDuration >= 0
+          && [targetA, targetB].some(target => Number.isFinite(target) && target > videoDuration)) {
+        retimeStatus.textContent = `实际时间不能超过视频时长（${videoDuration.toFixed(2)} 秒）。`;
+        updateExportControls();
+        return;
+      }
       if (!cueA || !cueB || indexA === indexB || ![sourceA, sourceB, targetA, targetB].every(Number.isFinite)
           || sourceA < 0 || sourceB <= sourceA || targetA < 0 || targetB <= targetA) {
         retimeStatus.textContent = '请选取时间递增的两句对白，并填写递增且不小于 0 的实际时间。';
@@ -3300,11 +3307,29 @@
       }
 
       const scale = (targetB - targetA) / (sourceB - sourceA);
+      if (!Number.isFinite(scale) || scale <= 0) {
+        retimeStatus.textContent = '无法形成有效的正向时间映射，请检查并修改两处锚点。';
+        updateExportControls();
+        return;
+      }
+      const mapTime = sourceTime => sourceTime === sourceA
+        ? targetA
+        : sourceTime === sourceB
+          ? targetB
+          : targetA + (sourceTime - sourceA) * scale;
       const mapped = segments.map((cue, index) => {
-        const start = targetA + (Number(cue.start) - sourceA) * scale;
-        const end = targetA + (Number(cue.end) - sourceA) * scale;
-        return end <= 0 ? null : { ...cue, start: Math.max(0, start), end };
+        const start = mapTime(Number(cue.start));
+        const end = mapTime(Number(cue.end));
+        if (!Number.isFinite(start) || !Number.isFinite(end)) return undefined;
+        if (end <= 0) return null;
+        if (end <= Math.max(0, start)) return undefined;
+        return { ...cue, start: Math.max(0, start), end };
       });
+      if (mapped.some(cue => cue === undefined)) {
+        retimeStatus.textContent = '无法形成有效的正向时间映射，请检查并修改两处锚点。';
+        updateExportControls();
+        return;
+      }
       retimePreview = {
         segments: mapped.filter(Boolean),
         sourceIndices: mapped.flatMap((cue, index) => cue ? [index] : [])
@@ -3341,7 +3366,9 @@
       table.append(head, body);
       retimeComparison.append(table);
       retimeComparison.hidden = false;
-      retimeStatus.textContent = `预览已就绪：全轨线性倍率 ${scale.toFixed(4)}，共保留 ${retimePreview.segments.length} 条字幕。确认前不会修改原字幕。`;
+      retimeStatus.textContent = retimePreview.segments.length
+        ? `预览已就绪：全轨线性倍率 ${scale.toFixed(4)}，共保留 ${retimePreview.segments.length} 条字幕。确认前不会修改原字幕。`
+        : '无法形成有效的正向时间映射，请检查并修改两处锚点。';
       retimeApplyButton.disabled = retimePreview.segments.length === 0;
       updateExportControls();
     }

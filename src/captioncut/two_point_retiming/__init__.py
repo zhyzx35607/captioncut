@@ -28,6 +28,9 @@ class TwoPointMapping:
             raise ValueError("字幕对齐点必须按时间递增，且原时间不能小于 0。")
         if target_a < 0 or target_b <= target_a:
             raise ValueError("视频对齐点必须按时间递增，且目标时间不能小于 0。")
+        scale = (target_b - target_a) / (source_b - source_a)
+        if not math.isfinite(scale) or scale <= 0:
+            raise ValueError("双点对齐倍率必须是有限正数。")
         object.__setattr__(self, "source_a", source_a)
         object.__setattr__(self, "target_a", target_a)
         object.__setattr__(self, "source_b", source_b)
@@ -43,7 +46,15 @@ class TwoPointMapping:
         source_time = float(source_time)
         if not math.isfinite(source_time):
             raise ValueError("字幕时间必须是有限数值。")
-        return self.target_a + (source_time - self.source_a) * self.scale
+        if source_time == self.source_a:
+            return self.target_a
+        if source_time == self.source_b:
+            return self.target_b
+
+        mapped_time = self.target_a + (source_time - self.source_a) * self.scale
+        if not math.isfinite(mapped_time):
+            raise ValueError("映射后的字幕时间超出有限数值范围。")
+        return mapped_time
 
 
 def apply_two_point_retiming(

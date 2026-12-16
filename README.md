@@ -262,28 +262,71 @@ captioncut serve
 
 ## 校准越播越偏的字幕
 
-当字幕开头能对上、后半段逐渐落后或超前时，导入视频和 SRT，在“**双点校正字幕漂移**”面板中选择开头和结尾的两句对白。每个锚点的原字幕时间取所选字幕的开始时间；分别填写它们在视频中的实际时间（秒），也可点击“取当前播放位置”填入播放器时间。选择对白或编辑目标时间后，校准预览会自动更新并显示整条字幕轨调整前后的时间对照。检查无误后点击“确认应用这条预览”；如需回退，点击“撤销校正并恢复原时间”。随后可导出 SRT 或带字幕视频。校准只作用于当前项目，不会改写导入的 SRT 文件。
+### 适用场景
 
-两个锚点之间使用线性映射，锚点之外也沿用同一映射外推。原字幕时间和目标视频时间都必须非负且严格递增。映射后，开始时间小于 0 的字幕会从 0 秒开始；结束时间小于或等于 0 的字幕会被移除。两个锚点偏移量相同时，双点映射等价于整轨平移。
+适合字幕与视频之间的时间差会随播放进度逐渐变化的情况，例如开头大致对齐、后半段逐渐提前或落后。双点校准会根据两个位置的时间差，对整条字幕轨做线性调整。若整条字幕始终只差相同的固定秒数，可直接使用网页的“整体偏移”或命令行 `shift-subtitles`。
 
-仓库提供一段 22 秒原创短片和一份人为漂移的 SRT，可直接复现。生成样片并启动网页：
+### 选择两个锚点
+
+- 选择两句容易辨认、能在视频中准确定位的对白，尽量拉开时间距离。较长的间隔有助于根据首尾差异估算整段漂移。
+- A 点选较早的对白，B 点选较晚的对白。原字幕时间取对应字幕条目的开始时间；视频目标时间填写这句对白在视频中对应的实际时间。
+- 播放到对白开始处时暂停，读取播放器时间，或点击“取当前播放位置”填入。确认 A、B 两点的原字幕时间和视频目标时间都按先后递增。
+- 对照预览中的整轨时间变化，确认对白和其他字幕都对齐后再应用。选择或时间变化会自动更新预览，可撤销应用并恢复原时间。
+
+两个锚点之间使用线性映射，锚点之外也按同一关系外推。原字幕时间与视频目标时间均须非负且严格递增。映射后，开始时间小于 0 的字幕会从 0 秒开始，结束时间小于或等于 0 的条目会被移除。两个锚点的偏移量相同时，双点校准等价于整轨平移。
+
+### 网页操作
+
+在仓库根目录、虚拟环境已激活的终端中启动本地网页：
 
 ```bash
-python3 examples/two_point_retiming/generate_sample.py
-captioncut serve
+captioncut serve --workspace ./captioncut-workspace
 ```
 
-导入 `examples/two_point_retiming/原创夜航短片.mp4` 和 `examples/two_point_retiming/人为漂移字幕.srt`。将原字幕第 2 秒对齐到视频第 3 秒，再将原字幕第 12 秒对齐到视频第 15 秒。预览应显示原第 7 秒的字幕标记移到第 9 秒。试用撤销后可确认标记恢复到第 7 秒，再应用调整并导出 SRT 检查时间戳。
+在浏览器打开终端显示的本地地址，导入视频和主字幕 SRT 或 VTT。在“**双点校正字幕漂移**”面板中选择开头和结尾的对白，填写各自的视频实际时间（秒），检查自动生成的整轨时间对照预览，再点击“确认应用这条预览”。完成后可导出 SRT 或带字幕视频；校准只作用于当前项目，不会改写导入的字幕文件。按 `Ctrl-C` 停止服务。
 
-也可用命令行生成校准后的 SRT。参数单位均为秒，输入与输出路径应不同：
+### 可复制运行的样例
+
+仓库提供 22 秒原创短片和人为漂移的 SRT。Linux 用户可在临时目录生成素材、用命令行校准并启动网页：
+
+```bash
+DEMO_DIR="${TMPDIR:-/tmp}/captioncut-two-point-demo"
+mkdir -p "$DEMO_DIR"
+python3 examples/two_point_retiming/generate_sample.py --output-dir "$DEMO_DIR"
+
+captioncut retime "$DEMO_DIR/人为漂移字幕.srt" \
+  --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
+  --output "$DEMO_DIR/校准后的字幕.srt"
+
+captioncut serve --workspace "$DEMO_DIR/workspace"
+```
+
+Windows PowerShell 可直接校准仓库中的漂移 SRT 并启动网页：
+
+```powershell
+$demoDir = Join-Path $env:TEMP "CaptionCut\TwoPointDemo"
+New-Item -ItemType Directory -Force -Path $demoDir | Out-Null
+
+captioncut retime "examples/two_point_retiming/人为漂移字幕.srt" `
+  --source-a 2 --target-a 3 --source-b 12 --target-b 15 `
+  --output (Join-Path $demoDir "校准后的字幕.srt")
+
+captioncut serve --workspace (Join-Path $demoDir "workspace")
+```
+
+Linux 样例中，在浏览器导入生成的 `原创夜航短片.mp4` 和 `人为漂移字幕.srt`，将原字幕第 2 秒对齐到视频第 3 秒，再将原字幕第 12 秒对齐到视频第 15 秒。预览会显示原第 7 秒字幕移到第 9 秒。可以先应用并撤销，检查时间恢复后再重新应用并导出。Windows 用户启动网页后，可导入自己的视频和仓库中的漂移 SRT 进行校准。
+
+### 命令行
+
+`retime` 按两个锚点的时间差线性调整整条字幕轨。四个参数的单位都是秒，输入支持 SRT 和 VTT，输出格式由输出扩展名决定；输入和输出路径必须不同。上面的样例会生成新的 `校准后的字幕.srt`，不会覆盖原文件。只用 CLI 校准时，也可以直接运行：
 
 ```bash
 captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
   --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
-  -o /tmp/校准后的字幕.srt
+  --output /tmp/校准后的字幕.srt
 ```
 
-比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，就会将全轨字幕统一延后 1 秒。
+例如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，两个锚点的偏移量都是 1 秒，整轨字幕就会统一延后 1 秒。
 
 ## 翻译字幕并预览双语效果
 

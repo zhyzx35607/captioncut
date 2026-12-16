@@ -1,3 +1,7 @@
+import sys
+
+import pytest
+
 from captioncut.subtitles import SubtitleCue, read_srt
 from captioncut.two_point_retiming import (
     TwoPointMapping,
@@ -37,6 +41,32 @@ def test_equal_offsets_produce_an_overall_shift():
     assert apply_two_point_retiming([SubtitleCue(7, 8, "字幕")], 2, 4, 12, 14) == [
         SubtitleCue(9, 10, "字幕")
     ]
+
+
+def test_anchor_times_map_exactly_to_their_targets():
+    mapping = TwoPointMapping(0, 0, 0.1, 1.7)
+
+    assert mapping.map_time(mapping.source_a) == mapping.target_a
+    assert mapping.map_time(mapping.source_b) == mapping.target_b
+
+
+@pytest.mark.parametrize(
+    ("source_b", "target_b"),
+    [
+        (5e-324, 1e308),  # The slope overflows to infinity.
+        (1e308, 5e-324),  # The positive slope underflows to zero.
+    ],
+)
+def test_mapping_rejects_unrepresentable_slope(source_b, target_b):
+    with pytest.raises(ValueError, match="倍率"):
+        TwoPointMapping(0, 0, source_b, target_b)
+
+
+def test_mapping_rejects_non_finite_result_for_finite_source_time():
+    mapping = TwoPointMapping(0, 0, 2, 3)
+
+    with pytest.raises(ValueError, match="有限数值范围"):
+        mapping.map_time(sys.float_info.max)
 
 
 def test_retiming_preserves_crossing_zero_and_drops_cues_ending_at_zero():

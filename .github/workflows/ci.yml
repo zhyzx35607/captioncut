@@ -141,6 +141,10 @@ jobs:
         run: uv run python scripts/smoke_subtitle_format_convert.py
       - name: 实跑字幕时间轴平移预览、导出与回读
         run: uv run python scripts/smoke_shift_subtitles.py
+      - name: 运行双锚点字幕校正回归与浏览器测试
+        run: uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
+      - name: 实跑双锚点字幕校正 CLI、网页预览与 SRT/VTT 下载
+        run: uv run python scripts/smoke_two_anchor_sync.py --artifacts-dir "$RUNNER_TEMP/two-anchor-sync"
       - name: 实跑字幕检查命令与报告格式
         run: uv run bash scripts/smoke_subtitle_lint.sh
       - name: 实跑脱敏字幕视频导出

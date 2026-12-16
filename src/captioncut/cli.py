@@ -137,6 +137,16 @@ def _non_negative_duration(value: str) -> float:
     return duration
 
 
+def _non_negative_time(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("对齐时间必须是大于或等于 0 的有限数值（秒）") from error
+    if not math.isfinite(seconds) or seconds < 0:
+        raise argparse.ArgumentTypeError("对齐时间必须是大于或等于 0 的有限数值（秒）")
+    return seconds
+
+
 def _offset(value: str) -> float:
     try:
         offset = float(value)
@@ -556,7 +566,12 @@ def _retime(args: argparse.Namespace) -> int:
 
     subtitles = Path(args.subtitles).expanduser()
     output = Path(args.output).expanduser()
-    if subtitles.resolve() == output.resolve():
+    supported_extensions = {".srt", ".vtt"}
+    if subtitles.suffix.lower() not in supported_extensions:
+        raise ValueError("输入字幕格式暂不支持，请使用 .srt 或 .vtt 文件。")
+    if output.suffix.lower() not in supported_extensions:
+        raise ValueError("输出字幕格式暂不支持，请使用 .srt 或 .vtt 扩展名。")
+    if _paths_identify_same_file(subtitles, output):
         raise ValueError("字幕输出路径不能覆盖导入的原字幕文件。")
 
     cues = apply_two_point_retiming(
@@ -1260,15 +1275,24 @@ def build_parser() -> argparse.ArgumentParser:
     retime = commands.add_parser(
         "retime",
         help="用两处对白对齐点修正字幕时间并导出新 SRT 或 VTT",
-        description="按原字幕与视频中的两处对应时间线性调整字幕，不覆盖导入文件。",
-        epilog="整体偏移时，可将两处对白分别设为相同的偏移量。",
+        description=(
+            "按原字幕与视频中的两处对应时间线性调整整条字幕轨，支持 SRT 和 VTT，"
+            "不会覆盖导入文件。四个时间均以秒为单位，必须非负，且两组时间都要递增。"
+        ),
+        epilog=(
+            "示例：原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 15 秒。\n"
+            "  captioncut retime captions.srt --source-a 2 --target-a 3 --source-b 12 --target-b 15 -o adjusted.srt\n\n"
+            "两处锚点均延后 1 秒时，相当于整体平移 1 秒。\n"
+            "  captioncut retime captions.vtt --source-a 2 --target-a 3 --source-b 12 --target-b 13 -o adjusted.vtt"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     retime.add_argument("subtitles", help="输入 SRT 或 VTT 字幕文件")
     retime.add_argument("-o", "--output", required=True, help="调整后 SRT 或 VTT 文件的输出路径，由扩展名决定格式")
-    retime.add_argument("--source-a", type=float, required=True, help="第一处对白在原字幕中的时间（秒）")
-    retime.add_argument("--target-a", type=float, required=True, help="第一处对白在视频中的目标时间（秒）")
-    retime.add_argument("--source-b", type=float, required=True, help="第二处对白在原字幕中的时间（秒）")
-    retime.add_argument("--target-b", type=float, required=True, help="第二处对白在视频中的目标时间（秒）")
+    retime.add_argument("--source-a", type=_non_negative_time, required=True, help="第一处对白在原字幕中的时间（秒）")
+    retime.add_argument("--target-a", type=_non_negative_time, required=True, help="第一处对白在视频中的目标时间（秒）")
+    retime.add_argument("--source-b", type=_non_negative_time, required=True, help="第二处对白在原字幕中的时间（秒）")
+    retime.add_argument("--target-b", type=_non_negative_time, required=True, help="第二处对白在视频中的目标时间（秒）")
     retime.set_defaults(run=_retime)
 
     highlight_reel = commands.add_parser(
