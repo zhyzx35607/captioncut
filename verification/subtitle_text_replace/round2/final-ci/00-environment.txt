@@ -1,0 +1,5 @@
+HEAD=720a955492fd03fb04ca5e037f6a83418d3831db
+RUNNER_TEMP=/tmp/captioncut-final-round2-2010461
+UV_CACHE_DIR=/tmp/captioncut-final-round2-2010461/uv-cache -> /root/.cache/uv
+PLAYWRIGHT_BROWSERS_PATH=/tmp/captioncut-final-round2-2010461/captioncut-playwright-browsers -> /root/.cache/ms-playwright
+UV_OFFLINE=1 (locked wheels/build dependencies served from the pre-populated cache)

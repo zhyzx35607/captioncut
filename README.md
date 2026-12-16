@@ -365,7 +365,7 @@ python -m pytest -q tests/test_quote_clips_browser.py
 
 导入视频和主字幕 SRT 后，在字幕编辑器的“查找与批量替换”面板中填写原词和新词，点击“预览命中”。命中列表会显示每条字幕的起止时间，以及替换前后的完整内容；默认全选，可取消不应修改的条目，也可重新选择全部命中项。确认后点击“应用所选替换”，字幕列表和视频画面预览会立即更新，修改也会同步到项目和后续导出。未选中的命中项保持不变，仍可继续选择并应用。
 
-例如，字幕中多次把品牌名“星河”识别为“星合”，可以查找“星合”并替换为“星河”。检查每个时间点的上下文并应用所选条目后，像平常一样点击“导出裁剪后 SRT”或“导出带字幕视频”；替换后的字幕会进入现有 SRT 导出和 FFmpeg 视频烧录流程，原始素材文件不会被覆盖。
+例如，字幕中多次把品牌名“星河”识别为“星合”，可以查找“星合”并替换为“星河”。查找区分大小写并逐字匹配；每条字幕中所有匹配处会一起替换。检查每个时间点的上下文并应用所选条目后，像平常一样点击“导出裁剪后 SRT”或“导出带字幕视频”；替换后的字幕会进入现有 SRT 导出和 FFmpeg 视频烧录流程，原始素材文件不会被覆盖。
 
 也可以直接用命令行预览或替换 SRT。查找按文本逐字匹配并区分大小写；每条选中字幕中的所有匹配处都会替换。省略输出路径时只显示命中数量和每条字幕的时间、替换前后文本，不写入文件：
 
@@ -738,11 +738,11 @@ uv run pytest -q tests/test_audio_ducking_smoke.py
 
 该冒烟测试会用 FFmpeg 生成人声视频和独立音乐，启动本地网页服务，上传音乐、试听混音并导出 MP4，检查说话时压低、恢复、淡入淡出和导出音轨。其余测试也会生成并导出真实视频，检查画幅、时长、字幕烧录、网页预览与下载。项目不依赖语音识别模型或 API 密钥；字幕翻译为可选联网功能。
 
-只需验证字幕批量替换时，可运行单元测试和网页端到端冒烟测试：
+只需验证字幕批量替换时，可运行 CI 中的完整回归命令，并实跑 CLI 与真实网页预览、应用及 SRT 下载：
 
 ```bash
-uv run pytest -q tests/test_batch_caption_replace.py tests/test_caption_replace_cli.py
-uv run pytest -q tests/test_batch_caption_replace_smoke.py tests/test_subtitle_text_replace_smoke.py
+uv run pytest -q tests/test_batch_caption_replace.py tests/test_caption_replace_cli.py tests/test_batch_caption_replace_smoke.py tests/test_subtitle_text_replace_smoke.py
+python scripts/smoke_subtitle_text_replace.py
 ```
 
-网页冒烟测试需要前文所述的 Playwright Chromium；它们会验证 CLI 输出、部分命中替换、播放器预览以及 SRT 和视频导出。
+网页冒烟测试需要开发依赖和 Playwright Chromium。专用字幕替换冒烟会用真实 SRT 验证中文人名、多行字幕和零命中，启动本地网页并实际下载、重读替换后的 SRT；截图、下载文件和操作记录默认保存在 `$TMPDIR`，也可分别通过 `CAPTIONCUT_REPLACE_SMOKE_SCREENSHOT`、`CAPTIONCUT_REPLACE_SMOKE_DOWNLOAD` 和 `CAPTIONCUT_REPLACE_SMOKE_LOG` 指定保存位置。浏览器回归测试还会检查播放器预览及视频导出。

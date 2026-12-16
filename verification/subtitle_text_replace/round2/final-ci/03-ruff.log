@@ -1,0 +1,5 @@
+HEAD=720a955492fd03fb04ca5e037f6a83418d3831db
+COMMAND=uv run ruff check .
+All checks passed!
+
+EXIT=0

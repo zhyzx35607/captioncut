@@ -1,0 +1,7 @@
+HEAD=720a955492fd03fb04ca5e037f6a83418d3831db
+COMMAND=uv run python scripts/smoke_subtitle_text_replace.py
+字幕文本替换冒烟通过：CLI 与网页预览、应用、SRT 下载和重读均通过。
+操作记录：/data/factory-workspaces/auto-20261221-captioncut-replace-browser-ci-repair/verification/subtitle_text_replace/round2/操作记录.log
+网页替换预览截图：/data/factory-workspaces/auto-20261221-captioncut-replace-browser-ci-repair/verification/subtitle_text_replace/round2/替换预览.png
+网页下载字幕文件：/data/factory-workspaces/auto-20261221-captioncut-replace-browser-ci-repair/verification/subtitle_text_replace/round2/网页下载.srt
+EXIT=0

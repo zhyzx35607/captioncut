@@ -1,0 +1,6 @@
+HEAD=720a955492fd03fb04ca5e037f6a83418d3831db
+COMMAND=uv run pytest -q tests/test_bilingual_web.py
+.                                                                        [100%]
+1 passed in 23.08s
+
+EXIT=0

@@ -1,0 +1,3 @@
+COMMAND=uv run python scripts/smoke_bilingual_subtitle.py
+双语字幕冒烟通过：具体时间冲突报告、自动及手动配对冲突拒绝导出、修正时间轴后合并 SRT、预览字幕像素、双语成片和输入文件完整性均符合预期。
+EXIT=0

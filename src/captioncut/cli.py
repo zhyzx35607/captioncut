@@ -1058,7 +1058,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="预览、确认并导出 SRT 字幕文本替换结果",
         description=(
             "先显示命中数量和每条字幕的替换前后文本；指定 -o 后会在预览后请求确认，"
-            "确认后写入新 SRT，不会覆盖输入文件。"
+            "确认后写入新 SRT，不会覆盖输入文件。查找区分大小写并按原文逐字匹配；"
+            "每条选中字幕中的所有匹配处都会替换。"
         ),
         epilog=(
             "示例：\n"
@@ -1072,7 +1073,12 @@ def build_parser() -> argparse.ArgumentParser:
     replace_text._optionals.title = "选项"
     replace_text.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
     replace_text.add_argument("subtitles", metavar="SRT文件", help="输入 SRT 字幕文件")
-    replace_text.add_argument("--find", required=True, metavar="文本", help="要查找的文本，区分大小写")
+    replace_text.add_argument(
+        "--find",
+        required=True,
+        metavar="文本",
+        help="要查找的文本，区分大小写并逐字匹配；每条字幕中的所有匹配处都会替换",
+    )
     replace_text.add_argument(
         "--replace",
         "--new-text",
@@ -1086,7 +1092,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--select",
         type=_selected_indexes,
         metavar="序号列表",
-        help="只替换指定命中的字幕序号，从 1 开始、逗号分隔，例如 1,3；默认选择全部命中项",
+        help="只替换指定命中的字幕序号，按输入 SRT 字幕序号从 1 开始，逗号分隔，例如 1,3；默认选择全部命中项",
     )
     replace_text.add_argument(
         "--preview-only",

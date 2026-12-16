@@ -1,0 +1,6 @@
+HEAD=720a955492fd03fb04ca5e037f6a83418d3831db
+COMMAND=uv run pytest -q tests/test_video_preview.py
+.............                                                            [100%]
+13 passed in 0.50s
+
+EXIT=0

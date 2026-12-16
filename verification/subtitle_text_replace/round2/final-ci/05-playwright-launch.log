@@ -1,0 +1,12 @@
+HEAD=720a955492fd03fb04ca5e037f6a83418d3831db
+COMMAND=uv run python - <<'PY'
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch()
+    print(f"Playwright Chromium {browser.version} 已启动")
+    browser.close()
+PY
+Playwright Chromium 159.0.8154.6 已启动
+
+EXIT=0

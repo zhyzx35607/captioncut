@@ -1,0 +1,15 @@
+COMMAND=bash scripts/smoke_ci_export_recovery.sh
+Using CPython 3.12.16
+Creating virtual environment at: /tmp/captioncut-replace-round2/captioncut-ci-export.j4uJvv/venv
+Resolved 13 packages in 14ms
+   Building captioncut @ file:///data/factory-workspaces/auto-20261221-captioncut-replace-browser-ci-repair
+error: Failed to build `captioncut @ file:///data/factory-workspaces/auto-20261221-captioncut-replace-browser-ci-repair`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.26`
+  cause: Request failed after 3 retries in 4.2s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+EXIT=2

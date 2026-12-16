@@ -1,0 +1,6 @@
+COMMAND=workflow audio sample generation, MP3 export, ffprobe codec/duration and ffmpeg decode validation
+已生成示例视频：/tmp/captioncut-replace-round2/captioncut-audio-demo.mp4
+正在导出：/tmp/captioncut-replace-round2/captioncut-audio-demo.mp4（音轨时长 6.00 秒，目标格式 MP3）
+音轨已导出：/tmp/captioncut-replace-round2/captioncut-audio-demo.mp3
+MP3 音轨可完整解码：6.048 秒
+EXIT=0
