@@ -57,6 +57,7 @@ from ..subtitles import (
     read_srt,
     read_vtt,
     shift_cues,
+    shift_selected_cues,
     write_srt,
     write_vtt,
 )
@@ -1452,7 +1453,17 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                                 return
                     else:
                         cues = _segments(data.get("segments"))
-                    cues = _shifted(cues, _seconds(data.get("offset"), "字幕偏移", 0) or 0)
+                    offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
+                    offset_scope = data.get("offset_scope", "all")
+                    if offset_scope == "selected":
+                        selected_indexes = data.get("offset_indexes")
+                        if not isinstance(selected_indexes, list):
+                            raise TypeError("指定字幕偏移的条目索引格式无效")
+                        cues = shift_selected_cues(cues, offset, selected_indexes)
+                    elif offset_scope == "all":
+                        cues = _shifted(cues, offset)
+                    else:
+                        raise ValueError("字幕偏移范围请选择全部字幕或指定字幕")
                     if cues:
                         _validate_cues_within_duration(cues, duration)
                     start = _seconds(data.get("start"), "裁剪起点")

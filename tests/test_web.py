@@ -130,6 +130,41 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             vtt_export_path.write_bytes(response.read())
         assert read_vtt(vtt_export_path) == [SubtitleCue(0.25, 1.75, "HTTP WebVTT subtitle")]
 
+        selected_export = json_request(
+            "/api/subtitles/export",
+            {
+                **subtitle_export_data,
+                "segments": [
+                    {"start": 0.25, "end": 1.75, "text": "Keep this cue"},
+                    {"start": 2.0, "end": 2.25, "text": "Shift this cue"},
+                ],
+                "offset": 0.5,
+                "offset_scope": "selected",
+                "offset_indexes": [1],
+            },
+        )
+        selected_export_path = tmp_path / selected_export["name"]
+        with request(selected_export["url"]) as response:
+            selected_export_path.write_bytes(response.read())
+        assert parse_srt(selected_export_path.read_text(encoding="utf-8")) == parse_srt(
+            "1\n00:00:00,250 --> 00:00:01,750\nKeep this cue\n\n"
+            "2\n00:00:02,500 --> 00:00:02,750\nShift this cue\n"
+        )
+
+        try:
+            json_request(
+                "/api/subtitles/export",
+                {
+                    **subtitle_export_data,
+                    "offset_scope": "selected",
+                    "offset_indexes": [1],
+                },
+            )
+        except urllib.error.HTTPError as error:
+            assert error.code == 400
+        else:
+            raise AssertionError("out-of-range selected subtitle index should be rejected")
+
         style = {
             "font_family": "DejaVu Sans",
             "font_size": 42,
@@ -164,7 +199,13 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             "/api/video/export",
             json.dumps({
                 "video": video["video"],
-                "segments": reopened_project["segments"],
+                "segments": [
+                    *reopened_project["segments"],
+                    {"start": 2.0, "end": 2.25, "text": "Shift this cue"},
+                ],
+                "offset": 0.5,
+                "offset_scope": "selected",
+                "offset_indexes": [1],
                 "end": 2.5,
                 "style": reopened_project["style"],
             }).encode(),

@@ -146,6 +146,38 @@ def shift_cues(cues: Iterable[SubtitleCue], offset: float) -> list[SubtitleCue]:
     return shifted
 
 
+def shift_selected_cues(
+    cues: Iterable[SubtitleCue],
+    offset: float,
+    indexes: Iterable[int] | None = None,
+) -> list[SubtitleCue]:
+    """平移指定字幕条目，索引从 0 开始；未指定索引时平移全部条目。"""
+
+    offset = float(offset)
+    if not math.isfinite(offset):
+        raise ValueError("字幕偏移必须是有限数值。")
+
+    source = list(cues)
+    selected = set(range(len(source))) if indexes is None else set()
+    if indexes is not None:
+        for index in indexes:
+            if not isinstance(index, int) or isinstance(index, bool):
+                raise TypeError("字幕条目索引必须是整数。")
+            if index < 0 or index >= len(source):
+                raise IndexError("字幕条目索引超出范围。")
+            if index in selected:
+                raise ValueError("字幕条目索引不能重复。")
+            selected.add(index)
+
+    shifted = []
+    for index, cue in enumerate(source):
+        if index in selected:
+            shifted.append(SubtitleCue(cue.start + offset, cue.end + offset, cue.text))
+        else:
+            shifted.append(cue)
+    return shifted
+
+
 def update_cue(
     cues: Iterable[SubtitleCue],
     index: int,
