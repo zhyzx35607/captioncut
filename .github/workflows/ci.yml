@@ -11,13 +11,14 @@ on:
 permissions:
   contents: read
 
+env:
+  UV_HTTP_TIMEOUT: "300"
+  UV_LOCK_TIMEOUT: "600"
+
 jobs:
-  install-and-export:
+  static-and-cli:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      UV_HTTP_TIMEOUT: "300"
-      UV_LOCK_TIMEOUT: "600"
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,31 +30,10 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
-          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
-      - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
       - name: 创建干净环境并安装软件包
         run: uv sync --locked --group dev
       - name: 检查 Python 代码风格
         run: uv run ruff check .
-      - name: 安装浏览器冒烟测试依赖
-        run: uv run python -m playwright install --with-deps --only-shell chromium
-      - name: 验证 Playwright Chromium 可启动
-        run: |
-          uv run python - <<'PY'
-          from playwright.sync_api import sync_playwright
-
-          with sync_playwright() as playwright:
-              browser = playwright.chromium.launch()
-              print(f"Playwright Chromium {browser.version} 已启动")
-              browser.close()
-          PY
-      - name: 实跑 WebVTT 网页导入、预览与 FFmpeg 回读
-        run: uv run python scripts/smoke_webvtt_export.py
-      - name: 运行双锚点校正回归与 SRT/VTT 网页下载实跑
-        run: |
-          uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
-          uv run bash scripts/smoke_calibration_recovery.sh
       - name: 检查命令行入口
         run: |
           uv run python -m compileall -q src/captioncut
@@ -77,6 +57,67 @@ jobs:
           uv run captioncut highlight-reel --help
           uv run captioncut region-blur --help
           uv run python -m captioncut.gif_export --help
+
+  browser-webvtt-and-retiming:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: 将工具环境放入临时目录
+        run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
+          echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
+      - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+      - name: 创建干净环境并安装软件包
+        run: uv sync --locked --group dev
+      - name: 安装浏览器冒烟测试依赖
+        run: uv run python -m playwright install --with-deps --only-shell chromium
+      - name: 验证 Playwright Chromium 可启动
+        run: |
+          uv run python - <<'PY'
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as playwright:
+              browser = playwright.chromium.launch()
+              print(f"Playwright Chromium {browser.version} 已启动")
+              browser.close()
+          PY
+      - name: 实跑 WebVTT 网页导入、预览与 FFmpeg 回读
+        run: uv run python scripts/smoke_webvtt_export.py
+      - name: 运行双锚点校正回归与 SRT/VTT 网页下载实跑
+        run: |
+          uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
+          uv run bash scripts/smoke_calibration_recovery.sh
+      - name: 验证整体字幕时间偏移预览与导出
+        run: |
+          uv run pytest -q tests/test_batch_time_shift_cli.py tests/test_batch_time_shift_web.py
+          uv run python scripts/smoke_batch_time_shift.py
+
+  media-exports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: 将工具环境放入临时目录
+        run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
+          echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+      - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+      - name: 创建干净环境并安装软件包
+        run: uv sync --locked --group dev
       - name: 使用原创样例运行 README 裁切与模糊背景命令
         run: |
           uv run python examples/vertical_reframe/generate_sample.py --output "$RUNNER_TEMP/captioncut-reframe-demo.mp4"
@@ -133,6 +174,36 @@ jobs:
           PY
       - name: 使用原创样例导出 GIF
         run: uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 --output "$RUNNER_TEMP/captioncut-sample.gif" --start 1 --end 5 --width 320 --fps 10
+      - name: 实跑脱敏字幕视频导出
+        run: bash scripts/smoke_ci_export_recovery.sh
+      - name: 运行竖屏裁切端到端冒烟测试
+        run: uv run pytest -q tests/test_vertical_reframe_smoke.py
+      - name: 运行字幕预览单元回归测试
+        run: uv run pytest -q tests/test_video_preview.py
+      - name: 实跑字幕预览与成片导出冒烟测试
+        run: uv run python scripts/smoke_subtitle_burn_preview.py
+
+  subtitles-and-bilingual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: 将工具环境放入临时目录
+        run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
+          echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
+      - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+      - name: 创建干净环境并安装软件包
+        run: uv sync --locked --group dev
+      - name: 安装浏览器冒烟测试依赖
+        run: uv run python -m playwright install --with-deps --only-shell chromium
       - name: 运行字幕解析与翻译校对回归测试
         run: uv run pytest -q tests/test_subtitles.py tests/test_subtitles_vtt.py tests/test_subtitle_convert_cli.py tests/test_subtitle_translation*.py tests/test_subtitle_lint.py
       - name: 运行双语字幕轨道与命令行回归测试
@@ -147,13 +218,27 @@ jobs:
         run: uv run python scripts/smoke_shift_subtitles.py
       - name: 实跑字幕检查命令与报告格式
         run: uv run bash scripts/smoke_subtitle_lint.sh
-      - name: 实跑脱敏字幕视频导出
-        run: bash scripts/smoke_ci_export_recovery.sh
-      - name: 运行竖屏裁切端到端冒烟测试
-        run: uv run pytest -q tests/test_vertical_reframe_smoke.py
-      - name: 运行字幕预览单元回归测试
-        run: uv run pytest -q tests/test_video_preview.py
-      - name: 实跑字幕预览与成片导出冒烟测试
-        run: uv run python scripts/smoke_subtitle_burn_preview.py
+
+  caption-replace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: 将工具环境放入临时目录
+        run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
+          echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
+      - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+      - name: 创建干净环境并安装软件包
+        run: uv sync --locked --group dev
+      - name: 安装浏览器冒烟测试依赖
+        run: uv run python -m playwright install --with-deps --only-shell chromium
       - name: 运行批量字幕文本替换回归与浏览器冒烟测试
         run: uv run pytest -q tests/test_batch_caption_replace.py tests/test_caption_replace_cli.py tests/test_batch_caption_replace_smoke.py tests/test_subtitle_text_replace_smoke.py
