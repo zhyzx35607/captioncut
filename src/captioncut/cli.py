@@ -8,6 +8,8 @@ import math
 import os
 import re
 import sys
+import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 from .aspect_crop import export_crop
@@ -38,8 +40,10 @@ from .subtitles import (
     clip_cues,
     convert_subtitle_file,
     read_srt,
+    read_vtt,
     shift_cues,
     write_srt,
+    write_vtt,
 )
 from .two_point_retiming import apply_two_point_retiming
 from .vertical_reframe import export_reframe
@@ -178,9 +182,10 @@ def _positive_duration(value: str) -> float:
     return duration
 
 
-def _read_srt(path: str | Path) -> list[SubtitleCue]:
+def _read_subtitles(path: str | Path) -> list[SubtitleCue]:
+    source = Path(path)
     try:
-        cues = read_srt(path)
+        cues = read_vtt(source) if source.suffix.lower() == ".vtt" else read_srt(source)
     except UnicodeError as error:
         raise ValueError(f"字幕文件编码无效，请使用 UTF-8 编码：{path}") from error
     except OSError as error:
@@ -188,6 +193,13 @@ def _read_srt(path: str | Path) -> list[SubtitleCue]:
     if not cues:
         raise ValueError(f"字幕文件没有可用的字幕内容：{path}")
     return cues
+
+
+def _write_subtitles(cues: Iterable[SubtitleCue], path: str | Path) -> Path:
+    target = Path(path)
+    if target.suffix.lower() == ".vtt":
+        return write_vtt(cues, target)
+    return write_srt(cues, target)
 
 
 def _shift_subtitles(cues: list[SubtitleCue], offset: float) -> list[SubtitleCue]:
@@ -269,8 +281,8 @@ def _bilingual_track(primary: str | Path, args: argparse.Namespace) -> Bilingual
     secondary = Path(args.secondary_subtitles).expanduser()
     primary_path = Path(primary).expanduser()
     track = BilingualTrack(
-        _read_srt(primary_path),
-        _read_srt(secondary),
+        _read_subtitles(primary_path),
+        _read_subtitles(secondary),
         source_paths=(primary_path, secondary),
     )
     for index in args.unpair_primary or []:
@@ -319,8 +331,8 @@ def _add_bilingual_options(command: argparse.ArgumentParser, *, required: bool =
     command.add_argument(
         "--secondary-subtitles",
         required=required,
-        metavar="SRT文件",
-        help="可选，导入第二语言 SRT，与主字幕按时间重叠对齐",
+        metavar="字幕文件",
+        help="可选，导入第二语言 SRT 或 VTT，与主字幕按时间重叠对齐",
     )
     command.add_argument(
         "--subtitle-mode",
@@ -368,13 +380,13 @@ def _render(args: argparse.Namespace) -> int:
     video = Path(args.video).expanduser()
     subtitles = Path(args.subtitles).expanduser()
     output = Path(args.output).expanduser()
-    srt_output = Path(args.srt_output).expanduser() if args.srt_output else None
+    subtitle_output = Path(args.srt_output).expanduser() if args.srt_output else None
 
     offset = _subtitle_offset(args)
     if args.secondary_subtitles:
         track = _bilingual_track(subtitles, args)
         if (
-            srt_output is not None
+            subtitle_output is not None
             and args.subtitle_mode == "bilingual"
             and _has_unresolved_alignment_conflicts(track)
         ):
@@ -386,15 +398,15 @@ def _render(args: argparse.Namespace) -> int:
             raise ValueError("手动匹配需要同时指定 --secondary-subtitles。")
         if args.subtitle_mode != "bilingual":
             raise ValueError("--subtitle-mode 需要同时指定 --secondary-subtitles。")
-        cues = _shift_subtitles(_read_srt(subtitles), offset)
+        cues = _shift_subtitles(_read_subtitles(subtitles), offset)
     _validate_offset_cues(video, cues, offset)
     clipped = clip_cues(cues, 0 if args.start is None else args.start, args.end)
-    if srt_output is not None:
+    if subtitle_output is not None:
         protected_files = {video.resolve(), subtitles.resolve(), output.resolve()}
         if args.secondary_subtitles:
             protected_files.add(Path(args.secondary_subtitles).expanduser().resolve())
-        if srt_output.resolve() in protected_files:
-            raise ValueError("SRT 输出路径不能覆盖输入视频、输入字幕或视频成片。")
+        if subtitle_output.resolve() in protected_files:
+            raise ValueError("字幕输出路径不能覆盖输入视频、输入字幕或视频成片。")
     protected_sources = {video.resolve(), subtitles.resolve()}
     if args.secondary_subtitles:
         protected_sources.add(Path(args.secondary_subtitles).expanduser().resolve())
@@ -414,12 +426,12 @@ def _render(args: argparse.Namespace) -> int:
         burn_subtitles=True,
         style=style,
     )
-    if srt_output is not None:
-        write_srt(clipped, srt_output)
+    if subtitle_output is not None:
+        _write_subtitles(clipped, subtitle_output)
 
     print(f"视频已导出：{output}")
-    if srt_output is not None:
-        print(f"字幕文件已导出：{srt_output}")
+    if subtitle_output is not None:
+        print(f"字幕文件已导出：{subtitle_output}")
     return 0
 
 
@@ -440,7 +452,7 @@ def _preview(args: argparse.Namespace) -> int:
         }
     )
     offset = _subtitle_offset(args)
-    cues = _shift_subtitles(_read_srt(subtitles), offset)
+    cues = _shift_subtitles(_read_subtitles(subtitles), offset)
     _validate_offset_cues(video, cues, offset)
     preview_video(
         video,
@@ -471,7 +483,7 @@ def _bilingual_align(args: argparse.Namespace) -> int:
         protected = {primary.resolve(), Path(args.secondary_subtitles).expanduser().resolve()}
         if output.resolve() in protected:
             raise ValueError("合并字幕输出路径不能覆盖导入的原字幕文件。")
-        track.write_srt(output, args.subtitle_mode)
+        _write_subtitles(track.visible_cues(args.subtitle_mode), output)
         print(f"合并字幕已导出：{output}")
     return 0
 
@@ -488,7 +500,7 @@ def _crop(args: argparse.Namespace) -> int:
     cues = []
     if subtitles_path is not None:
         offset = _subtitle_offset(args)
-        cues = _shift_subtitles(_read_srt(subtitles_path), offset)
+        cues = _shift_subtitles(_read_subtitles(subtitles_path), offset)
         _validate_offset_cues(video, cues, offset)
 
     legacy_ratio = args.aspect_ratio in {"4:5", "3:4", "16:9"}
@@ -523,7 +535,7 @@ def _serve(args: argparse.Namespace) -> int:
 
 
 def _retime(args: argparse.Namespace) -> int:
-    """按两处对白对齐点调整字幕时间，并写入新的 SRT 文件。"""
+    """按两处对白对齐点调整字幕时间，并写入新的 SRT 或 VTT 文件。"""
 
     subtitles = Path(args.subtitles).expanduser()
     output = Path(args.output).expanduser()
@@ -531,13 +543,13 @@ def _retime(args: argparse.Namespace) -> int:
         raise ValueError("字幕输出路径不能覆盖导入的原字幕文件。")
 
     cues = apply_two_point_retiming(
-        _read_srt(subtitles),
+        _read_subtitles(subtitles),
         args.source_a,
         args.target_a,
         args.source_b,
         args.target_b,
     )
-    write_srt(cues, output)
+    _write_subtitles(cues, output)
     print(f"调整后的字幕已导出：{output}")
     return 0
 
@@ -546,25 +558,39 @@ def _highlight_reel(args: argparse.Namespace) -> int:
     video = Path(args.video).expanduser()
     subtitles = Path(args.subtitles).expanduser()
     output = Path(args.output).expanduser()
-    srt_output = Path(args.srt_output).expanduser()
+    subtitle_output = Path(args.srt_output).expanduser()
     protected_sources = {video.resolve(), subtitles.resolve()}
     if output.resolve() in protected_sources:
         raise ValueError("合集视频输出路径不能覆盖输入视频或字幕文件。")
-    if srt_output.resolve() in protected_sources | {output.resolve()}:
+    if subtitle_output.resolve() in protected_sources | {output.resolve()}:
         raise ValueError("合集字幕输出路径不能覆盖输入文件或合集视频。")
 
     selected = [index for group in args.select for index in group]
-    plan = export_montage(
-        video,
-        _read_srt(subtitles),
-        selected,
-        output,
-        srt_output,
-        pre_roll=args.padding,
-        post_roll=args.padding,
-    )
+    if subtitle_output.suffix.lower() == ".vtt":
+        with tempfile.TemporaryDirectory(prefix="captioncut-") as temporary_directory:
+            temporary_srt = Path(temporary_directory) / "captions.srt"
+            plan = export_montage(
+                video,
+                _read_subtitles(subtitles),
+                selected,
+                output,
+                temporary_srt,
+                pre_roll=args.padding,
+                post_roll=args.padding,
+            )
+            _write_subtitles(plan.subtitles, subtitle_output)
+    else:
+        plan = export_montage(
+            video,
+            _read_subtitles(subtitles),
+            selected,
+            output,
+            subtitle_output,
+            pre_roll=args.padding,
+            post_roll=args.padding,
+        )
     print(f"精彩合集已导出，预计时长 {plan.duration:.3f} 秒：{output}")
-    print(f"重新计时的字幕已导出：{srt_output}")
+    print(f"重新计时的字幕已导出：{subtitle_output}")
     return 0
 
 
@@ -843,7 +869,7 @@ def _replace_text(args: argparse.Namespace) -> int:
     if args.yes and output is None:
         raise ValueError("使用 --yes 导出时必须指定 -o/--output。")
 
-    cues = _read_srt(subtitles)
+    cues = _read_subtitles(subtitles)
     segments = [
         {"start": cue.start, "end": cue.end, "text": cue.text}
         for cue in cues
@@ -900,7 +926,7 @@ def _replace_text(args: argparse.Namespace) -> int:
         SubtitleCue(cue.start, cue.end, updated[index]["text"])
         for index, cue in enumerate(cues)
     ]
-    write_srt(updated_cues, output)
+    _write_subtitles(updated_cues, output)
     print(f"已替换 {len(applied)} 条字幕并导出新文件：{output}")
     return 0
 
@@ -920,7 +946,7 @@ def _chapters(args: argparse.Namespace) -> int:
         from .video.render import ffprobe_duration
 
         duration = ffprobe_duration(video)
-    cues = _read_srt(subtitles)
+    cues = _read_subtitles(subtitles)
     if args.segments is not None:
         if args.chapter_pattern:
             raise ValueError("--chapter-pattern 仅适用于 --chapters。")
@@ -950,8 +976,8 @@ def _chapters(args: argparse.Namespace) -> int:
     for index, segment in enumerate(segments, 1):
         base = f"{index:02d}_{_segment_filename(segment.title)}"
         video_target = output_dir / f"{base}.mp4"
-        srt_target = output_dir / f"{base}.srt"
-        resolved = {video_target.resolve(), srt_target.resolve()}
+        subtitle_target = output_dir / f"{base}{subtitles.suffix.lower() if subtitles.suffix.lower() == '.vtt' else '.srt'}"
+        resolved = {video_target.resolve(), subtitle_target.resolve()}
         if plan_output is not None and plan_output.resolve() in resolved:
             raise ValueError("片段计划文件不能与视频或字幕输出文件重名。")
         if resolved & source_paths:
@@ -959,14 +985,14 @@ def _chapters(args: argparse.Namespace) -> int:
         if resolved & seen_targets:
             raise ValueError("片段名称产生了重复输出文件，请修改字幕章节标题。")
         seen_targets.update(resolved)
-        targets.append((segment, video_target, srt_target))
+        targets.append((segment, video_target, subtitle_target))
         print(
             f"{index:02d}. {segment.title}  "
             f"{segment.start:.3f}–{segment.end:.3f} 秒 "
             f"({segment.end - segment.start:.3f} 秒)"
         )
         print(f"    视频：{video_target}")
-        print(f"    字幕：{srt_target}")
+        print(f"    字幕：{subtitle_target}")
 
     if plan_output is not None:
         plan_output.parent.mkdir(parents=True, exist_ok=True)
@@ -979,7 +1005,7 @@ def _chapters(args: argparse.Namespace) -> int:
     if args.dry_run:
         return 0
 
-    for segment, video_target, srt_target in targets:
+    for segment, video_target, subtitle_target in targets:
         render_video(
             video,
             cues,
@@ -990,9 +1016,9 @@ def _chapters(args: argparse.Namespace) -> int:
             position=args.position,
             burn_subtitles=True,
         )
-        write_srt(clip_segment_cues(cues, segment), srt_target)
+        _write_subtitles(clip_segment_cues(cues, segment), subtitle_target)
         print(f"已导出：{video_target}")
-        print(f"已导出：{srt_target}")
+        print(f"已导出：{subtitle_target}")
     return 0
 
 
@@ -1005,7 +1031,7 @@ def build_parser() -> argparse.ArgumentParser:
             "captioncut subtitle-convert captions.srt -o captions.vtt；"
             "captioncut bilingual-align 主字幕.srt --secondary-subtitles 译文.srt；"
             "captioncut translate 主字幕.srt --source-language zh-CN --target-language en --review-output 翻译校对.json；"
-            "captioncut highlight-reel input.mp4 -s captions.srt --select 1,3 --padding 0.15 -o highlights.mp4 --srt-output highlights.srt；"
+            "captioncut highlight-reel input.mp4 -s captions.vtt --select 1,3 --padding 0.15 -o highlights.mp4 --subtitle-output highlights.vtt；"
             "captioncut preview input.mp4 -s captions.srt --start 3 --duration 4 -o preview.mp4；"
             "captioncut render input.mp4 -s 主字幕.srt --secondary-subtitles 译文.srt -o 双语.mp4；"
             "captioncut region-blur video.mp4 --regions regions.json -o blurred.mp4；"
@@ -1055,10 +1081,10 @@ def build_parser() -> argparse.ArgumentParser:
         "replace",
         aliases=("replace-text", "subtitle-replace"),
         add_help=False,
-        help="预览、确认并导出 SRT 字幕文本替换结果",
+        help="预览、确认并导出 SRT 或 VTT 字幕文本替换结果",
         description=(
             "先显示命中数量和每条字幕的替换前后文本；指定 -o 后会在预览后请求确认，"
-            "确认后写入新 SRT，不会覆盖输入文件。查找区分大小写并按原文逐字匹配；"
+            "确认后根据输出扩展名写入新 SRT 或 VTT，不会覆盖输入文件。查找区分大小写并按原文逐字匹配；"
             "每条选中字幕中的所有匹配处都会替换。"
         ),
         epilog=(
@@ -1072,7 +1098,7 @@ def build_parser() -> argparse.ArgumentParser:
     replace_text._positionals.title = "位置参数"
     replace_text._optionals.title = "选项"
     replace_text.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
-    replace_text.add_argument("subtitles", metavar="SRT文件", help="输入 SRT 字幕文件")
+    replace_text.add_argument("subtitles", metavar="字幕文件", help="输入 SRT 或 VTT 字幕文件")
     replace_text.add_argument(
         "--find",
         required=True,
@@ -1087,12 +1113,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="文本",
         help="替换后的文本",
     )
-    replace_text.add_argument("-o", "--output", metavar="SRT文件", help="新 SRT 输出路径；省略时只预览")
+    replace_text.add_argument("-o", "--output", metavar="字幕文件", help="新 SRT 或 VTT 输出路径；根据扩展名选择格式，省略时只预览")
     replace_text.add_argument(
         "--select",
         type=_selected_indexes,
         metavar="序号列表",
-        help="只替换指定命中的字幕序号，按输入 SRT 字幕序号从 1 开始，逗号分隔，例如 1,3；默认选择全部命中项",
+        help="只替换指定命中的字幕序号，按输入 SRT 字幕序号从 1 开始（VTT 同理），逗号分隔，例如 1,3；默认选择全部命中项",
     )
     replace_text.add_argument(
         "--preview-only",
@@ -1127,12 +1153,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     retime = commands.add_parser(
         "retime",
-        help="用两处对白对齐点修正字幕时间并导出新 SRT",
+        help="用两处对白对齐点修正字幕时间并导出新 SRT 或 VTT",
         description="按原字幕与视频中的两处对应时间线性调整字幕，不覆盖导入文件。",
         epilog="整体偏移时，可将两处对白分别设为相同的偏移量。",
     )
-    retime.add_argument("subtitles", help="输入 SRT 字幕文件")
-    retime.add_argument("-o", "--output", required=True, help="调整后 SRT 文件的输出路径")
+    retime.add_argument("subtitles", help="输入 SRT 或 VTT 字幕文件")
+    retime.add_argument("-o", "--output", required=True, help="调整后 SRT 或 VTT 文件的输出路径，由扩展名决定格式")
     retime.add_argument("--source-a", type=float, required=True, help="第一处对白在原字幕中的时间（秒）")
     retime.add_argument("--target-a", type=float, required=True, help="第一处对白在视频中的目标时间（秒）")
     retime.add_argument("--source-b", type=float, required=True, help="第二处对白在原字幕中的时间（秒）")
@@ -1142,16 +1168,16 @@ def build_parser() -> argparse.ArgumentParser:
     highlight_reel = commands.add_parser(
         "highlight-reel",
         help="勾选字幕片段并按原顺序导出精彩合集",
-        description="按字幕序号选择片段，设置统一的前后留白，自动合并重叠区间并重排 SRT 时间轴。",
+        description="按字幕序号选择片段，设置统一的前后留白，自动合并重叠区间并重排 SRT 或 VTT 时间轴。",
         epilog=(
             "示例：\n"
             "  captioncut highlight-reel input.mp4 -s captions.srt --select 1,3 --padding 0.15 "
-            "-o highlights.mp4 --srt-output highlights.srt"
+            "-o highlights.mp4 --subtitle-output highlights.vtt"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     highlight_reel.add_argument("video", help="输入视频文件")
-    highlight_reel.add_argument("-s", "--subtitles", required=True, metavar="SRT文件", help="输入字幕文件")
+    highlight_reel.add_argument("-s", "--subtitles", required=True, metavar="字幕文件", help="输入 SRT 或 VTT 字幕文件")
     highlight_reel.add_argument(
         "--select",
         action="append",
@@ -1162,7 +1188,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     highlight_reel.add_argument("--padding", type=_non_negative_duration, default=0.0, metavar="秒", help="每个片段前后统一增加的留白，默认 0 秒")
     highlight_reel.add_argument("-o", "--output", required=True, metavar="视频文件", help="精彩合集视频输出路径")
-    highlight_reel.add_argument("--srt-output", required=True, metavar="SRT文件", help="按合集新时间轴重排的字幕输出路径")
+    highlight_reel.add_argument("--subtitle-output", "--srt-output", dest="srt_output", required=True, metavar="字幕文件", help="按合集新时间轴重排的 SRT 或 VTT 输出路径；根据扩展名选择格式")
     highlight_reel.set_defaults(run=_highlight_reel)
 
     preview = commands.add_parser(
@@ -1177,7 +1203,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     preview.add_argument("video", help="输入视频文件")
-    preview.add_argument("-s", "--subtitles", required=True, metavar="SRT文件", help="输入 SRT 字幕文件")
+    preview.add_argument("-s", "--subtitles", required=True, metavar="字幕文件", help="输入 SRT 或 VTT 字幕文件")
     preview.add_argument("-o", "--output", required=True, metavar="MP4文件", help="预览视频的输出路径")
     preview.add_argument("--start", type=_non_negative_duration, default=0, metavar="秒", help="预览片段在源视频中的起点，默认 0 秒")
     preview.add_argument("--duration", type=_positive_duration, default=3, metavar="秒", help="预览片段时长，默认 3 秒")
@@ -1190,9 +1216,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     render = commands.add_parser("render", help="按片段范围裁剪视频并烧录字幕")
     render.add_argument("video", help="输入视频文件")
-    render.add_argument("-s", "--subtitles", required=True, help="输入 SRT 字幕文件")
+    render.add_argument("-s", "--subtitles", required=True, metavar="字幕文件", help="输入 SRT 或 VTT 字幕文件")
     render.add_argument("-o", "--output", required=True, help="输出视频文件")
-    render.add_argument("--srt-output", help="可选，输出裁剪并换算时间后的 SRT 文件")
+    render.add_argument("--subtitle-output", "--srt-output", dest="srt_output", metavar="字幕文件", help="可选，输出裁剪并换算时间后的 SRT 或 VTT 文件；根据扩展名选择格式")
     render.add_argument("--start", type=float, help="裁剪起点，单位为秒，默认从头开始")
     render.add_argument("--end", type=float, help="裁剪终点，单位为秒，默认直到结尾")
     _add_subtitle_offset_options(render)
@@ -1230,26 +1256,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     bilingual_align = commands.add_parser(
         "bilingual-align",
-        help="检查或修正两份 SRT 的时间对应关系，并可导出合并字幕",
+        help="检查或修正两份 SRT 或 VTT 的时间对应关系，并可导出合并字幕",
         description=(
             "按字幕时间重叠自动匹配两种语言，显示尚未匹配的片段；"
-            "可用 --pair 修正匹配，并用 --srt-output 导出合并字幕。序号从 1 开始。"
+            "可用 --pair 修正匹配，并用 --subtitle-output（旧别名 --srt-output）导出合并字幕。序号从 1 开始。"
         ),
     )
-    bilingual_align.add_argument("subtitles", metavar="主字幕.srt", help="主字幕 SRT 文件")
+    bilingual_align.add_argument("subtitles", metavar="主字幕", help="主字幕 SRT 或 VTT 文件")
     _add_bilingual_options(bilingual_align, required=True)
-    bilingual_align.add_argument("--srt-output", metavar="合并字幕.srt", help="可选，导出当前显示模式的合并 SRT")
+    bilingual_align.add_argument("--subtitle-output", "--srt-output", dest="srt_output", metavar="合并字幕", help="可选，导出当前显示模式的 SRT 或 VTT；根据扩展名选择格式")
     bilingual_align.set_defaults(run=_bilingual_align)
 
     chapters = commands.add_parser("chapters", help="按字幕章节或时间点切分视频并批量导出")
     chapters.add_argument("video", help="输入视频文件")
-    chapters.add_argument("-s", "--subtitles", required=True, help="输入 SRT 字幕文件")
+    chapters.add_argument("-s", "--subtitles", required=True, metavar="字幕文件", help="输入 SRT 或 VTT 字幕文件")
     chapters.add_argument("-o", "--output", required=True, help="片段视频与字幕的输出目录")
     chapter_source = chapters.add_mutually_exclusive_group(required=True)
     chapter_source.add_argument(
         "--chapters",
         action="store_true",
-        help="根据 SRT 中的章节标题切分，默认识别“第X章/节”和 Chapter N",
+        help="根据字幕中的章节标题切分，默认识别“第X章/节”和 Chapter N",
     )
     chapter_source.add_argument(
         "--points",
@@ -1301,7 +1327,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     crop.add_argument("--horizontal", type=_crop_position, default=50, help="水平取景位置百分比，0 为最左，100 为最右，默认 50")
     crop.add_argument("--vertical", type=_crop_position, default=50, help="垂直取景位置百分比，0 为最上，100 为最下，默认 50")
-    crop.add_argument("-s", "--subtitles", help="可选，输入 SRT 字幕并烧录到最终画幅")
+    crop.add_argument("-s", "--subtitles", metavar="字幕文件", help="可选，输入 SRT 或 VTT 字幕并烧录到最终画幅")
     crop.add_argument("--start", type=float, help="可选，裁剪起点，单位为秒")
     crop.add_argument("--end", type=float, help="可选，裁剪终点，单位为秒")
     _add_subtitle_offset_options(crop)

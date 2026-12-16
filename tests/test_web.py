@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from captioncut.subtitle_styles import normalize_style
-from captioncut.subtitles import parse_srt
+from captioncut.subtitles import SubtitleCue, parse_srt, read_vtt
 
 
 def _frame(video: Path, second: float) -> bytes:
@@ -90,7 +90,45 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             "application/x-subrip",
             b"1\n00:00:00,250 --> 00:00:01,750\nHTTP subtitle\n",
         )
+        assert subtitles["format"] == "srt"
         assert subtitles["segments"] == [{"start": 0.25, "end": 1.75, "text": "HTTP subtitle"}]
+        webvtt_subtitles = upload(
+            "/api/subtitles/import",
+            "captions.vtt",
+            "text/vtt",
+            b"WEBVTT\n\n00:00:00.250 --> 00:00:01.750\nHTTP WebVTT subtitle\n",
+        )
+        assert webvtt_subtitles["format"] == "vtt"
+        assert webvtt_subtitles["segments"] == [
+            {"start": 0.25, "end": 1.75, "text": "HTTP WebVTT subtitle"}
+        ]
+
+        subtitle_export_data = {
+            "video": video["video"],
+            "segments": webvtt_subtitles["segments"],
+            "start": 0,
+            "end": 2.5,
+        }
+        default_srt_export = json_request("/api/subtitles/export", subtitle_export_data)
+        assert default_srt_export["format"] == "srt"
+        assert default_srt_export["name"].endswith(".srt")
+        srt_export_path = tmp_path / default_srt_export["name"]
+        with request(default_srt_export["url"]) as response:
+            srt_export_path.write_bytes(response.read())
+        assert parse_srt(srt_export_path.read_text(encoding="utf-8")) == parse_srt(
+            "1\n00:00:00,250 --> 00:00:01,750\nHTTP WebVTT subtitle\n"
+        )
+
+        vtt_export = json_request(
+            "/api/subtitles/export",
+            {**subtitle_export_data, "format": "vtt"},
+        )
+        assert vtt_export["format"] == "vtt"
+        assert vtt_export["name"].endswith(".vtt")
+        vtt_export_path = tmp_path / vtt_export["name"]
+        with request(vtt_export["url"]) as response:
+            vtt_export_path.write_bytes(response.read())
+        assert read_vtt(vtt_export_path) == [SubtitleCue(0.25, 1.75, "HTTP WebVTT subtitle")]
 
         style = {
             "font_family": "DejaVu Sans",
@@ -177,6 +215,11 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             "4\n00:00:02,250 --> 00:00:02,750\n结束字幕\n",
             encoding="utf-8",
         )
+        preview_webvtt = tmp_path / "浏览器预览.vtt"
+        preview_webvtt.write_text(
+            "WEBVTT\n\n00:00:00.500 --> 00:00:01.500\nWebVTT active cue\n",
+            encoding="utf-8",
+        )
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             page = browser.new_page(accept_downloads=True)
@@ -197,10 +240,41 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             page.locator("#projectSelect").select_option(video["video"])
             page.locator("#loadProject").click()
             page.wait_for_function("() => document.querySelectorAll('#regionBlurList .region-blur-card').length === 0")
+            page.wait_for_function(
+                "videoKey => { const video = document.querySelector('#video'); "
+                "return window.captionCutCropState.videoName === videoKey "
+                "&& video.currentSrc.endsWith(`/media/${encodeURIComponent(videoKey)}`) "
+                "&& video.readyState >= 2; }",
+                arg=video["video"],
+            )
             page.locator("#projectSelect").select_option(chapter_video)
             page.locator("#loadProject").click()
             page.wait_for_function("() => document.querySelectorAll('#regionBlurList .region-blur-card').length === 0")
-            page.wait_for_function("() => document.querySelector('#video').readyState >= 2")
+            page.wait_for_function(
+                "videoKey => { const video = document.querySelector('#video'); "
+                "return window.captionCutCropState.videoName === videoKey "
+                "&& video.currentSrc.endsWith(`/media/${encodeURIComponent(videoKey)}`) "
+                "&& video.readyState >= 2; }",
+                arg=chapter_video,
+            )
+            assert page.locator("#subtitleExportFormat").input_value() == "srt"
+            page.locator("#subtitleFile").set_input_files(str(preview_webvtt))
+            page.wait_for_function("() => document.querySelectorAll('#segments .segment').length === 1")
+            page.locator("#video").evaluate("video => { video.currentTime = 0.9; }")
+            page.wait_for_function(
+                "() => document.querySelector('#captionPreview').textContent === 'WebVTT active cue'"
+            )
+            page.locator("#subtitleExportFormat").select_option("vtt")
+            page.wait_for_function(
+                "() => document.querySelector('#exportSrt').textContent.includes('WebVTT')"
+            )
+            with page.expect_download() as vtt_download:
+                page.locator("#exportSrt").click()
+            assert vtt_download.value.suggested_filename.endswith(".vtt")
+            browser_vtt_export = tmp_path / vtt_download.value.suggested_filename
+            vtt_download.value.save_as(browser_vtt_export)
+            assert read_vtt(browser_vtt_export) == [SubtitleCue(0.5, 1.5, "WebVTT active cue")]
+            page.locator("#subtitleExportFormat").select_option("srt")
             page.locator("#subtitleFile").set_input_files(str(chapter_subtitles))
             page.wait_for_function("() => document.querySelectorAll('#segments .segment').length === 4")
             with page.expect_response(

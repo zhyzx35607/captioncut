@@ -51,7 +51,15 @@ from ..subtitle_chapters import (
 )
 from ..subtitle_styles import DEFAULT_STYLE, normalize_style
 from ..subtitle_translation import LANGUAGES, translate_cues
-from ..subtitles import SubtitleCue, clip_cues, read_srt, shift_cues, write_srt
+from ..subtitles import (
+    SubtitleCue,
+    clip_cues,
+    read_srt,
+    read_vtt,
+    shift_cues,
+    write_srt,
+    write_vtt,
+)
 from ..transcript_montage import MontageError, export_montage
 from ..vertical_reframe import (
     ASPECT_RATIOS,
@@ -63,7 +71,10 @@ from ..video.render import VideoError, ffprobe_duration, render_video
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 _AUDIO_SUFFIXES = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus", ".wma"}
-_SRT_SUFFIXES = {".srt"}
+_SUBTITLE_FORMATS = {
+    "srt": (".srt", read_srt, write_srt, "SRT"),
+    "vtt": (".vtt", read_vtt, write_vtt, "WebVTT"),
+}
 
 
 def _safe_filename(value: str, fallback: str = "文件") -> str:
@@ -976,25 +987,33 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
 
                 if parsed.path == "/api/subtitles/import":
                     original_name, payload = self._multipart_file()
-                    if Path(original_name).suffix.lower() not in _SRT_SUFFIXES:
-                        raise ValueError("字幕文件必须使用 .srt 格式")
+                    selected_format = Path(original_name).suffix.lower().removeprefix(".")
+                    format_info = _SUBTITLE_FORMATS.get(selected_format)
+                    if format_info is None:
+                        raise ValueError("字幕文件必须使用 .srt 或 .vtt 格式")
+                    suffix, read_subtitles, _, format_label = format_info
                     try:
                         content = payload.decode("utf-8-sig")
                     except UnicodeDecodeError as error:
-                        raise ValueError("SRT 编码错误：目前仅支持 UTF-8，请将文件另存为 UTF-8 后重试") from error
+                        raise ValueError(
+                            f"{format_label} 编码错误：目前仅支持 UTF-8，请将文件另存为 UTF-8 后重试"
+                        ) from error
                     if not content.strip():
-                        raise ValueError("SRT 文件内容为空，请选择包含字幕内容的文件")
-                    with tempfile.NamedTemporaryFile(suffix=".srt") as temporary:
+                        raise ValueError(f"{format_label} 文件内容为空，请选择包含字幕内容的文件")
+                    with tempfile.NamedTemporaryFile(suffix=suffix) as temporary:
                         temporary.write(content.encode("utf-8"))
                         temporary.flush()
                         try:
-                            cues = read_srt(temporary.name)
+                            cues = read_subtitles(temporary.name)
                         except ValueError as error:
-                            raise ValueError(f"SRT 格式错误：{error}") from error
+                            raise ValueError(f"{format_label} 格式错误：{error}") from error
                     if not cues:
-                        raise ValueError("SRT 文件中没有可用字幕内容，请检查字幕时间范围和文本")
+                        raise ValueError(
+                            f"{format_label} 文件中没有可用字幕内容，请检查字幕时间范围和文本"
+                        )
                     self._json({
                         "name": original_name,
+                        "format": selected_format,
                         "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
                     })
                     return
@@ -1473,9 +1492,18 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         raise ValueError("裁剪终点必须晚于起点")
 
                     if parsed.path == "/api/subtitles/export":
-                        output = _unique_path(projects, f"{video.stem}_字幕", ".srt")
-                        write_srt(_clip_to_srt(cues, start, end), output)
-                        self._json({"name": output.name, "url": f"/download/{quote(output.name)}"})
+                        selected_format = str(data.get("format", "srt")).strip().lower()
+                        format_info = _SUBTITLE_FORMATS.get(selected_format)
+                        if format_info is None:
+                            raise ValueError("字幕格式请选择 SRT 或 WebVTT。")
+                        suffix, _, write_subtitles, _ = format_info
+                        output = _unique_path(projects, f"{video.stem}_字幕", suffix)
+                        write_subtitles(_clip_to_srt(cues, start, end), output)
+                        self._json({
+                            "name": output.name,
+                            "url": f"/download/{quote(output.name)}",
+                            "format": selected_format,
+                        })
                         return
 
                     output_label = f"{video.stem}_字幕成片" if cues else f"{video.stem}_视频成片"

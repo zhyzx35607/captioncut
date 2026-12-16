@@ -48,6 +48,8 @@ jobs:
               print(f"Playwright Chromium {browser.version} 已启动")
               browser.close()
           PY
+      - name: 实跑 WebVTT 网页导入、预览与 FFmpeg 回读
+        run: uv run python scripts/smoke_webvtt_export.py
       - name: 检查命令行入口
         run: |
           uv run python -m compileall -q src/captioncut
