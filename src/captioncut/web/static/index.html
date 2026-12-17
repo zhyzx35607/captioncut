@@ -3419,8 +3419,8 @@
 
       const scale = (targetB - targetA) / (sourceB - sourceA);
       const mapped = segments.map((cue, index) => {
-        const start = targetA + (Number(cue.start) - sourceA) * scale;
-        const end = targetA + (Number(cue.end) - sourceA) * scale;
+        const start = Math.round((targetA + (Number(cue.start) - sourceA) * scale) * 1000) / 1000;
+        const end = Math.round((targetA + (Number(cue.end) - sourceA) * scale) * 1000) / 1000;
         return end <= 0 ? null : { ...cue, start: Math.max(0, start), end };
       });
       retimePreview = {
