@@ -68,6 +68,25 @@ python -m pip install .
 
 安装 CaptionCut 后，可用同一个命令双向转换。输入和输出格式根据文件扩展名识别，支持 `.srt` 与 `.vtt`；输出文件需使用另一种格式，并且不能覆盖输入文件。转换保留字幕时间和文本，包括多行文本；WebVTT 的 cue 标识、显示设置和 NOTE、STYLE、REGION 元数据不会写入转换结果。
 
+也可使用 `subtitle-convert-batch` 一次转换多个文件。`--format` 指定这一批文件统一转换成的格式，因此输入文件都必须是另一种格式；输出文件保留原文件名并放入 `--output-dir` 指定的目录。原始输入不会被覆盖。若输入格式不受支持、输入内容无效、目标格式与输入相同，或多个输入会生成同名输出，命令会报错；这些情况会在写出文件前检查。
+
+Linux 和 macOS 示例：
+
+```bash
+CONVERT_DIR="$(mktemp -d)"
+captioncut subtitle-convert-batch examples/sample.srt examples/short.srt --format vtt --output-dir "$CONVERT_DIR"
+ls "$CONVERT_DIR"
+```
+
+PowerShell 示例：
+
+```powershell
+$convertDir = Join-Path $env:TEMP "captioncut-subtitle-convert-batch"
+New-Item -ItemType Directory -Force -Path $convertDir | Out-Null
+captioncut subtitle-convert-batch examples/sample.srt examples/short.srt --format vtt --output-dir $convertDir
+Get-ChildItem $convertDir
+```
+
 Linux 和 macOS 可用仓库自带的 SRT 样例验证完整往返：
 
 ```bash

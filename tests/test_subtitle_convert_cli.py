@@ -27,6 +27,35 @@ def _convert(source: Path, target: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _convert_batch(
+    sources: list[Path], output_dir: Path, target_format: str
+) -> subprocess.CompletedProcess[str]:
+    environment = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(
+            part for part in (str(ROOT / "src"), os.environ.get("PYTHONPATH", "")) if part
+        ),
+    }
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "captioncut",
+            "subtitle-convert-batch",
+            *(str(source) for source in sources),
+            "--format",
+            target_format,
+            "--output-dir",
+            str(output_dir),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        env=environment,
+        check=False,
+    )
+
+
 def _shift(
     source: Path, target: Path, *options: str
 ) -> subprocess.CompletedProcess[str]:
@@ -121,6 +150,50 @@ def test_subtitle_convert_cli_rejects_source_overwrite_without_changing_source(
     assert result.returncode == 1
     assert "输出字幕文件不能覆盖输入文件" in result.stderr
     assert source.read_text(encoding="utf-8") == source_text
+
+
+def test_subtitle_convert_batch_cli_converts_inputs_to_target_format(
+    tmp_path: Path,
+) -> None:
+    first = tmp_path / "first.srt"
+    second = tmp_path / "second.srt"
+    output_dir = tmp_path / "converted"
+    first_text = "1\n00:00:01,000 --> 00:00:02,000\n第一条\n"
+    second_text = "1\n00:00:03,000 --> 00:00:04,000\n第二条\n"
+    first.write_text(first_text, encoding="utf-8")
+    second.write_text(second_text, encoding="utf-8")
+
+    result = _convert_batch([first, second], output_dir, "vtt")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert result.stdout.splitlines() == [
+        f"字幕格式转换完成：{first} → {output_dir / 'first.vtt'}",
+        f"字幕格式转换完成：{second} → {output_dir / 'second.vtt'}",
+    ]
+    assert (output_dir / "first.vtt").read_text(encoding="utf-8") == (
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n第一条\n"
+    )
+    assert (output_dir / "second.vtt").read_text(encoding="utf-8") == (
+        "WEBVTT\n\n00:00:03.000 --> 00:00:04.000\n第二条\n"
+    )
+    assert first.read_text(encoding="utf-8") == first_text
+    assert second.read_text(encoding="utf-8") == second_text
+
+
+def test_subtitle_convert_batch_cli_rejects_same_target_format_in_chinese(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "captions.srt"
+    source.write_text("1\n00:00:00,000 --> 00:00:01,000\n字幕\n", encoding="utf-8")
+    output_dir = tmp_path / "converted"
+
+    result = _convert_batch([source], output_dir, "srt")
+
+    assert result.returncode == 1
+    assert "错误：" in result.stderr
+    assert "无法转换为相同格式" in result.stderr
+    assert not output_dir.exists()
 
 
 SOURCE_SRT = (

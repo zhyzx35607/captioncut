@@ -53,6 +53,7 @@ jobs:
           uv run captioncut silence-cut --help
           uv run captioncut retime --help
           uv run captioncut subtitle-convert --help
+          uv run captioncut subtitle-convert-batch --help
           uv run captioncut export-ass --help
           uv run captioncut shift-subtitles --help
           uv run captioncut replace --help
@@ -216,7 +217,7 @@ jobs:
       - name: 实跑 ASS 样式字幕导出
         run: uv run python scripts/smoke_ass_style_export.py
       - name: 运行字幕解析、翻译校对与质量检查回归测试
-        run: uv run pytest -q tests/test_subtitles.py tests/test_subtitles_vtt.py tests/test_subtitle_convert_cli.py tests/test_subtitle_translation*.py tests/test_subtitle_lint.py tests/test_subtitle_quality.py tests/test_subtitle_timeline_cli.py
+        run: uv run pytest -q tests/test_subtitles.py tests/test_subtitles_vtt.py tests/test_subtitle_conversion.py tests/test_subtitle_convert_cli.py tests/test_subtitle_translation*.py tests/test_subtitle_lint.py tests/test_subtitle_quality.py tests/test_subtitle_timeline_cli.py
       - name: 运行双语字幕轨道与命令行回归测试
         run: uv run pytest -q tests/test_bilingual_tracks.py tests/test_bilingual_align_cli.py
       - name: 运行双语字幕编辑器端到端回归测试
@@ -227,6 +228,8 @@ jobs:
         run: uv run python scripts/smoke_bilingual_subtitle.py
       - name: 实跑字幕格式转换
         run: uv run python scripts/smoke_subtitle_format_convert.py
+      - name: 实跑批量字幕格式转换与无效输入提示
+        run: uv run python scripts/smoke_batch_subtitle_convert.py
       - name: 实跑字幕时间轴平移预览、导出与回读
         run: uv run python scripts/smoke_shift_subtitles.py
       - name: 实跑字幕检查命令与报告格式
