@@ -3964,10 +3964,13 @@
       scheduleProjectSave();
     });
 
-    function download(url) {
+    function download(url, filename) {
       const link = document.createElement('a');
       link.href = url;
-      link.click();
+      if (filename) link.download = filename;
+      document.body.append(link);
+      try { link.click(); }
+      finally { link.remove(); }
     }
 
     exportSrtButton.addEventListener('click', async () => {
@@ -3985,7 +3988,7 @@
           method: 'POST', headers: {'Content-Type':'application/json'},
           body: JSON.stringify({...exportOptions(), format})
         });
-        download(result.url);
+        download(result.url, result.name);
         report(`${formatLabel} 已导出：${result.name}`);
       } catch (error) { report(error.message, true); }
       finally { updateExportControls(); }
@@ -4012,7 +4015,7 @@
             ...backgroundMusicOptions()
           })
         });
-        download(result.url);
+        download(result.url, result.name);
         report(`${hasSubtitles ? '带字幕视频' : '视频'}已导出：${result.name}`);
       } catch (error) { report(error.message, true); }
       finally {

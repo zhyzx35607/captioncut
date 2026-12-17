@@ -229,6 +229,16 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 screenshot_path = work_dir / "calibration-preview.png"
                 page.locator(".retime-workspace").screenshot(path=str(screenshot_path))
 
+                video = page.locator("#video")
+                for anchor_time, anchor_text in ((3.1, expected_texts[1]), (15.1, expected_texts[5])):
+                    video.evaluate("(element, time) => { element.currentTime = time; }", anchor_time)
+                    page.wait_for_function(
+                        "([time, text]) => Math.abs(document.querySelector('#video').currentTime - time) < 0.25 "
+                        "&& document.querySelector('#captionPreview').textContent === text",
+                        arg=[anchor_time, anchor_text],
+                    )
+                    assert page.locator("#captionPreview").inner_text() == anchor_text
+
                 page.locator("#retimeApply").click()
                 page.wait_for_function("() => !document.querySelector('#exportSrt').disabled")
                 segment_rows = page.locator("#segments .segment")
@@ -241,7 +251,6 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                     row.locator("textarea").input_value() for row in segment_rows.all()
                 ] == expected_texts
 
-                video = page.locator("#video")
                 video_url = video.get_attribute("src")
                 video.evaluate("element => { element.currentTime = 9.1; }")
                 page.wait_for_function(
