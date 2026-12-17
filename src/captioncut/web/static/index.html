@@ -3085,7 +3085,7 @@
         const wrapper = document.createElement('label');
         wrapper.textContent = `${label}（秒）`;
         const input = document.createElement('input');
-        input.type = 'number'; input.min = '0'; input.step = '0.01'; input.value = Number(cue[field]).toFixed(2);
+        input.type = 'number'; input.min = '0'; input.step = 'any'; input.value = String(cue[field]);
         input.setAttribute('aria-label', `${secondary ? '第二语言' : ''}第 ${index + 1} 条字幕${label}时间（秒）`);
         input.addEventListener('input', () => {
           cue[field] = input.value === '' ? 0 : Number(input.value);
@@ -3419,8 +3419,8 @@
 
       const scale = (targetB - targetA) / (sourceB - sourceA);
       const mapped = segments.map((cue, index) => {
-        const start = targetA + (Number(cue.start) - sourceA) * scale;
-        const end = targetA + (Number(cue.end) - sourceA) * scale;
+        const start = Math.round((targetA + (Number(cue.start) - sourceA) * scale) * 1000) / 1000;
+        const end = Math.round((targetA + (Number(cue.end) - sourceA) * scale) * 1000) / 1000;
         return end <= 0 ? null : { ...cue, start: Math.max(0, start), end };
       });
       retimePreview = {
@@ -3530,11 +3530,11 @@
           row.dataset.index = String(index);
           const selection = montageCheckbox(segment, index);
           const start = document.createElement('input');
-          start.type = 'number'; start.min = '0'; start.step = '0.01'; start.value = Number(segment.start).toFixed(2);
+          start.type = 'number'; start.min = '0'; start.step = 'any'; start.value = String(segment.start);
           start.setAttribute('aria-label', `第 ${index + 1} 条字幕开始时间（秒）`);
           start.addEventListener('input', () => { segment.start = start.value === '' ? 0 : Number(start.value); clearQualityReport('primary'); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updateExportControls(); updatePreview(); scheduleProjectSave(); });
           const end = document.createElement('input');
-          end.type = 'number'; end.min = '0'; end.step = '0.01'; end.value = Number(segment.end).toFixed(2);
+          end.type = 'number'; end.min = '0'; end.step = 'any'; end.value = String(segment.end);
           end.setAttribute('aria-label', `第 ${index + 1} 条字幕结束时间（秒）`);
           end.addEventListener('input', () => { segment.end = end.value === '' ? 0 : Number(end.value); clearQualityReport('primary'); clearMontageResults(); clearReplacePreview(); refreshCaptionSearch(); updateMontageControls(); updateExportControls(); updatePreview(); scheduleProjectSave(); });
           const text = document.createElement('textarea'); text.value = segment.text;
@@ -3576,6 +3576,7 @@
       exportSrtButton.textContent = subtitleMode.value === 'bilingual'
         ? `导出合并双语 ${formatLabel}`
         : `导出 ${formatLabel} 字幕`;
+      replaceExportButton.textContent = `导出当前字幕 ${formatLabel}`;
     }
 
     videoInput.addEventListener('change', async () => {

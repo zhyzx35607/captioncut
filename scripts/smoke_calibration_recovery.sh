@@ -232,10 +232,11 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 page.locator("#retimeApply").click()
                 page.wait_for_function("() => !document.querySelector('#exportSrt').disabled")
                 segment_rows = page.locator("#segments .segment")
-                assert [
+                applied_starts = [
                     float(row.locator('input[type="number"]').first.input_value())
                     for row in segment_rows.all()
-                ] == expected_starts
+                ]
+                assert applied_starts == expected_starts, applied_starts
                 assert [
                     row.locator("textarea").input_value() for row in segment_rows.all()
                 ] == expected_texts
