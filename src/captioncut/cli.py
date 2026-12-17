@@ -37,9 +37,11 @@ from .subtitle_chapters import (
 from .subtitle_translation.cli import register_commands as register_translation_commands
 from .subtitle_styles import DEFAULT_STYLE, normalize_style
 from .subtitles import (
+    ASS_PRESETS,
     SubtitleCue,
     clip_cues,
     convert_subtitle_file,
+    export_ass,
     parse_srt,
     parse_vtt,
     read_srt,
@@ -67,6 +69,16 @@ def _position(value: str) -> int | str:
     if not 0 <= percent <= 100:
         raise argparse.ArgumentTypeError("字幕位置百分比必须在 0 到 100 之间")
     return percent
+
+
+def _ass_font_size(value: str) -> int:
+    try:
+        font_size = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("字幕字号必须是 1 到 300 之间的正整数") from error
+    if not 1 <= font_size <= 300:
+        raise argparse.ArgumentTypeError("字幕字号必须是 1 到 300 之间的正整数")
+    return font_size
 
 
 def _percentage(value: str) -> int:
@@ -955,6 +967,28 @@ def _subtitle_convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _export_ass(args: argparse.Namespace) -> int:
+    source = Path(args.input).expanduser()
+    output = Path(args.output).expanduser()
+    if source.suffix.lower() not in {".srt", ".vtt"}:
+        raise ValueError("输入字幕格式仅支持 .srt 和 .vtt 文件。")
+    if output.suffix.lower() != ".ass":
+        raise ValueError("ASS 输出文件扩展名必须是 .ass。")
+    if _paths_identify_same_file(source, output):
+        raise ValueError("ASS 输出路径不能覆盖输入字幕文件。")
+
+    cues = _read_subtitles(source)
+    exported = export_ass(
+        cues,
+        output,
+        preset=args.preset,
+        font_size=args.font_size,
+        position=args.position,
+    )
+    print(f"ASS 字幕已导出：{exported}")
+    return 0
+
+
 def _validate_shift_serialization(cues: list[SubtitleCue], suffix: str) -> None:
     if suffix == ".vtt":
         serialized = serialize_vtt(cues)
@@ -1249,6 +1283,33 @@ def build_parser() -> argparse.ArgumentParser:
         help="输出 .srt 或 .vtt 字幕文件",
     )
     subtitle_convert.set_defaults(run=_subtitle_convert)
+
+    export_ass_command = commands.add_parser(
+        "export-ass",
+        help="将 SRT 或 WebVTT 字幕导出为 ASS 格式",
+        description="将输入的 SRT 或 WebVTT 字幕转换为 ASS 字幕文件，可选样式预设、字号和垂直位置。",
+    )
+    export_ass_command.add_argument("input", metavar="输入字幕", help="输入 .srt 或 .vtt 字幕文件")
+    export_ass_command.add_argument("-o", "--output", required=True, metavar="ASS文件", help="输出 .ass 字幕文件")
+    export_ass_command.add_argument(
+        "--preset",
+        choices=tuple(ASS_PRESETS),
+        default="simple",
+        help="ASS 样式预设：simple（简洁）、outline（描边）、safe-bottom（安全底部）；默认 simple",
+    )
+    export_ass_command.add_argument(
+        "--font-size",
+        type=_ass_font_size,
+        metavar="N",
+        help="字幕字号，范围 1–300；默认沿用所选预设",
+    )
+    export_ass_command.add_argument(
+        "--position",
+        type=_position,
+        metavar="位置",
+        help="垂直位置：bottom、center、top 或 0–100 百分比（0 顶部、100 底部）；默认沿用所选预设",
+    )
+    export_ass_command.set_defaults(run=_export_ass)
 
     shift_subtitles = commands.add_parser(
         "shift-subtitles",
