@@ -1,6 +1,13 @@
+from types import SimpleNamespace
+
 import pytest
 
-from captioncut.subtitle_quality import QualityIssue, check_subtitle_quality
+from captioncut.subtitle_quality import (
+    QualityIssue,
+    TimelineIssue,
+    check_subtitle_quality,
+    check_subtitle_timeline,
+)
 from captioncut.subtitles import SubtitleCue
 
 
@@ -66,3 +73,59 @@ def test_zero_duration_cue_is_rejected_before_reading_speed_calculation():
 
     with pytest.raises(ValueError, match="positive duration"):
         check_subtitle_quality([cue])
+
+
+def test_timeline_reports_order_overlaps_and_duration_without_mutating_cues():
+    cues = [
+        SubtitleCue(0, 4, "first"),
+        SubtitleCue(1, 3, "nested"),
+        SubtitleCue(0.5, 5, "backwards"),
+    ]
+    original = [(cue.start, cue.end, cue.text) for cue in cues]
+
+    issues = check_subtitle_timeline(cues, media_duration=4.5)
+
+    assert isinstance(issues, tuple)
+    assert all(isinstance(issue, TimelineIssue) for issue in issues)
+    assert [
+        (issue.kind, issue.cue_index, issue.related_cue_index)
+        for issue in issues
+    ] == [
+        ("out_of_order", 3, 2),
+        ("overlap", 2, 1),
+        ("overlap", 3, 1),
+        ("overlap", 3, 2),
+        ("beyond_duration", 3, None),
+    ]
+    assert (issues[-1].start, issues[-1].end) == (4.5, 5)
+    assert [(cue.start, cue.end, cue.text) for cue in cues] == original
+    with pytest.raises(AttributeError):
+        issues[0].kind = "overlap"
+
+
+def test_timeline_treats_touching_cues_and_exact_duration_as_valid():
+    cues = [SubtitleCue(0, 1, "first"), SubtitleCue(1, 2, "second")]
+
+    assert check_subtitle_timeline(cues, media_duration=2) == ()
+
+
+@pytest.mark.parametrize("duration", [-1, float("inf"), float("nan"), "bad"])
+def test_timeline_rejects_invalid_media_duration(duration):
+    with pytest.raises(ValueError, match="media_duration"):
+        check_subtitle_timeline([], media_duration=duration)
+
+
+@pytest.mark.parametrize(
+    "start,end",
+    [(float("nan"), 1), (0, float("inf")), (1, 1), (2, 1)],
+)
+def test_timeline_rejects_invalid_cue_times(start, end):
+    with pytest.raises(ValueError, match="cue 1"):
+        check_subtitle_timeline(
+            [SimpleNamespace(start=start, end=end, text="invalid")]
+        )
+
+
+def test_timeline_requires_an_iterable_of_cues():
+    with pytest.raises(ValueError, match="iterable"):
+        check_subtitle_timeline(None)

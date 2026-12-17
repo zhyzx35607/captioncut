@@ -160,7 +160,7 @@ def parse_vtt(content: str) -> list[SubtitleCue]:
                 "缺少字幕文本",
                 identifier,
             )
-        cues.append(SubtitleCue(start, end, text))
+        cues.append(SubtitleCue(start, end, text, source_line=timing_line_number))
     return cues
 
 

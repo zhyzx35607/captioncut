@@ -125,6 +125,13 @@ captioncut lint examples/sample.srt --quality
 python scripts/smoke_subtitle_quality_report.py
 ```
 
+需要核对字幕与视频的时间轴时，可使用 `--timeline` 检查条目时间倒序、时间重叠，以及超出指定视频时长的字幕。输入支持 SRT 和 WebVTT（VTT）；`--media-duration` 以秒指定视频时长。报告会列出字幕时间行的源文件行号、条目序号、问题类别和时间范围，方便直接定位；检查只读取源字幕，不会改写原文件。报告可导出为 JSON 或 Markdown：
+
+```bash
+captioncut lint 字幕文件 --timeline --media-duration 60 --format markdown --output 问题清单.md
+captioncut lint 字幕文件 --timeline --media-duration 60 --format json --output 问题清单.json
+```
+
 ## 平移字幕时间轴
 
 `shift-subtitles` 可批量平移一条字幕轨中的全部条目，也可指定序号范围；每次运行都会逐条显示调整前后的时间。`--offset` 以秒设置整体偏移，正数延后、负数提前；也可用 `--delay-ms` 或 `--advance-ms` 以毫秒指定，三者互斥。`--preview-only` 只预览、不写文件。输入输出扩展名决定读取和导出格式，支持 `.srt` 与 `.vtt`，因此也能在平移时转换格式；输出不能覆盖输入。
