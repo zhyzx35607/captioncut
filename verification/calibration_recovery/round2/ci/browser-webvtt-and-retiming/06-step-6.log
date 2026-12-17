@@ -1,0 +1,13 @@
+Using CPython 3.12.16
+Creating virtual environment at: verification/calibration_recovery/round2/ci/runner-temp/browser-webvtt-and-retiming/venv
+Resolved 13 packages in 1ms
+   Building captioncut @ file:///data/factory-workspaces/auto-20261217-captioncut-retiming-browser-repair
+error: Failed to download `pygments==2.21.0`
+  cause: Request failed after 3 retries in 4.0s
+  cause: Failed to fetch: https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl
+  cause: error sending request for url (https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+
+hint: `pygments` (v2.21.0) was included because `captioncut:dev` (v1.0.0) depends on `pytest` (v9.2.0) which depends on `pygments`

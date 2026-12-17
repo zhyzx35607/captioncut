@@ -1,0 +1,10 @@
+Using CPython 3.12.16
+Creating virtual environment at: verification/calibration_recovery/round2/ci-replay/media-exports/runner-temp/captioncut-ci-export.446EQR/venv
+Resolved 13 packages in 4ms
+Installed 1 package in 6ms
+ + captioncut==1.0.0 (from file:///data/factory-workspaces/auto-20261217-captioncut-retiming-browser-repair)
+已生成示例视频：/data/factory-workspaces/auto-20261217-captioncut-retiming-browser-repair/verification/calibration_recovery/round2/ci-replay/media-exports/runner-temp/captioncut-ci-export.446EQR/input.mp4
+视频已导出：/data/factory-workspaces/auto-20261217-captioncut-retiming-browser-repair/verification/calibration_recovery/round2/ci-replay/media-exports/runner-temp/captioncut-ci-export.446EQR/output.mp4
+字幕文件已导出：/data/factory-workspaces/auto-20261217-captioncut-retiming-browser-repair/verification/calibration_recovery/round2/ci-replay/media-exports/runner-temp/captioncut-ci-export.446EQR/output.srt
+ffprobe 验证通过：640×360，4.000 秒，含 AAC 音轨
+字幕视频导出冒烟通过；ffprobe 和完整解码均通过。临时文件位于 /data/factory-workspaces/auto-20261217-captioncut-retiming-browser-repair/verification/calibration_recovery/round2/ci-replay/media-exports/runner-temp/captioncut-ci-export.446EQR，退出时已清理。

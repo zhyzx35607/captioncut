@@ -1,0 +1,13 @@
+Using CPython 3.12.16
+Creating virtual environment at: verification/calibration_recovery/round2/ci/runner-temp/caption-replace/venv
+Resolved 13 packages in 2ms
+   Building captioncut @ file:///data/factory-workspaces/auto-20261217-captioncut-retiming-browser-repair
+error: Failed to download `ruff==0.17.7`
+  cause: Request failed after 3 retries in 5.0s
+  cause: Failed to fetch: https://files.pythonhosted.org/packages/7f/91/9dba1e7cc912be9b9936688a48a49856bf3d5122a1f8120484c91eb8920a/ruff-0.17.7-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+  cause: error sending request for url (https://files.pythonhosted.org/packages/7f/91/9dba1e7cc912be9b9936688a48a49856bf3d5122a1f8120484c91eb8920a/ruff-0.17.7-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+
+hint: `ruff` (v0.17.7) was included because `captioncut:dev` (v1.0.0) depends on `ruff`

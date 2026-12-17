@@ -1,0 +1,1 @@
+uv run pytest -q tests/test_batch_caption_replace.py tests/test_caption_replace_cli.py tests/test_batch_caption_replace_smoke.py tests/test_subtitle_text_replace_smoke.py

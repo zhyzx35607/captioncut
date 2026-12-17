@@ -229,6 +229,16 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 screenshot_path = work_dir / "calibration-preview.png"
                 page.locator(".retime-workspace").screenshot(path=str(screenshot_path))
 
+                video = page.locator("#video")
+                for anchor_time, anchor_text in ((3.1, expected_texts[1]), (15.1, expected_texts[5])):
+                    video.evaluate("(element, time) => { element.currentTime = time; }", anchor_time)
+                    page.wait_for_function(
+                        "([time, text]) => Math.abs(document.querySelector('#video').currentTime - time) < 0.25 "
+                        "&& document.querySelector('#captionPreview').textContent === text",
+                        arg=[anchor_time, anchor_text],
+                    )
+                    assert page.locator("#captionPreview").inner_text() == anchor_text
+
                 page.locator("#retimeApply").click()
                 page.wait_for_function("() => !document.querySelector('#exportSrt').disabled")
                 segment_rows = page.locator("#segments .segment")
@@ -241,7 +251,6 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                     row.locator("textarea").input_value() for row in segment_rows.all()
                 ] == expected_texts
 
-                video = page.locator("#video")
                 video_url = video.get_attribute("src")
                 video.evaluate("element => { element.currentTime = 9.1; }")
                 page.wait_for_function(
@@ -252,14 +261,20 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 playback_time = float(video.evaluate("element => element.currentTime"))
                 assert abs(playback_time - 9.1) < 0.25, playback_time
 
-                with page.expect_response(
-                    lambda response: response.url.endswith("/api/subtitles/export")
-                ) as exported:
-                    page.locator("#exportSrt").click()
+                with page.expect_download() as srt_download_info:
+                    with page.expect_response(
+                        lambda response: response.url.endswith("/api/subtitles/export")
+                    ) as exported:
+                        page.locator("#exportSrt").click()
                 result = exported.value.json()
+                srt_download = srt_download_info.value
+                exported_path = work_dir / srt_download.suggested_filename
+                srt_download.save_as(exported_path)
+                assert exported_path.suffix.lower() == ".srt", exported_path
+                assert exported_path.name == result["name"], result
                 with urllib.request.urlopen(base_url + result["url"]) as response:
-                    exported_path = work_dir / result["name"]
-                    exported_path.write_bytes(response.read())
+                    srt_response_bytes = response.read()
+                assert exported_path.read_bytes() == srt_response_bytes
 
                 cues = read_srt(exported_path)
                 assert [cue.text for cue in cues] == expected_texts
@@ -322,6 +337,9 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                             "browser_issues": browser_issues,
                             "export": {
                                 "file": exported_path.name,
+                                "browser_download_matches_download_endpoint": (
+                                    exported_path.read_bytes() == srt_response_bytes
+                                ),
                                 "cues": [
                                     {
                                         "text": cue.text,
