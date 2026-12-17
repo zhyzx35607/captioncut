@@ -11,7 +11,7 @@ from .srt import (
     update_cue,
     write_srt,
 )
-from .conversion import convert_subtitle_file
+from .conversion import convert_subtitle_file, convert_subtitle_files
 from .vtt import parse_vtt, read_vtt, serialize_vtt, write_vtt
 from .ass import ASS_PRESETS, export_ass
 
@@ -20,6 +20,7 @@ __all__ = [
     "SubtitleCue",
     "clip_cues",
     "convert_subtitle_file",
+    "convert_subtitle_files",
     "export_ass",
     "parse_srt",
     "parse_vtt",

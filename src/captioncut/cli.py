@@ -41,6 +41,7 @@ from .subtitles import (
     SubtitleCue,
     clip_cues,
     convert_subtitle_file,
+    convert_subtitle_files,
     export_ass,
     parse_srt,
     parse_vtt,
@@ -1105,6 +1106,19 @@ def _subtitle_convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _subtitle_convert_batch(args: argparse.Namespace) -> int:
+    sources = [Path(value).expanduser() for value in args.inputs]
+    output_directory = Path(args.output_dir).expanduser()
+    converted = convert_subtitle_files(
+        sources,
+        output_directory,
+        target_format=args.format,
+    )
+    for source, output in zip(sources, converted):
+        print(f"字幕格式转换完成：{source} → {output}")
+    return 0
+
+
 def _export_ass(args: argparse.Namespace) -> int:
     source = Path(args.input).expanduser()
     output = Path(args.output).expanduser()
@@ -1434,6 +1448,35 @@ def build_parser() -> argparse.ArgumentParser:
         help="输出 .srt 或 .vtt 字幕文件",
     )
     subtitle_convert.set_defaults(run=_subtitle_convert)
+
+    subtitle_convert_batch = commands.add_parser(
+        "subtitle-convert-batch",
+        help="批量转换多个 SRT 或 WebVTT 字幕文件",
+        description=(
+            "将一个或多个 SRT 或 WebVTT 字幕文件批量转换为指定格式，"
+            "并保存到输出目录。"
+        ),
+    )
+    subtitle_convert_batch.add_argument(
+        "inputs",
+        nargs="+",
+        metavar="输入字幕",
+        help="一个或多个 .srt 或 .vtt 输入字幕文件",
+    )
+    subtitle_convert_batch.add_argument(
+        "--format",
+        required=True,
+        choices=("srt", "vtt"),
+        metavar="{srt,vtt}",
+        help="目标字幕格式：srt 或 vtt",
+    )
+    subtitle_convert_batch.add_argument(
+        "--output-dir",
+        required=True,
+        metavar="目录",
+        help="批量转换结果的输出目录",
+    )
+    subtitle_convert_batch.set_defaults(run=_subtitle_convert_batch)
 
     export_ass_command = commands.add_parser(
         "export-ass",
