@@ -113,11 +113,12 @@ python scripts/smoke_subtitle_quality_report.py
 
 `shift-subtitles` 可批量平移一条字幕轨中的全部条目，也可指定序号范围；每次运行都会逐条显示调整前后的时间。`--offset` 以秒设置整体偏移，正数延后、负数提前；也可用 `--delay-ms` 或 `--advance-ms` 以毫秒指定，三者互斥。`--preview-only` 只预览、不写文件。输入输出扩展名决定读取和导出格式，支持 `.srt` 与 `.vtt`，因此也能在平移时转换格式；输出不能覆盖输入。
 
-以下示例分别将整轨字幕延后 0.5 秒并输出 SRT，以及提前 0.5 秒并输出 WebVTT：
+先用 SRT 样例分别生成延后 0.5 秒的 SRT 和提前 0.5 秒的 WebVTT。第三条命令读取刚生成的 WebVTT，再延后 0.25 秒并另存为 WebVTT。
 
 ```bash
 captioncut shift-subtitles examples/sample.srt shifted-late.srt --offset 0.5
 captioncut shift-subtitles examples/sample.srt shifted-early.vtt --offset -0.5
+captioncut shift-subtitles shifted-early.vtt shifted-vtt.vtt --offset 0.25
 ```
 
 如需先查看结果但不写出文件，可加 `--preview-only`；`--cue-range START:END` 可只平移从 1 开始、首尾均包含的序号范围，省略时平移整条字幕轨：
@@ -160,7 +161,7 @@ python examples/generate_sample.py --output (Join-Path $workDir "demo.mp4")
 captioncut serve --workspace (Join-Path $workDir "workspace")
 ```
 
-在浏览器打开终端显示的本地地址，点击“选择本地视频”并选择刚生成的 `demo.mp4`，再点击“导入主字幕 SRT / WebVTT”并选择仓库中的 `examples/sample.srt`。也可导入 UTF-8 编码的 `.vtt` 文件。播放器会显示视频和字幕。播放检查后，可在“导出格式”中选择 SRT 或 WebVTT，再导出裁剪后的字幕；也可点击“导出带字幕视频”生成新视频。按 `Ctrl-C` 停止服务。
+在浏览器打开终端显示的本地地址，点击“选择本地视频”并选择刚生成的 `demo.mp4`，再点击“导入主字幕 SRT / WebVTT”并选择仓库中的 `examples/sample.srt`。也可导入 UTF-8 编码的 `.vtt` 文件。播放器会显示视频和字幕。如需校准整轨时间，在“整体偏移（秒）”中输入数值，正数延后字幕，负数提前字幕。检查预览后，可在“导出格式”中选择 SRT 或 WebVTT，再导出校正后的字幕；也可点击“导出带字幕视频”生成新视频。按 `Ctrl-C` 停止服务。
 
 已有视频和字幕时，无需生成样片；在仓库根目录、虚拟环境已激活的终端中，运行一条命令即可启动网页编辑器：
 
@@ -172,7 +173,13 @@ captioncut serve --workspace ./captioncut-workspace
 
 ## 字幕偏移、预览与完整导出
 
-“整体偏移（秒）”和命令行 `--offset` 的单位都是秒，可输入到毫秒精度，例如 `0.001` 秒等于 `1` 毫秒。正值让字幕延后，负值让字幕提前，`0` 表示不调整。网页用法：启动 `captioncut serve`，导入视频和主字幕 SRT 或 WebVTT，在“整体偏移（秒）”输入 `0.5` 可将当前预览与导出字幕整体延后半秒，输入 `-0.5` 则提前半秒；也可点击旁边的毫秒按钮微调。播放器会立即更新，状态提示会显示跨过 0 秒而被截到 0 的条数，以及完全提前到 0 秒之前而被移除的条数。需要导出字幕时，在“导出格式”选择 SRT 或 WebVTT，再点击字幕导出按钮；下载文件采用偏移后的时间，导入的源文件不变。选择偏移后的字幕导出视频时，其时间不得超出源视频时长。下例先预览延后和提前的效果，再将偏移改为 0.1 秒重新生成预览并导出校正后的 SRT 和完整视频。
+“整体偏移（秒）”和命令行 `--offset` 的单位都是秒，可输入到毫秒精度，例如 `0.001` 秒等于 `1` 毫秒。正值让字幕延后，负值让字幕提前，`0` 表示不调整。
+
+启动 `captioncut serve` 后，导入视频和主字幕 SRT 或 WebVTT。在“整体偏移（秒）”中输入 `0.5` 可让字幕延后半秒，输入 `-0.5` 可让字幕提前半秒，也可点击旁边的毫秒按钮微调。播放器会立即更新。状态提示会显示跨过 0 秒而被截到 0 的条数，以及结束时间小于或等于 0 秒而被移除的条数。
+
+检查预览后，在“导出格式”中选择 SRT 或 WebVTT，再点击对应的“导出 SRT 字幕”或“导出 WebVTT 字幕”下载校正后的字幕。点击“导出带字幕视频”可生成烧录字幕的成片。导出字幕和视频时，偏移后的字幕结束时间均须在源视频时长以内。
+
+下例先预览延后和提前的效果，再将偏移改为 0.1 秒重新生成预览并导出校正后的 SRT 和完整视频。
 
 Linux 或 macOS 在新的终端中运行时，先回到仓库根目录并激活虚拟环境。以下命令可连续复制执行，工作文件保存在用户缓存目录中：
 
@@ -680,7 +687,7 @@ captioncut lint subtitles.vtt --format json --output report.json
 
 ## 命令行导出
 
-首次使用命令行时，先按“安装”部分配置 FFmpeg 和中文字体，并在仓库根目录创建虚拟环境、安装 CaptionCut。随后可以生成仓库提供的原创样片，实际导出带字幕视频和裁剪后的 SRT，再检查导出文件：
+首次使用命令行时，先按“系统要求与安装”配置 FFmpeg 和中文字体，并在仓库根目录创建虚拟环境、安装 CaptionCut。以下命令在用户缓存目录中生成样片，导出带字幕视频和裁剪后的 SRT，再检查导出文件。
 
 ```bash
 python examples/generate_sample.py --output "$TMPDIR/captioncut-demo.mp4"
@@ -713,7 +720,7 @@ captioncut render "$TMPDIR/captioncut-offset-demo.mp4" \
 
 先播放 `captioncut-offset-preview.mp4` 检查偏移效果；确认后，第二条完整渲染命令会同时导出按相同偏移校正的 SRT 和烧录字幕的视频。原始 SRT 保持不变。
 
-也可以先生成一段带字幕的预览视频，再用相同的字号、颜色和画面位置导出成片。预览使用起点和时长指定范围，渲染使用起点和终点；以下示例都处理视频的第 1 至 5 秒：
+也可以先生成一段带字幕的预览视频，再用相同的字号、颜色和画面位置导出成片。以下命令处理前面生成的 `captioncut-demo.mp4` 的第 1 至 5 秒。预览用起点和时长指定范围，渲染用起点和终点。
 
 ```bash
 captioncut preview "$TMPDIR/captioncut-demo.mp4" \

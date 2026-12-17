@@ -293,6 +293,76 @@ def test_render_cli_millisecond_offset_matches_burned_and_exported_subtitles(
     assert clipped_srt.read_text(encoding="utf-8") == expected_srt
 
 
+@pytest.mark.parametrize(
+    ("suffix", "source_text", "expected_text"),
+    [
+        (
+            ".srt",
+            "1\n00:00:00,000 --> 00:00:00,250\n边界处结束\n\n"
+            "2\n00:00:00,125 --> 00:00:00,750\n第一行\n第二行\n\n"
+            "3\n00:00:00,750 --> 00:00:01,125\n<b>标记保留</b>\n",
+            "1\n00:00:00,000 --> 00:00:00,500\n第一行\n第二行\n\n"
+            "2\n00:00:00,500 --> 00:00:00,875\n<b>标记保留</b>\n",
+        ),
+        (
+            ".vtt",
+            "WEBVTT\n\n"
+            "00:00:00.000 --> 00:00:00.250\n边界处结束\n\n"
+            "00:00:00.125 --> 00:00:00.750\n第一行\n第二行\n\n"
+            "00:00:00.750 --> 00:00:01.125\n<b>标记保留</b>\n",
+            "WEBVTT\n\n"
+            "00:00:00.000 --> 00:00:00.500\n第一行\n第二行\n\n"
+            "00:00:00.500 --> 00:00:00.875\n<b>标记保留</b>\n",
+        ),
+    ],
+)
+def test_render_cli_advance_drops_zero_boundary_and_preserves_srt_or_vtt_content(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
+    source_text: str,
+    expected_text: str,
+) -> None:
+    video = tmp_path / "input.mp4"
+    subtitles = tmp_path / f"captions{suffix}"
+    output = tmp_path / "output.mp4"
+    exported = tmp_path / f"shifted{suffix}"
+    subtitles.write_text(source_text, encoding="utf-8")
+    monkeypatch.setattr(cli, "ffprobe_duration", lambda _video: 2.0)
+    rendered_cues: list[tuple[float, float, str]] = []
+
+    def capture_render(*args: object, **kwargs: object) -> Path:
+        rendered_cues.extend(
+            (cue.start, cue.end, cue.text) for cue in args[1]
+        )
+        return output
+
+    monkeypatch.setattr(cli, "render_video", capture_render)
+
+    result = cli.main(
+        [
+            "render",
+            str(video),
+            "-s",
+            str(subtitles),
+            "-o",
+            str(output),
+            "--srt-output",
+            str(exported),
+            "--advance-ms",
+            "250",
+        ]
+    )
+
+    assert result == 0
+    assert rendered_cues == [
+        (-0.125, 0.5, "第一行\n第二行"),
+        (0.5, 0.875, "<b>标记保留</b>"),
+    ]
+    assert exported.read_text(encoding="utf-8") == expected_text
+    assert subtitles.read_text(encoding="utf-8") == source_text
+
+
 def test_subtitle_offset_options_are_mutually_exclusive_and_described_in_chinese(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -525,7 +595,7 @@ def test_render_cli_refuses_to_overwrite_input_subtitles_with_srt_output(
     )
 
     assert result == 1
-    assert "SRT 输出路径不能覆盖输入视频、输入字幕或视频成片" in capsys.readouterr().err
+    assert "字幕输出路径不能覆盖输入视频、输入字幕或视频成片" in capsys.readouterr().err
     assert subtitles.read_text(encoding="utf-8") == original_srt
 
 
