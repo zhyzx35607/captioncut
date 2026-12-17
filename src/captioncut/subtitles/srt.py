@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -16,6 +16,7 @@ class SubtitleCue:
     start: float
     end: float
     text: str
+    source_line: int | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         self.start = float(self.start)
@@ -70,24 +71,35 @@ def parse_srt(content: str) -> list[SubtitleCue]:
     if not normalized.strip():
         return []
     cues: list[SubtitleCue] = []
-    for block in re.split(r"\n[ \t]*\n+", normalized.strip()):
-        lines = block.splitlines()
-        if not lines:
+    blocks: list[list[tuple[int, str]]] = []
+    block: list[tuple[int, str]] = []
+    for line_number, line in enumerate(normalized.splitlines(), start=1):
+        if line.strip():
+            block.append((line_number, line))
+        elif block:
+            blocks.append(block)
+            block = []
+    if block:
+        blocks.append(block)
+
+    for block in blocks:
+        if not block:
             continue
-        timing_index = 0 if "-->" in lines[0] else 1
-        if timing_index >= len(lines):
+        timing_index = 0 if "-->" in block[0][1] else 1
+        if timing_index >= len(block):
             raise ValueError("SRT 条目缺少时间范围。")
-        match = _TIMING.fullmatch(lines[timing_index])
+        timing_line_number, timing_line = block[timing_index]
+        match = _TIMING.fullmatch(timing_line)
         if match is None:
-            raise ValueError(f"无效的 SRT 时间范围：{lines[timing_index]}")
+            raise ValueError(f"无效的 SRT 时间范围：{timing_line}")
         start = _time_to_seconds(match.group(1))
         # SRT 可在结束时间后附加位置或样式设置，只解析时间码。
         end_text = match.group(2).split(maxsplit=1)[0]
         end = _time_to_seconds(end_text)
-        text = "\n".join(lines[timing_index + 1 :]).strip()
+        text = "\n".join(line for _, line in block[timing_index + 1 :]).strip()
         if not text:
             raise ValueError("SRT 条目缺少字幕内容。")
-        cues.append(SubtitleCue(start, end, text))
+        cues.append(SubtitleCue(start, end, text, source_line=timing_line_number))
     return cues
 
 

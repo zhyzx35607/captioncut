@@ -25,6 +25,16 @@ class QualityIssue:
     message: str
 
 
+@dataclass(frozen=True, slots=True)
+class TimelineIssue:
+    kind: Literal["out_of_order", "overlap", "beyond_duration"]
+    cue_index: int
+    related_cue_index: int | None
+    start: float
+    end: float
+    message: str
+
+
 def _threshold(value: float, name: str) -> float:
     try:
         parsed = float(value)
@@ -136,3 +146,107 @@ def check_subtitle_quality(
             furthest_index = cue_index
 
     return issues
+
+
+def check_subtitle_timeline(
+    cues: Iterable[_Cue], media_duration: float | None = None
+) -> tuple[TimelineIssue, ...]:
+    duration_limit: float | None = None
+    if media_duration is not None:
+        duration_limit = _threshold(media_duration, "media_duration")
+
+    indexed_cues: list[tuple[int, float, float]] = []
+    try:
+        cue_iterator = iter(cues)
+    except TypeError:
+        raise ValueError("cues must be an iterable of cues") from None
+
+    for cue_index, cue in enumerate(cue_iterator, start=1):
+        try:
+            cue_start = float(cue.start)
+            cue_end = float(cue.end)
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            raise ValueError(
+                f"cue {cue_index} must have finite start and end times"
+            ) from None
+        if not math.isfinite(cue_start) or not math.isfinite(cue_end):
+            raise ValueError(f"cue {cue_index} must have finite start and end times")
+        if cue_end <= cue_start:
+            raise ValueError(
+                f"cue {cue_index} must have finite times and positive duration"
+            )
+        indexed_cues.append((cue_index, cue_start, cue_end))
+
+    issues: list[TimelineIssue] = []
+    for previous, current in zip(indexed_cues, indexed_cues[1:]):
+        previous_index, previous_start, _ = previous
+        current_index, current_start, current_end = current
+        if current_start < previous_start:
+            issues.append(
+                TimelineIssue(
+                    kind="out_of_order",
+                    cue_index=current_index,
+                    related_cue_index=previous_index,
+                    start=current_start,
+                    end=current_end,
+                    message=(
+                        f"第 {current_index} 条字幕开始时间早于第 {previous_index} 条，"
+                        "输入顺序倒退。"
+                    ),
+                )
+            )
+
+    active_cues: dict[int, tuple[float, float]] = {}
+    active_ends: list[tuple[float, int]] = []
+    overlap_pairs: list[tuple[int, int]] = []
+    chronological_cues = sorted(indexed_cues, key=lambda cue: (cue[1], cue[0]))
+    for cue_index, cue_start, cue_end in chronological_cues:
+        while active_ends and active_ends[0][0] <= cue_start:
+            _, expired_index = heapq.heappop(active_ends)
+            active_cues.pop(expired_index, None)
+
+        for active_index in active_cues:
+            overlap_pairs.append(
+                (min(active_index, cue_index), max(active_index, cue_index))
+            )
+
+        active_cues[cue_index] = (cue_start, cue_end)
+        heapq.heappush(active_ends, (cue_end, cue_index))
+
+    for left_index, right_index in sorted(overlap_pairs):
+        _, left_start, left_end = indexed_cues[left_index - 1]
+        _, right_start, right_end = indexed_cues[right_index - 1]
+        overlap_start = max(left_start, right_start)
+        overlap_end = min(left_end, right_end)
+        issues.append(
+            TimelineIssue(
+                kind="overlap",
+                cue_index=right_index,
+                related_cue_index=left_index,
+                start=overlap_start,
+                end=overlap_end,
+                message=(
+                    f"第 {left_index} 条与第 {right_index} 条字幕重叠 "
+                    f"{overlap_end - overlap_start:.2f} 秒。"
+                ),
+            )
+        )
+
+    if duration_limit is not None:
+        for cue_index, cue_start, cue_end in indexed_cues:
+            if cue_end > duration_limit:
+                issues.append(
+                    TimelineIssue(
+                        kind="beyond_duration",
+                        cue_index=cue_index,
+                        related_cue_index=None,
+                        start=max(cue_start, duration_limit),
+                        end=cue_end,
+                        message=(
+                            f"第 {cue_index} 条字幕超出媒体时长 "
+                            f"{duration_limit:.2f} 秒。"
+                        ),
+                    )
+                )
+
+    return tuple(issues)
