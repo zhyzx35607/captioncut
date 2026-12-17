@@ -1,0 +1,13 @@
+Using CPython 3.12.16
+Creating virtual environment at: verification/calibration_recovery/round2/ci/runner-temp/subtitles-and-bilingual/venv
+Resolved 13 packages in 1ms
+   Building captioncut @ file:///data/factory-workspaces/auto-20261217-captioncut-retiming-browser-repair
+error: Failed to download `playwright==1.65.3`
+  cause: Request failed after 3 retries in 4.9s
+  cause: Failed to fetch: https://files.pythonhosted.org/packages/83/c3/a8f0cdfb74f3f003cef75d542043a051927ba13d9d32d1d4852601bff53e/playwright-1.65.3-py3-none-manylinux1_x86_64.whl
+  cause: error sending request for url (https://files.pythonhosted.org/packages/83/c3/a8f0cdfb74f3f003cef75d542043a051927ba13d9d32d1d4852601bff53e/playwright-1.65.3-py3-none-manylinux1_x86_64.whl)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+
+hint: `playwright` (v1.65.3) was included because `captioncut:dev` (v1.0.0) depends on `playwright`

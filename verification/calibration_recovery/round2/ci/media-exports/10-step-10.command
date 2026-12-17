@@ -1,0 +1,1 @@
+bash scripts/smoke_ci_export_recovery.sh

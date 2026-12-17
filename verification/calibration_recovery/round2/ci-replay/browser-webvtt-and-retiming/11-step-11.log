@@ -1,0 +1,4 @@
+......                                                                   [100%]
+6 passed in 16.10s
+Batch time-shift smoke passed: CLI, web preview, SRT, and VTT.
+字幕偏移冒烟通过：CLI、网页预览、SRT/WebVTT 下载与成片均符合预期。

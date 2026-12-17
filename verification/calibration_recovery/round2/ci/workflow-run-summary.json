@@ -1,0 +1,314 @@
+{
+  "started_utc": "2026-12-17T05:36:36Z",
+  "workflow_files": [
+    ".github/workflows/ci.yml"
+  ],
+  "jobs": [
+    {
+      "job": "static-and-cli",
+      "steps": [
+        {
+          "name": "将工具环境放入临时目录",
+          "status": "passed",
+          "return_code": 0,
+          "duration_seconds": 0.05,
+          "command": "verification/calibration_recovery/round2/ci/static-and-cli/04-step-4.command",
+          "log": "verification/calibration_recovery/round2/ci/static-and-cli/04-step-4.log"
+        },
+        {
+          "name": "创建干净环境并安装软件包",
+          "status": "failed (2)",
+          "return_code": 2,
+          "duration_seconds": 5.31,
+          "command": "verification/calibration_recovery/round2/ci/static-and-cli/05-step-5.command",
+          "log": "verification/calibration_recovery/round2/ci/static-and-cli/05-step-5.log"
+        },
+        {
+          "name": "检查 Python 代码风格",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/static-and-cli/06-python.command",
+          "log": "verification/calibration_recovery/round2/ci/static-and-cli/06-python.log"
+        },
+        {
+          "name": "检查命令行入口",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/static-and-cli/07-step-7.command",
+          "log": "verification/calibration_recovery/round2/ci/static-and-cli/07-step-7.log"
+        }
+      ],
+      "status": "failed"
+    },
+    {
+      "job": "browser-webvtt-and-retiming",
+      "steps": [
+        {
+          "name": "将工具环境放入临时目录",
+          "status": "passed",
+          "return_code": 0,
+          "duration_seconds": 0.0,
+          "command": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/04-step-4.command",
+          "log": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/04-step-4.log"
+        },
+        {
+          "name": "安装 FFmpeg、语音样例生成器与中文字幕字体",
+          "status": "passed",
+          "return_code": 0,
+          "duration_seconds": 16.2,
+          "command": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/05-ffmpeg.command",
+          "log": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/05-ffmpeg.log"
+        },
+        {
+          "name": "创建干净环境并安装软件包",
+          "status": "failed (2)",
+          "return_code": 2,
+          "duration_seconds": 4.38,
+          "command": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/06-step-6.command",
+          "log": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/06-step-6.log"
+        },
+        {
+          "name": "安装浏览器冒烟测试依赖",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/07-step-7.command",
+          "log": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/07-step-7.log"
+        },
+        {
+          "name": "验证 Playwright Chromium 可启动",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/08-playwright-chromium.command",
+          "log": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/08-playwright-chromium.log"
+        },
+        {
+          "name": "实跑 WebVTT 网页导入、预览与 FFmpeg 回读",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/09-webvtt-ffmpeg.command",
+          "log": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/09-webvtt-ffmpeg.log"
+        },
+        {
+          "name": "运行双锚点校正回归与 SRT/VTT 网页下载实跑",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/10-srt-vtt.command",
+          "log": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/10-srt-vtt.log"
+        },
+        {
+          "name": "验证整体字幕时间偏移预览与导出",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/11-step-11.command",
+          "log": "verification/calibration_recovery/round2/ci/browser-webvtt-and-retiming/11-step-11.log"
+        }
+      ],
+      "status": "failed"
+    },
+    {
+      "job": "media-exports",
+      "steps": [
+        {
+          "name": "将工具环境放入临时目录",
+          "status": "passed",
+          "return_code": 0,
+          "duration_seconds": 0.02,
+          "command": "verification/calibration_recovery/round2/ci/media-exports/04-step-4.command",
+          "log": "verification/calibration_recovery/round2/ci/media-exports/04-step-4.log"
+        },
+        {
+          "name": "安装 FFmpeg、语音样例生成器与中文字幕字体",
+          "status": "passed",
+          "return_code": 0,
+          "duration_seconds": 10.29,
+          "command": "verification/calibration_recovery/round2/ci/media-exports/05-ffmpeg.command",
+          "log": "verification/calibration_recovery/round2/ci/media-exports/05-ffmpeg.log"
+        },
+        {
+          "name": "创建干净环境并安装软件包",
+          "status": "failed (2)",
+          "return_code": 2,
+          "duration_seconds": 5.18,
+          "command": "verification/calibration_recovery/round2/ci/media-exports/06-step-6.command",
+          "log": "verification/calibration_recovery/round2/ci/media-exports/06-step-6.log"
+        },
+        {
+          "name": "使用原创样例运行 README 裁切与模糊背景命令",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/media-exports/07-readme.command",
+          "log": "verification/calibration_recovery/round2/ci/media-exports/07-readme.log"
+        },
+        {
+          "name": "使用原创样例导出并读取 MP3 音轨",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/media-exports/08-mp3.command",
+          "log": "verification/calibration_recovery/round2/ci/media-exports/08-mp3.log"
+        },
+        {
+          "name": "使用原创样例导出 GIF",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/media-exports/09-gif.command",
+          "log": "verification/calibration_recovery/round2/ci/media-exports/09-gif.log"
+        },
+        {
+          "name": "实跑脱敏字幕视频导出",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/media-exports/10-step-10.command",
+          "log": "verification/calibration_recovery/round2/ci/media-exports/10-step-10.log"
+        },
+        {
+          "name": "运行竖屏裁切端到端冒烟测试",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/media-exports/11-step-11.command",
+          "log": "verification/calibration_recovery/round2/ci/media-exports/11-step-11.log"
+        },
+        {
+          "name": "运行字幕预览单元回归测试",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/media-exports/12-step-12.command",
+          "log": "verification/calibration_recovery/round2/ci/media-exports/12-step-12.log"
+        },
+        {
+          "name": "实跑字幕预览与成片导出冒烟测试",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/media-exports/13-step-13.command",
+          "log": "verification/calibration_recovery/round2/ci/media-exports/13-step-13.log"
+        }
+      ],
+      "status": "failed"
+    },
+    {
+      "job": "subtitles-and-bilingual",
+      "steps": [
+        {
+          "name": "将工具环境放入临时目录",
+          "status": "passed",
+          "return_code": 0,
+          "duration_seconds": 0.0,
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/04-step-4.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/04-step-4.log"
+        },
+        {
+          "name": "安装 FFmpeg、语音样例生成器与中文字幕字体",
+          "status": "passed",
+          "return_code": 0,
+          "duration_seconds": 11.4,
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/05-ffmpeg.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/05-ffmpeg.log"
+        },
+        {
+          "name": "创建干净环境并安装软件包",
+          "status": "failed (2)",
+          "return_code": 2,
+          "duration_seconds": 5.12,
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/06-step-6.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/06-step-6.log"
+        },
+        {
+          "name": "安装浏览器冒烟测试依赖",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/07-step-7.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/07-step-7.log"
+        },
+        {
+          "name": "运行字幕解析、翻译校对与质量检查回归测试",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/08-step-8.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/08-step-8.log"
+        },
+        {
+          "name": "运行双语字幕轨道与命令行回归测试",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/09-step-9.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/09-step-9.log"
+        },
+        {
+          "name": "运行双语字幕编辑器端到端回归测试",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/10-step-10.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/10-step-10.log"
+        },
+        {
+          "name": "运行字幕质量报告浏览器端到端测试",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/11-step-11.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/11-step-11.log"
+        },
+        {
+          "name": "实跑双语字幕对齐、预览与视频导出",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/12-step-12.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/12-step-12.log"
+        },
+        {
+          "name": "实跑字幕格式转换",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/13-step-13.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/13-step-13.log"
+        },
+        {
+          "name": "实跑字幕时间轴平移预览、导出与回读",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/14-step-14.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/14-step-14.log"
+        },
+        {
+          "name": "实跑字幕检查命令与报告格式",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/15-step-15.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/15-step-15.log"
+        },
+        {
+          "name": "实跑字幕质量报告与源文件保护",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/16-step-16.command",
+          "log": "verification/calibration_recovery/round2/ci/subtitles-and-bilingual/16-step-16.log"
+        }
+      ],
+      "status": "failed"
+    },
+    {
+      "job": "caption-replace",
+      "steps": [
+        {
+          "name": "将工具环境放入临时目录",
+          "status": "passed",
+          "return_code": 0,
+          "duration_seconds": 0.0,
+          "command": "verification/calibration_recovery/round2/ci/caption-replace/04-step-4.command",
+          "log": "verification/calibration_recovery/round2/ci/caption-replace/04-step-4.log"
+        },
+        {
+          "name": "安装 FFmpeg、语音样例生成器与中文字幕字体",
+          "status": "passed",
+          "return_code": 0,
+          "duration_seconds": 17.27,
+          "command": "verification/calibration_recovery/round2/ci/caption-replace/05-ffmpeg.command",
+          "log": "verification/calibration_recovery/round2/ci/caption-replace/05-ffmpeg.log"
+        },
+        {
+          "name": "创建干净环境并安装软件包",
+          "status": "failed (2)",
+          "return_code": 2,
+          "duration_seconds": 5.38,
+          "command": "verification/calibration_recovery/round2/ci/caption-replace/06-step-6.command",
+          "log": "verification/calibration_recovery/round2/ci/caption-replace/06-step-6.log"
+        },
+        {
+          "name": "安装浏览器冒烟测试依赖",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/caption-replace/07-step-7.command",
+          "log": "verification/calibration_recovery/round2/ci/caption-replace/07-step-7.log"
+        },
+        {
+          "name": "运行批量字幕文本替换回归与浏览器冒烟测试",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/caption-replace/08-step-8.command",
+          "log": "verification/calibration_recovery/round2/ci/caption-replace/08-step-8.log"
+        },
+        {
+          "name": "实跑字幕查找与选择性替换冒烟",
+          "status": "skipped",
+          "command": "verification/calibration_recovery/round2/ci/caption-replace/09-step-9.command",
+          "log": "verification/calibration_recovery/round2/ci/caption-replace/09-step-9.log"
+        }
+      ],
+      "status": "failed"
+    }
+  ],
+  "finished_utc": "2026-12-17T05:37:57Z",
+  "overall_status": "failed"
+}

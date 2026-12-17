@@ -1,0 +1,13 @@
+Using CPython 3.12.16
+Creating virtual environment at: verification/calibration_recovery/round2/ci/runner-temp/media-exports/venv
+Resolved 13 packages in 3ms
+   Building captioncut @ file:///data/factory-workspaces/auto-20261217-captioncut-retiming-browser-repair
+error: Failed to download `iniconfig==2.3.1`
+  cause: Request failed after 3 retries in 4.9s
+  cause: Failed to fetch: https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl
+  cause: error sending request for url (https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+
+hint: `iniconfig` (v2.3.1) was included because `captioncut:dev` (v1.0.0) depends on `pytest` (v9.2.0) which depends on `iniconfig`
