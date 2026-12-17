@@ -81,3 +81,43 @@ def test_shift_subtitles_cli_help_explains_signed_offset_in_chinese() -> None:
     assert "整体平移" in result.stdout
     assert "正数表示延后、负数表示提前" in result.stdout
     assert "输出字幕" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("suffix", "source_text", "offset", "expected_text"),
+    [
+        (
+            ".srt",
+            "1\n00:00:05,000 --> 00:00:06,000\n文件中的第一条\n\n"
+            "2\n00:00:01,000 --> 00:00:02,000\n文件中的第二条\n第二行文本\n",
+            "+0.125",
+            "1\n00:00:05,125 --> 00:00:06,125\n文件中的第一条\n\n"
+            "2\n00:00:01,125 --> 00:00:02,125\n文件中的第二条\n第二行文本\n",
+        ),
+        (
+            ".vtt",
+            "WEBVTT\n\n"
+            "00:00:05.000 --> 00:00:06.000\n文件中的第一条\n\n"
+            "00:00:01.000 --> 00:00:02.000\n文件中的第二条\n第二行文本\n",
+            "-0.125",
+            "WEBVTT\n\n"
+            "00:00:04.875 --> 00:00:05.875\n文件中的第一条\n\n"
+            "00:00:00.875 --> 00:00:01.875\n文件中的第二条\n第二行文本\n",
+        ),
+    ],
+)
+def test_shift_subtitles_cli_preserves_input_order_and_multiline_text(
+    tmp_path: Path,
+    suffix: str,
+    source_text: str,
+    offset: str,
+    expected_text: str,
+) -> None:
+    source = tmp_path / f"captions{suffix}"
+    output = tmp_path / f"shifted{suffix}"
+    source.write_text(source_text, encoding="utf-8")
+
+    result = _run_cli("shift-subtitles", str(source), str(output), "--offset", offset)
+
+    assert result.returncode == 0, result.stderr
+    assert output.read_text(encoding="utf-8") == expected_text
