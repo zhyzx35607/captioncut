@@ -13,11 +13,14 @@ from .srt import (
 )
 from .conversion import convert_subtitle_file
 from .vtt import parse_vtt, read_vtt, serialize_vtt, write_vtt
+from .ass import ASS_PRESETS, export_ass
 
 __all__ = [
+    "ASS_PRESETS",
     "SubtitleCue",
     "clip_cues",
     "convert_subtitle_file",
+    "export_ass",
     "parse_srt",
     "parse_vtt",
     "read_srt",

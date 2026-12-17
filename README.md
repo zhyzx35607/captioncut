@@ -95,6 +95,22 @@ Get-Content (Join-Path $convertDir "sample-round-trip.srt") -TotalCount 12
 python scripts/smoke_subtitle_format_convert.py
 ```
 
+## 导出 ASS 字幕
+
+`export-ass` 可将 SRT 或 WebVTT（VTT）字幕独立导出为 ASS 文件，并提供 `simple`（简洁）、`outline`（描边）和 `safe-bottom`（底部安全区）样式预设。可用 `--font-size` 调整字号；`--position` 支持 `bottom`、`center`、`top` 或 0–100 的整数百分比，百分比表示字幕锚点从画面顶部向下的位置。
+
+使用仓库自带样例导出 ASS 文件：
+
+```bash
+captioncut export-ass examples/sample.srt --output sample.ass --preset safe-bottom --font-size 36 --position 84
+```
+
+ASS 时间码以厘秒为单位，因此输入字幕的毫秒时间会在导出时舍入到厘秒精度。可运行冒烟脚本验证 ASS 文件、样式和位置导出：
+
+```bash
+python scripts/smoke_ass_style_export.py
+```
+
 ## 字幕质量检查
 
 使用 `lint --quality` 检查 SRT 或 WebVTT。此模式只读取输入文件，不会改写字幕；默认报告超过 3 秒的字幕空档、时间重叠，以及超过每秒 20 个字符的阅读速度，并显示相关字幕序号和时间范围：
