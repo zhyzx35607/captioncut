@@ -396,6 +396,38 @@ def _add_bilingual_options(command: argparse.ArgumentParser, *, required: bool =
     )
 
 
+def _add_render_style_options(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--font-size", type=int, help="覆盖样式中的字幕字号，范围 8–200；默认 40")
+    command.add_argument("--color", type=_subtitle_color, metavar="#RRGGBB", help="覆盖样式中的字幕颜色")
+    command.add_argument("--position-x", type=_percentage, metavar="百分比", help="覆盖样式中的水平位置，0 为左侧、100 为右侧")
+    command.add_argument("--position-y", type=_percentage, metavar="百分比", help="覆盖样式中的垂直位置，0 为顶部、100 为底部")
+    style_source = command.add_mutually_exclusive_group()
+    style_source.add_argument(
+        "--style-file",
+        metavar="JSON文件",
+        help="读取字幕样式 JSON 文件，包含字体、颜色、描边、背景、边距和位置",
+    )
+    style_source.add_argument(
+        "--style-preset",
+        metavar="名称或编号",
+        help=(
+            "字幕样式预设：classic/经典白字、yellow/醒目黄字、"
+            "soft-box/半透明底板、solid-box/纯色底板；也可选择已保存预设"
+        ),
+    )
+    command.add_argument(
+        "--workspace",
+        metavar="目录",
+        help="字幕样式预设所在工作区，默认当前目录下的 .captioncut",
+    )
+    command.add_argument(
+        "--position",
+        type=_position,
+        default=8,
+        help="字幕位置：距画面底边百分比（0–100）或 bottom、center、top，默认 8",
+    )
+
+
 def _crop_position(value: str) -> int:
     try:
         percent = int(value)
@@ -462,6 +494,30 @@ def _render(args: argparse.Namespace) -> int:
     print(f"视频已导出：{output}")
     if subtitle_output is not None:
         print(f"字幕文件已导出：{subtitle_output}")
+    return 0
+
+
+def _burn(args: argparse.Namespace) -> int:
+    video = Path(args.video).expanduser()
+    subtitles = Path(args.subtitles).expanduser()
+    output = Path(args.output).expanduser()
+    if subtitles.suffix.lower() not in {".srt", ".vtt"}:
+        raise ValueError("输入字幕格式仅支持 .srt 和 .vtt 文件。")
+    if _paths_identify_same_file(output, video) or _paths_identify_same_file(output, subtitles):
+        raise ValueError("视频输出路径不能覆盖输入视频或输入字幕文件。")
+
+    cues = _read_subtitles(subtitles)
+    style, font_size = _render_style(args)
+    render_video(
+        video,
+        cues,
+        output,
+        font_size=font_size,
+        position=args.position,
+        burn_subtitles=True,
+        style=style,
+    )
+    print(f"字幕已烧录，视频已导出：{output}")
     return 0
 
 
@@ -1236,6 +1292,7 @@ def build_parser() -> argparse.ArgumentParser:
             "captioncut highlight-reel input.mp4 -s captions.vtt --select 1,3 --padding 0.15 -o highlights.mp4 --subtitle-output highlights.vtt；"
             "captioncut preview input.mp4 -s captions.srt --start 3 --duration 4 -o preview.mp4；"
             "captioncut render input.mp4 -s 主字幕.srt --secondary-subtitles 译文.srt -o 双语.mp4；"
+            "captioncut burn input.mp4 -s captions.vtt -o output.mp4；"
             "captioncut region-blur video.mp4 --regions regions.json -o blurred.mp4；"
             "captioncut crop video.mp4 --ratio 9:16 --horizontal 70 -o vertical.mp4；"
             "captioncut crop video.mp4 --ratio 9:16 --mode blur -s captions.srt -o vertical.mp4；"
@@ -1481,37 +1538,16 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--start", type=float, help="裁剪起点，单位为秒，默认从头开始")
     render.add_argument("--end", type=float, help="裁剪终点，单位为秒，默认直到结尾")
     _add_subtitle_offset_options(render)
-    render.add_argument("--font-size", type=int, help="覆盖样式中的字幕字号，范围 8–200；默认 40")
-    render.add_argument("--color", type=_subtitle_color, metavar="#RRGGBB", help="覆盖样式中的字幕颜色")
-    render.add_argument("--position-x", type=_percentage, metavar="百分比", help="覆盖样式中的水平位置，0 为左侧、100 为右侧")
-    render.add_argument("--position-y", type=_percentage, metavar="百分比", help="覆盖样式中的垂直位置，0 为顶部、100 为底部")
-    style_source = render.add_mutually_exclusive_group()
-    style_source.add_argument(
-        "--style-file",
-        metavar="JSON文件",
-        help="读取字幕样式 JSON 文件，包含字体、颜色、描边、背景、边距和位置",
-    )
-    style_source.add_argument(
-        "--style-preset",
-        metavar="名称或编号",
-        help=(
-            "字幕样式预设：classic/经典白字、yellow/醒目黄字、"
-            "soft-box/半透明底板、solid-box/纯色底板；也可选择已保存预设"
-        ),
-    )
-    render.add_argument(
-        "--workspace",
-        metavar="目录",
-        help="字幕样式预设所在工作区，默认当前目录下的 .captioncut",
-    )
-    render.add_argument(
-        "--position",
-        type=_position,
-        default=8,
-        help="字幕位置：距画面底边百分比（0–100）或 bottom、center、top，默认 8",
-    )
+    _add_render_style_options(render)
     _add_bilingual_options(render)
     render.set_defaults(run=_render)
+
+    burn = commands.add_parser("burn", help="将 SRT 或 VTT 字幕烧录进完整视频")
+    burn.add_argument("video", help="输入视频文件")
+    burn.add_argument("-s", "--subtitles", required=True, metavar="字幕文件", help="输入 SRT 或 VTT 字幕文件")
+    burn.add_argument("-o", "--output", required=True, metavar="视频文件", help="烧录字幕后的视频输出路径")
+    _add_render_style_options(burn)
+    burn.set_defaults(run=_burn)
 
     bilingual_align = commands.add_parser(
         "bilingual-align",

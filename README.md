@@ -707,6 +707,21 @@ captioncut lint subtitles.vtt --format json --output report.json
 
 单行字幕长度默认以 42 个字符为上限，可通过 `--max-chars` 调整检查阈值，例如 `--max-chars 36`。检查只读取源字幕，不会修改字幕文件；它是现有 `captioncut render` 和网页导出流程之前的独立校对步骤，不会替代或改变原有导出方式。
 
+## 独立烧录字幕
+
+只需将一份字幕烧录进完整视频时，可直接使用 `captioncut burn`，无需启动网页。输入支持 SRT 或 WebVTT；用 `-o` 明确指定新视频的保存位置，例如：
+
+```bash
+captioncut burn input.mp4 \
+  -s captions.srt \
+  -o output-captioned.mp4 \
+  --style-preset soft-box
+```
+
+`--style-preset` 可选 `classic`（经典白字）、`yellow`（醒目黄字）、`soft-box`（半透明底板）或 `solid-box`（纯色底板）；省略时使用默认样式。也可用 `--style-file style.json` 读取样式文件，或用 `--font-size`、`--color`、`--position-x`、`--position-y` 微调样式。烧录需要 FFmpeg 的 `ffmpeg`、`ffprobe` 命令和本机可显示中文的字体；安装方式见“系统要求与安装”。
+
+该命令只读取源视频和字幕，将带字幕的新视频写到 `-o` 指定的位置，不会改写源文件；输出路径不能与输入视频或字幕相同。
+
 ## 命令行导出
 
 首次使用命令行时，先按“系统要求与安装”配置 FFmpeg 和中文字体，并在仓库根目录创建虚拟环境、安装 CaptionCut。以下命令在用户缓存目录中生成样片，导出带字幕视频和裁剪后的 SRT，再检查导出文件。
@@ -763,6 +778,7 @@ captioncut render "$TMPDIR/captioncut-demo.mp4" \
 captioncut --help
 captioncut preview --help
 captioncut render --help
+captioncut burn --help
 captioncut bilingual-align --help
 captioncut translate --help
 captioncut translation-review --help
@@ -800,6 +816,7 @@ uv run captioncut --help
 uv run captioncut replace --help
 uv run captioncut serve --help
 uv run captioncut render --help
+uv run captioncut burn --help
 uv run captioncut bilingual-align --help
 uv run captioncut translate --help
 uv run captioncut translation-review --help
@@ -812,6 +829,8 @@ uv run captioncut retime --help
 uv run python -m captioncut.gif_export --help
 uv run ruff check .
 uv run pytest -q
+uv run pytest -q tests/test_burn_subtitles_cli.py
+uv run python scripts/smoke_burn_subtitles.py
 bash scripts/smoke_ci_export_recovery.sh
 ```
 
