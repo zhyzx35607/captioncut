@@ -124,6 +124,21 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                     for row in page.locator("#segments .segment").all()
                 ] == [0.5, 2, 5, 7, 10, 12, 16]
                 assert page.locator("#retimeUndo").is_hidden()
+
+                page.locator("#retimeCueA").select_option("2")
+                page.locator("#retimeCueB").select_option("5")
+                page.locator("#retimeTargetA").fill("0")
+                page.locator("#retimeTargetB").fill("7")
+                page.wait_for_function(
+                    "() => document.querySelector('#retimeStatus').textContent.includes('不能小于 0 秒')"
+                )
+                assert "不会截断或移除字幕" in page.locator("#retimeStatus").inner_text()
+                assert page.locator("#retimeApply").is_disabled()
+                assert page.locator("#retimeComparison").is_hidden()
+                assert [
+                    float(row.locator("input[type='number']").first.input_value())
+                    for row in page.locator("#segments .segment").all()
+                ] == [0.5, 2, 5, 7, 10, 12, 16]
             finally:
                 browser.close()
     finally:

@@ -20,7 +20,13 @@ class TwoPointMapping:
     target_b: float
 
     def __post_init__(self) -> None:
-        values = tuple(float(value) for value in (self.source_a, self.target_a, self.source_b, self.target_b))
+        try:
+            values = tuple(
+                float(value)
+                for value in (self.source_a, self.target_a, self.source_b, self.target_b)
+            )
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError("双点对齐时间必须是有限数值。") from error
         if not all(math.isfinite(value) for value in values):
             raise ValueError("双点对齐时间必须是有限数值。")
         source_a, target_a, source_b, target_b = values
@@ -43,7 +49,10 @@ class TwoPointMapping:
         source_time = float(source_time)
         if not math.isfinite(source_time):
             raise ValueError("字幕时间必须是有限数值。")
-        return self.target_a + (source_time - self.source_a) * self.scale
+        target_time = self.target_a + (source_time - self.source_a) * self.scale
+        if not math.isfinite(target_time) or target_time < 0:
+            raise ValueError("校正后的字幕时间必须是有限且不小于 0 的数值。")
+        return target_time
 
 
 def apply_two_point_retiming(
@@ -56,8 +65,8 @@ def apply_two_point_retiming(
     """按两个对齐点调整字幕起止时间，返回新列表且不修改原字幕对象。
 
     当两个对齐点的偏移量相同时，线性倍率为 1，结果自然退化为整体平移。
-    完全落在 0 秒之前的字幕会被丢弃，跨过 0 秒的字幕保留负开始时间，
-    与 ``shift_cues`` 的内部时间处理一致。写入 SRT 时再从 0 秒开始。
+    两个对齐点之间按线性关系插值，区间外按同一关系外推。任何映射到负时间的
+    字幕都会被拒绝。
     """
 
     mapping = TwoPointMapping(source_a, target_a, source_b, target_b)
@@ -65,9 +74,7 @@ def apply_two_point_retiming(
     for cue in cues:
         start = mapping.map_time(cue.start)
         end = mapping.map_time(cue.end)
-        if end <= 0:
-            continue
-        adjusted.append(SubtitleCue(start, end, cue.text))
+        adjusted.append(SubtitleCue(start, end, cue.text, source_line=cue.source_line))
     return adjusted
 
 

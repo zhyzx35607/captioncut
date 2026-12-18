@@ -3421,11 +3421,17 @@
       const mapped = segments.map((cue, index) => {
         const start = Math.round((targetA + (Number(cue.start) - sourceA) * scale) * 1000) / 1000;
         const end = Math.round((targetA + (Number(cue.end) - sourceA) * scale) * 1000) / 1000;
-        return end <= 0 ? null : { ...cue, start: Math.max(0, start), end };
+        return { ...cue, start, end };
       });
+      if (mapped.some(cue => !Number.isFinite(cue.start) || !Number.isFinite(cue.end)
+          || cue.start < 0 || cue.end < 0)) {
+        retimeStatus.textContent = '校正后的字幕时间不能小于 0 秒；请调整对齐点。本次不会截断或移除字幕。';
+        updateExportControls();
+        return;
+      }
       retimePreview = {
-        segments: mapped.filter(Boolean),
-        sourceIndices: mapped.flatMap((cue, index) => cue ? [index] : [])
+        segments: mapped,
+        sourceIndices: mapped.map((cue, index) => index)
       };
 
       const table = document.createElement('table');

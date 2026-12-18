@@ -1,3 +1,5 @@
+import pytest
+
 from captioncut.subtitles import SubtitleCue, read_srt
 from captioncut.two_point_retiming import (
     TwoPointMapping,
@@ -39,33 +41,18 @@ def test_equal_offsets_produce_an_overall_shift():
     ]
 
 
-def test_retiming_preserves_crossing_zero_and_drops_cues_ending_at_zero():
-    source = [
-        SubtitleCue(0, 1, "完全在零点前"),
-        SubtitleCue(1, 2, "终点恰好为零"),
-        SubtitleCue(1.5, 2.5, "跨过零点"),
-        SubtitleCue(2, 3, "起点恰好为零"),
-    ]
+def test_retiming_rejects_cues_mapped_before_zero():
+    source = [SubtitleCue(1.5, 2.5, "跨过零点")]
 
-    result = apply_two_point_retiming(source, 2, 0, 12, 10)
-
-    assert result == [
-        SubtitleCue(-0.5, 0.5, "跨过零点"),
-        SubtitleCue(0, 1, "起点恰好为零"),
-    ]
+    with pytest.raises(ValueError, match="校正后的字幕时间"):
+        apply_two_point_retiming(source, 2, 0, 12, 10)
 
 
-def test_retimed_srt_export_trims_crossing_zero_and_drops_pre_zero_cues(tmp_path):
-    source = [
-        SubtitleCue(0, 0.5, "完全在零点前"),
-        SubtitleCue(1.5, 2.5, "跨过零点"),
-        SubtitleCue(2, 3, "从零点开始"),
-    ]
+def test_retimed_srt_export_rejects_cues_mapped_before_zero(tmp_path):
+    source = [SubtitleCue(1.5, 2.5, "跨过零点")]
     output = tmp_path / "校正后.srt"
 
-    write_retimed_srt(source, output, 2, 0, 12, 10)
+    with pytest.raises(ValueError, match="校正后的字幕时间"):
+        write_retimed_srt(source, output, 2, 0, 12, 10)
 
-    assert output.read_text(encoding="utf-8") == (
-        "1\n00:00:00,000 --> 00:00:00,500\n跨过零点\n\n"
-        "2\n00:00:00,000 --> 00:00:01,000\n从零点开始\n"
-    )
+    assert not output.exists()

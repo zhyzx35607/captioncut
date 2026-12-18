@@ -1,11 +1,12 @@
 # CaptionCut 本地字幕剪辑台
 
-CaptionCut 是在本机运行的字幕格式转换与视频字幕编辑工具。它可以在 SRT 与 WebVTT（VTT）之间双向转换，也可以载入视频和 SRT 或 WebVTT，调整字幕时间与样式，在预览中检查效果，并导出 SRT、WebVTT 或烧录中文字幕的视频。视频剪辑、字幕编辑和导出在本机完成。字幕翻译是可选的联网功能，用户确认后才会将字幕文本发送给 MyMemory。CaptionCut 不包含语音识别。
+CaptionCut 是一款在本机运行的视频与字幕编辑工具。它支持 SRT 和 WebVTT（VTT）互转，也可编辑字幕、校准时间、调整样式、预览效果，并导出字幕或烧录中文字幕的视频。字幕和视频的处理都在本机完成。在线翻译是可选功能，只有用户确认后才会将字幕文本发送给 MyMemory。CaptionCut 不提供语音识别。
 
 ## 主要功能
 
 - 在本地网页中导入 SRT 或 WebVTT，编辑字幕、搜索台词、校准字幕时间，并选择格式导出字幕。
 - 通过命令行在 SRT 与 WebVTT（VTT）之间双向转换，也可在字幕处理命令中使用 VTT 文件。
+- 用两个时间点线性校正随播放逐渐累积的字幕漂移；也可用整体偏移修正固定延迟。
 - 并排编辑和预览两种语言的字幕，检查配对与时间差，手动校正后导出双语 SRT 或视频，也可在线生成译文。
 - 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT。
 - 调整字幕字体、位置和样式，处理竖屏构图、音频及固定区域打码。
@@ -63,6 +64,12 @@ python -m pip install .
 ```
 
 之后运行 `captioncut` 命令前，先在仓库根目录激活虚拟环境。重新打开终端时，Linux 或 macOS 运行 `source .venv/bin/activate`，Windows PowerShell 运行 `& .\.venv\Scripts\Activate.ps1`。
+
+安装完成并激活虚拟环境后，在仓库根目录运行以下命令即可启动本地网页编辑器；已有视频和字幕可直接导入：
+
+```bash
+captioncut serve --workspace ./captioncut-workspace
+```
 
 ## SRT 与 WebVTT 格式转换
 
@@ -334,9 +341,9 @@ captioncut serve
 
 ## 校准越播越偏的字幕
 
-当字幕开头能对上、后半段逐渐落后或超前时，导入视频和 SRT 或 WebVTT，在“**双点校正字幕漂移**”面板中选择开头和结尾的两句对白。每个锚点的原字幕时间取所选字幕的开始时间；分别填写它们在视频中的实际时间（秒），也可点击“取当前播放位置”填入播放器时间。两句对白及目标时间都必须按时间递增；不符合条件时会提示“请选取时间递增的两句对白，并填写递增且不小于 0 的实际时间。”选择对白或编辑目标时间后，校准预览会自动更新并显示整条字幕轨调整前后的时间对照。预览待确认时，SRT/WebVTT 和视频导出按钮不可用；检查无误后点击“确认应用这条预览”，如需回退，点击“撤销校正并恢复原时间”。应用后可选择导出 SRT 或 WebVTT，也可导出视频。校准只作用于当前项目，不会改写导入的字幕文件。
+如果字幕开头基本同步、之后却越来越早或越来越晚，说明存在随时间累积的漂移。导入视频和 SRT 或 WebVTT，在“**双点校正字幕漂移**”面板中选择开头和后段的两句对白。所选字幕的开始时间作为原字幕时间点；分别填写这两句对白在视频中的实际时间（秒），也可点击“取当前播放位置”填入时间。字幕时间点和对应的视频时间都必须按先后递增。预览会自动更新，显示整条字幕轨校准前后的时间。检查无误后点击“确认应用这条预览”；如需回退，可点击“撤销校正并恢复原时间”。校准只作用于当前项目，不会改写导入的字幕文件。
 
-两个锚点之间使用线性映射，锚点之外也沿用同一映射外推。原字幕时间和目标视频时间都必须非负且严格递增。映射后，开始时间小于 0 的字幕会从 0 秒开始；结束时间小于或等于 0 的字幕会被移除。两个锚点偏移量相同时，双点映射等价于整轨平移。
+两个锚点之间使用线性映射，锚点之外也沿用同一映射外推。原字幕时间和目标视频时间都必须非负且严格递增。如果映射后的任一字幕开始或结束时间小于 0，校准会失败，不会截断或移除字幕。两个锚点偏移量相同时，双点映射等价于整轨平移。
 
 仓库提供一段 22 秒原创短片和一份人为漂移的 SRT，可直接复现。首次试用时，可把样片与网页项目都放在临时目录，避免在示例目录或仓库中留下文件：
 
@@ -349,30 +356,36 @@ captioncut serve --workspace "$WORK_DIR/workspace"
 
 导入 `$WORK_DIR/sample/原创夜航短片.mp4` 和 `$WORK_DIR/sample/人为漂移字幕.srt`。将原字幕第 2 秒对齐到视频第 3 秒，再将原字幕第 12 秒对齐到视频第 15 秒。预览应显示原第 7 秒的字幕标记移到第 9 秒。校准预览就绪后、确认应用前，导出按钮会保持不可用；试用撤销后可确认标记恢复到第 7 秒，再应用调整。导出区域可选择 SRT 或 WebVTT 格式。退出网页服务后，可删除 `$WORK_DIR` 清理样片和工作区。
 
-也可用命令行生成校准后的 SRT。参数单位均为秒，输入与输出路径应不同：
+命令行也支持双点校准。`retime` 可读取 SRT 或 WebVTT，输出格式由输出文件扩展名决定；所有时间参数均以秒为单位，输出路径必须与输入不同。省略 `-o/--output` 时只会预览开头、中间和结尾的时间变化，不会写入文件。检查预览无误后，再运行带输出路径的命令导出新字幕：
 
 ```bash
+CALIBRATION_DIR="${TMPDIR:-/tmp}"
+captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
+  --source-a 2 --target-a 3 --source-b 12 --target-b 15
 captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
   --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
-  -o /tmp/校准后的字幕.srt
+  -o "$CALIBRATION_DIR/校准后的字幕.srt"
 ```
 
-`retime` 可读取 SRT 或 WebVTT，输出格式由输出文件扩展名决定。下面先把样例转换为 WebVTT，再读入并导出校正后的 VTT：
+双点校准与整体平移解决的问题不同：`shift-subtitles --offset 1` 会让所有字幕统一延后 1 秒，适合修正固定延迟，但不会消除逐渐累积的漂移。双点校准会调整整条时间轴的比例，使两个锚点都能对齐。例如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 15 秒时，两处偏移分别为 1 秒和 3 秒，原字幕第 7 秒就会映射到视频第 9 秒。只有两个锚点偏移相同（例如第 2 秒对齐到第 3 秒、第 12 秒对齐到第 13 秒）时，双点校准才等同于整轨延后 1 秒。
+
+下面先将样例转换为 WebVTT，再用双点校准导出 VTT：
 
 ```bash
 captioncut subtitle-convert examples/two_point_retiming/人为漂移字幕.srt \
-  --output /tmp/人为漂移字幕.vtt
-captioncut retime /tmp/人为漂移字幕.vtt \
+  --output "$CALIBRATION_DIR/人为漂移字幕.vtt"
+captioncut retime "$CALIBRATION_DIR/人为漂移字幕.vtt" \
   --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
-  -o /tmp/校准后的字幕.vtt
+  -o "$CALIBRATION_DIR/校准后的字幕.vtt"
 ```
 
-比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，就会将全轨字幕统一延后 1 秒。CLI 输入与输出路径必须不同。
+双点校时会按锚点间的比例修正逐渐累积的漂移；只有两处偏移相同时，映射才等同于固定整体偏移。CLI 输入与输出路径必须不同。
 
-安装开发依赖和 Playwright Chromium 后，可用同一份原创样例实跑 CLI 双锚点校正、网页预览与应用、SRT/VTT 下载，并回读全部字幕时间。脚本生成样片需要 FFmpeg；直接运行样例生成器时，若缺少 `ffmpeg`，会提示“找不到 ffmpeg，请先安装 FFmpeg 并将其加入 PATH”。若 Chromium 尚未安装，请按下方“开发检查”中的说明安装与 Playwright 版本匹配的浏览器。
+安装开发依赖和 Playwright Chromium 后，可用同一份原创样例实跑 CLI 双锚点校正、网页预览与应用、SRT/VTT 下载，并回读全部字幕时间。下面的必需冒烟脚本会实际调用 FFmpeg 生成短片，先用正式 CLI 预览、再导出校正字幕，并通过 CaptionCut 的视频预览与成片导出路径生成可由 `ffprobe` 核验的文件；需要 `ffmpeg` 与 `ffprobe`，任一缺失都会失败。若 Chromium 尚未安装，请按下方“开发检查”中的说明安装与 Playwright 版本匹配的浏览器。
 
 ```bash
-uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
+uv run pytest -q tests/test_two_point_mapping.py tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
+uv run python scripts/smoke_two_point_subtitle_sync.py
 uv run bash scripts/smoke_calibration_recovery.sh
 ```
 

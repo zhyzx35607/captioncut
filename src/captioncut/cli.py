@@ -632,20 +632,53 @@ def _serve(args: argparse.Namespace) -> int:
 
 
 def _retime(args: argparse.Namespace) -> int:
-    """按两处对白对齐点调整字幕时间，并写入新的 SRT 或 VTT 文件。"""
+    """按两处对白对齐点预览字幕校正，并可导出新的 SRT 或 VTT 文件。"""
 
     subtitles = Path(args.subtitles).expanduser()
-    output = Path(args.output).expanduser()
-    if subtitles.resolve() == output.resolve():
-        raise ValueError("字幕输出路径不能覆盖导入的原字幕文件。")
+    output = Path(args.output).expanduser() if args.output else None
+    if subtitles.suffix.lower() not in {".srt", ".vtt"}:
+        raise ValueError("输入字幕格式仅支持 .srt 和 .vtt 文件。")
+    if output is not None:
+        if output.suffix.lower() not in {".srt", ".vtt"}:
+            raise ValueError("输出字幕格式仅支持 .srt 和 .vtt 文件。")
+        if _paths_identify_same_file(subtitles, output):
+            raise ValueError("字幕输出路径不能覆盖导入的原字幕文件。")
 
+    original_cues = _read_subtitles(subtitles)
     cues = apply_two_point_retiming(
-        _read_subtitles(subtitles),
+        original_cues,
         args.source_a,
         args.target_a,
         args.source_b,
         args.target_b,
     )
+    if not cues:
+        raise ValueError("双点校正后没有可用字幕，请检查对齐时间。")
+
+    sample_indexes = sorted({0, len(cues) // 2, len(cues) - 1})
+    print("双点校正预览（开头 / 中间 / 结尾）：")
+    for index in sample_indexes:
+        if len(sample_indexes) == 1:
+            label = "开头 / 中间 / 结尾"
+        elif index == sample_indexes[0]:
+            label = "开头"
+        elif index == sample_indexes[-1]:
+            label = "结尾"
+        else:
+            label = "中间"
+        original_cue = original_cues[index]
+        cue = cues[index]
+        text = cue.text.replace("\n", " / ")
+        print(
+            f"{label}（第 {index + 1} 条）：原时间 "
+            f"{original_cue.start:.3f}–{original_cue.end:.3f} 秒 → 校正后 "
+            f"{cue.start:.3f}–{cue.end:.3f} 秒 | {text}"
+        )
+
+    if output is None:
+        print("仅预览，未写入文件；指定 -o/--output 可导出新的字幕文件。")
+        return 0
+
     _write_subtitles(cues, output)
     print(f"调整后的字幕已导出：{output}")
     return 0
@@ -1606,16 +1639,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     retime = commands.add_parser(
         "retime",
-        help="用两处对白对齐点修正字幕时间并导出新 SRT 或 VTT",
-        description="按原字幕与视频中的两处对应时间线性调整字幕，不覆盖导入文件。",
-        epilog="整体偏移时，可将两处对白分别设为相同的偏移量。",
+        aliases=("subtitle-sync", "sync-subtitles"),
+        help="预览双点字幕同步；指定输出路径后导出新 SRT 或 VTT",
+        description=(
+            "根据原字幕与视频中的两处对白对应时间线性校正字幕时间。"
+            "默认只预览校正后开头、中间和结尾的字幕；指定 -o/--output 后才导出新文件，"
+            "且输出路径不能覆盖导入的原字幕。"
+        ),
+        epilog=(
+            "示例：先预览，再显式导出到新文件：\n"
+            "  captioncut retime captions.srt --source-a 2 --target-a 3 --source-b 12 --target-b 15\n"
+            "  captioncut retime captions.srt --source-a 2 --target-a 3 --source-b 12 --target-b 15 -o synced.srt\n"
+            "整体偏移时，可将两处对白分别设为相同的偏移量。"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    retime.add_argument("subtitles", help="输入 SRT 或 VTT 字幕文件")
-    retime.add_argument("-o", "--output", required=True, help="调整后 SRT 或 VTT 文件的输出路径，由扩展名决定格式")
-    retime.add_argument("--source-a", type=float, required=True, help="第一处对白在原字幕中的时间（秒）")
-    retime.add_argument("--target-a", type=float, required=True, help="第一处对白在视频中的目标时间（秒）")
-    retime.add_argument("--source-b", type=float, required=True, help="第二处对白在原字幕中的时间（秒）")
-    retime.add_argument("--target-b", type=float, required=True, help="第二处对白在视频中的目标时间（秒）")
+    retime.add_argument("subtitles", metavar="字幕文件", help="输入 SRT 或 VTT 字幕文件")
+    retime.add_argument("-o", "--output", metavar="新字幕文件", help="显式导出到新的 SRT 或 VTT 路径；省略时只预览")
+    retime.add_argument("--source-a", type=float, required=True, metavar="秒", help="第一处对白在原字幕中的时间")
+    retime.add_argument("--target-a", type=float, required=True, metavar="秒", help="第一处对白在视频中的实际时间")
+    retime.add_argument("--source-b", type=float, required=True, metavar="秒", help="第二处对白在原字幕中的时间")
+    retime.add_argument("--target-b", type=float, required=True, metavar="秒", help="第二处对白在视频中的实际时间")
     retime.set_defaults(run=_retime)
 
     highlight_reel = commands.add_parser(
