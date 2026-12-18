@@ -1,0 +1,29 @@
+{
+  "workflow": ".github/workflows/ci.yml",
+  "workflow_sha256": "7067f59fd663b238b1c4a55b0c1f5604565589b2a96bf9fbb9a5ff2ee5136a35",
+  "git_head": "19ef8ebb74eee803f2baeea699ee0db4f4b435c6",
+  "python": "Python 3.12.3",
+  "jobs": [
+    {
+      "job": "static-and-cli",
+      "status": "failed",
+      "steps": [
+        {
+          "name": "将工具环境放入临时目录",
+          "command": "verification/calibration_recovery/round2/acceptance/ci-current/static-and-cli/04-step-4.command",
+          "log": "verification/calibration_recovery/round2/acceptance/ci-current/static-and-cli/04-step-4.log",
+          "status": "passed",
+          "return_code": 0
+        },
+        {
+          "name": "创建干净环境并安装软件包",
+          "command": "verification/calibration_recovery/round2/acceptance/ci-current/static-and-cli/05-step-5.command",
+          "log": "verification/calibration_recovery/round2/acceptance/ci-current/static-and-cli/05-step-5.log",
+          "status": "failed",
+          "return_code": 2,
+          "failure_tail": "Using CPython 3.12.16\nCreating virtual environment at: /tmp/captioncut-ci-local/static-and-cli/venv\nResolved 13 packages in 2ms\n   Building captioncut @ file:///data/factory-workspaces/auto-20261219-captioncut-two-point-subtitle-sync\nerror: Failed to build `captioncut @ file:///data/factory-workspaces/auto-20261219-captioncut-two-point-subtitle-sync`\n  cause: Failed to resolve requirements from `build-system.requires`\n  cause: No solution found when resolving: `hatchling>=1.26`\n  cause: Request failed after 3 retries in 12.0s\n  cause: Failed to fetch: https://pypi.org/simple/hatchling/\n  cause: error sending request for url (https://pypi.org/simple/hatchling/)\n  cause: client error (Connect)\n  cause: tcp connect error\n  cause: Connection refused (os error 111)\n"
+        }
+      ]
+    }
+  ]
+}

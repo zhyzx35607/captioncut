@@ -1,0 +1,1 @@
+python -m captioncut retime verification/calibration_recovery/round2/acceptance/artifacts/captioncut-two-point-sync-04fv4x9i/source.srt --source-a 1 --target-a 1.5 --source-b 9 --target-b 10.5 --output verification/calibration_recovery/round2/acceptance/artifacts/captioncut-two-point-sync-04fv4x9i/official-corrected.srt

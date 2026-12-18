@@ -1,0 +1,1 @@
+PYTHONPATH=src python -m pytest -q tests/test_two_point_mapping.py tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py

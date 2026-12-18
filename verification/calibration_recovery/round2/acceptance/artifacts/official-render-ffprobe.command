@@ -1,0 +1,1 @@
+ffprobe -v error -show_entries stream=codec_type,codec_name,width,height:format=duration -of json verification/calibration_recovery/round2/acceptance/artifacts/captioncut-two-point-sync-04fv4x9i/official-rendered.mp4

@@ -1,0 +1,14 @@
+双点字幕校时冒烟通过：预览开头、中间、结尾均正确，正文对应关系不变。
+原视频与原字幕哈希未变化；FFmpeg 视频预览和正式 render 导出均可完整解码。
+CLI 时间预览：
+双点校正预览（开头 / 中间 / 结尾）：
+开头（第 1 条）：原时间 1.000–1.750 秒 → 校正后 1.500–2.344 秒 | ANCHOR A
+中间（第 2 条）：原时间 5.000–5.750 秒 → 校正后 6.000–6.844 秒 | MIDDLE CHECK
+结尾（第 3 条）：原时间 9.000–9.500 秒 → 校正后 10.500–11.062 秒 | ANCHOR B
+仅预览，未写入文件；指定 -o/--output 可导出新的字幕文件。
+产物目录：/data/factory-workspaces/auto-20261219-captioncut-two-point-subtitle-sync/verification/calibration_recovery/round2/acceptance/artifacts/captioncut-two-point-sync-04fv4x9i
+短片：/data/factory-workspaces/auto-20261219-captioncut-two-point-subtitle-sync/verification/calibration_recovery/round2/acceptance/artifacts/captioncut-two-point-sync-04fv4x9i/sample.mp4
+校正字幕：/data/factory-workspaces/auto-20261219-captioncut-two-point-subtitle-sync/verification/calibration_recovery/round2/acceptance/artifacts/captioncut-two-point-sync-04fv4x9i/corrected.srt
+预览视频：/data/factory-workspaces/auto-20261219-captioncut-two-point-subtitle-sync/verification/calibration_recovery/round2/acceptance/artifacts/captioncut-two-point-sync-04fv4x9i/preview.mp4
+成片：/data/factory-workspaces/auto-20261219-captioncut-two-point-subtitle-sync/verification/calibration_recovery/round2/acceptance/artifacts/captioncut-two-point-sync-04fv4x9i/rendered.mp4
+ffprobe：320×180，12.000 秒，含音轨

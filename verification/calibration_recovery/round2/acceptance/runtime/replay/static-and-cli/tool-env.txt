@@ -1,0 +1,4 @@
+RUNNER_TEMP=/data/factory-workspaces/auto-20261219-captioncut-two-point-subtitle-sync/verification/calibration_recovery/round2/acceptance/runtime/replay/static-and-cli
+TMPDIR=/data/factory-workspaces/auto-20261219-captioncut-two-point-subtitle-sync/verification/calibration_recovery/round2/acceptance/runtime/replay/static-and-cli
+UV_CACHE_DIR=/data/factory-workspaces/auto-20261219-captioncut-two-point-subtitle-sync/verification/calibration_recovery/round2/acceptance/runtime/replay/static-and-cli/uv-cache
+UV_PROJECT_ENVIRONMENT=/data/factory-workspaces/auto-20261219-captioncut-two-point-subtitle-sync/verification/calibration_recovery/round2/acceptance/runtime/replay/static-and-cli/venv

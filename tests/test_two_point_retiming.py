@@ -41,18 +41,57 @@ def test_equal_offsets_produce_an_overall_shift():
     ]
 
 
-def test_retiming_rejects_cues_mapped_before_zero():
-    source = [SubtitleCue(1.5, 2.5, "跨过零点")]
+@pytest.mark.parametrize(
+    "cue",
+    [
+        SubtitleCue(0, 1, "完全在零点前"),
+        SubtitleCue(1, 2, "终点恰好为零"),
+        SubtitleCue(1.5, 2.5, "跨过零点"),
+    ],
+    ids=["fully-before-zero", "ends-at-zero", "crosses-zero"],
+)
+def test_retiming_rejects_cues_mapped_before_zero(cue):
+    source = [cue]
 
     with pytest.raises(ValueError, match="校正后的字幕时间"):
         apply_two_point_retiming(source, 2, 0, 12, 10)
 
+    assert source == [cue]
 
-def test_retimed_srt_export_rejects_cues_mapped_before_zero(tmp_path):
-    source = [SubtitleCue(1.5, 2.5, "跨过零点")]
+
+@pytest.mark.parametrize(
+    "cue",
+    [
+        SubtitleCue(0, 1, "完全在零点前"),
+        SubtitleCue(1, 2, "终点恰好为零"),
+        SubtitleCue(1.5, 2.5, "跨过零点"),
+    ],
+    ids=["fully-before-zero", "ends-at-zero", "crosses-zero"],
+)
+def test_retimed_srt_export_rejects_cues_mapped_before_zero(tmp_path, cue):
+    source = [cue]
     output = tmp_path / "校正后.srt"
 
     with pytest.raises(ValueError, match="校正后的字幕时间"):
         write_retimed_srt(source, output, 2, 0, 12, 10)
 
     assert not output.exists()
+    assert source == [cue]
+
+
+def test_retiming_preserves_a_cue_starting_exactly_at_zero():
+    source = [SubtitleCue(2, 3, "从零点开始")]
+
+    assert apply_two_point_retiming(source, 2, 0, 12, 10) == [
+        SubtitleCue(0, 1, "从零点开始")
+    ]
+
+
+def test_retimed_srt_export_preserves_a_cue_starting_exactly_at_zero(tmp_path):
+    source = [SubtitleCue(2, 3, "从零点开始")]
+    output = tmp_path / "校正后.srt"
+
+    write_retimed_srt(source, output, 2, 0, 12, 10)
+
+    assert read_srt(output) == [SubtitleCue(0, 1, "从零点开始")]
+    assert source == [SubtitleCue(2, 3, "从零点开始")]

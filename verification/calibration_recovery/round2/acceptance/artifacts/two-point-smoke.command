@@ -1,0 +1,1 @@
+TMPDIR=verification/calibration_recovery/round2/acceptance/artifacts PYTHONPATH=src python scripts/smoke_two_point_subtitle_sync.py

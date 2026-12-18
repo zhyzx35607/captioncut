@@ -1,0 +1,5 @@
+双点校正预览（开头 / 中间 / 结尾）：
+开头（第 1 条）：原时间 1.000–1.750 秒 → 校正后 1.500–2.344 秒 | ANCHOR A
+中间（第 2 条）：原时间 5.000–5.750 秒 → 校正后 6.000–6.844 秒 | MIDDLE CHECK
+结尾（第 3 条）：原时间 9.000–9.500 秒 → 校正后 10.500–11.062 秒 | ANCHOR B
+调整后的字幕已导出：verification/calibration_recovery/round2/acceptance/artifacts/captioncut-two-point-sync-04fv4x9i/official-corrected.srt
