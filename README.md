@@ -825,7 +825,7 @@ python -m captioncut.gif_export --help
 export TMPDIR="${TMPDIR:-$(mktemp -d)}"
 export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 export UV_CACHE_DIR="$TMPDIR/uv-cache"
-uv sync --locked --group dev
+uv sync --locked --no-dev
 ```
 
 浏览器冒烟测试需要可运行的 Playwright Chromium。若已有与当前 Playwright 版本匹配的浏览器缓存（包括通过 `PLAYWRIGHT_BROWSERS_PATH` 指定的缓存），可复用并跳过安装；仅缺少浏览器或系统依赖时再运行：
@@ -861,6 +861,19 @@ bash scripts/smoke_ci_export_recovery.sh
 ```
 
 `smoke_ci_export_recovery.sh` 可单独用于冷启动检查隔离环境中的真实字幕视频导出：它要求先设置可写的 `TMPDIR`，并要求 `uv`、`ffmpeg`、`ffprobe` 和 `python` 都能从 `PATH` 找到。脚本会在临时目录创建独立虚拟环境，生成样片、导出并验证 SRT 与视频流、完整解码视频，然后清理本次工作目录；若失败，先检查上述命令是否可用，以及临时目录是否可写且有足够空间。此脚本不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
+
+在冷机器上安装后，可按以下步骤在 `$TMPDIR` 创建隔离环境，并通过正式 `captioncut` 命令实测字幕导出：
+
+```bash
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
+export UV_CACHE_DIR="$TMPDIR/uv-cache"
+uv sync --locked --group dev
+source "$UV_PROJECT_ENVIRONMENT/bin/activate"
+python scripts/smoke_captioncut_ci_recovery.py
+```
+
+该检查需要 Python 3.10 或更高版本，以及 `uv`、`ffmpeg` 和 `ffprobe`。脚本调用当前虚拟环境中安装的 `captioncut` CLI，在临时目录用 FFmpeg 生成样片并导出视频和 SRT，核对字幕正文与偏移后的时间戳、视频流信息并完整解码成片，之后自动清理样片；无需 Chromium，也不会访问外部模型服务。FFmpeg 的安装方式见“系统要求与安装”。
 
 只需验证字幕翻译、校对与导出时，可运行：
 
