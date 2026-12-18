@@ -753,6 +753,7 @@ captioncut burn input.mp4 \
 首次使用命令行时，先按“系统要求与安装”配置 FFmpeg 和中文字体，并在仓库根目录创建虚拟环境、安装 CaptionCut。以下命令在用户缓存目录中生成样片，导出带字幕视频和裁剪后的 SRT，再检查导出文件。
 
 ```bash
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
 python examples/generate_sample.py --output "$TMPDIR/captioncut-demo.mp4"
 captioncut render "$TMPDIR/captioncut-demo.mp4" \
   --subtitles examples/sample.srt \
@@ -825,7 +826,7 @@ python -m captioncut.gif_export --help
 export TMPDIR="${TMPDIR:-$(mktemp -d)}"
 export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 export UV_CACHE_DIR="$TMPDIR/uv-cache"
-uv sync --locked --no-dev
+uv sync --locked --group dev
 ```
 
 浏览器冒烟测试需要可运行的 Playwright Chromium。若已有与当前 Playwright 版本匹配的浏览器缓存（包括通过 `PLAYWRIGHT_BROWSERS_PATH` 指定的缓存），可复用并跳过安装；仅缺少浏览器或系统依赖时再运行：
@@ -858,6 +859,7 @@ uv run pytest -q
 uv run pytest -q tests/test_burn_subtitles_cli.py
 uv run python scripts/smoke_burn_subtitles.py
 bash scripts/smoke_ci_export_recovery.sh
+uv run python scripts/smoke_captioncut_ci_recovery.py
 ```
 
 `smoke_ci_export_recovery.sh` 可单独用于冷启动检查隔离环境中的真实字幕视频导出：它要求先设置可写的 `TMPDIR`，并要求 `uv`、`ffmpeg`、`ffprobe` 和 `python` 都能从 `PATH` 找到。脚本会在临时目录创建独立虚拟环境，生成样片、导出并验证 SRT 与视频流、完整解码视频，然后清理本次工作目录；若失败，先检查上述命令是否可用，以及临时目录是否可写且有足够空间。此脚本不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。

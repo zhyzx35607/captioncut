@@ -24,12 +24,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
       - name: 将工具环境放入临时目录
         run: |
+          mkdir -p "$RUNNER_TEMP/uv-cache"
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v5
       - name: 创建干净环境并安装软件包
         run: uv sync --locked --group dev
       - name: 检查 Python 代码风格
@@ -69,13 +70,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
       - name: 将工具环境放入临时目录
         run: |
+          mkdir -p "$RUNNER_TEMP/uv-cache"
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v5
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
         run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
       - name: 创建干净环境并安装软件包
@@ -112,16 +114,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
       - name: 将工具环境放入临时目录
         run: |
+          mkdir -p "$RUNNER_TEMP/uv-cache"
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v5
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
         run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
       - name: 创建干净环境并安装软件包
         run: uv sync --locked --group dev
+      - name: 实测正式 CLI 字幕导出
+        run: uv run python scripts/smoke_captioncut_ci_recovery.py
       - name: 使用原创样例运行 README 裁切与模糊背景命令
         run: |
           uv run python examples/vertical_reframe/generate_sample.py --output "$RUNNER_TEMP/captioncut-reframe-demo.mp4"
@@ -199,13 +204,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
       - name: 将工具环境放入临时目录
         run: |
+          mkdir -p "$RUNNER_TEMP/uv-cache"
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v5
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
         run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
       - name: 创建干净环境并安装软件包
@@ -247,13 +253,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
       - name: 将工具环境放入临时目录
         run: |
+          mkdir -p "$RUNNER_TEMP/uv-cache"
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v5
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
         run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
       - name: 创建干净环境并安装软件包
