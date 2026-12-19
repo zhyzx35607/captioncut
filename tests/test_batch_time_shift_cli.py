@@ -81,6 +81,7 @@ def test_shift_subtitles_cli_help_explains_signed_offset_in_chinese() -> None:
     assert "整体平移" in result.stdout
     assert "正数表示延后、负数表示提前" in result.stdout
     assert "输出字幕" in result.stdout
+    assert "完全位于零点之前的字幕将丢弃并报告数量" in result.stdout
 
 
 @pytest.mark.parametrize(
@@ -121,3 +122,48 @@ def test_shift_subtitles_cli_preserves_input_order_and_multiline_text(
 
     assert result.returncode == 0, result.stderr
     assert output.read_text(encoding="utf-8") == expected_text
+
+
+def test_shift_subtitles_cli_reports_zero_crossings_and_dropped_cues(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "captions.srt"
+    output = tmp_path / "shifted.srt"
+    source_text = (
+        "1\n00:00:00,500 --> 00:00:01,000\n完全提前的字幕\n\n"
+        "2\n00:00:01,000 --> 00:00:02,000\n跨越零点的字幕\n\n"
+        "3\n00:00:02,000 --> 00:00:03,000\n仍在零点后的字幕\n"
+    )
+    source.write_text(source_text, encoding="utf-8")
+
+    result = _run_cli("shift-subtitles", str(source), str(output), "--offset", "-1.5")
+
+    assert result.returncode == 0, result.stderr
+    assert f"输入字幕：{source}" in result.stdout
+    assert f"输出字幕：{output}" in result.stdout
+    assert "跨越零点并从 0 秒开始：1 条字幕" in result.stdout
+    assert "完全位于零点之前并丢弃：1 条字幕" in result.stdout
+    assert "第 1 条字幕（丢弃）" in result.stdout
+    assert "调整后：0.000–0.500 秒（开始时间截至 0 秒）" in result.stdout
+    assert output.read_text(encoding="utf-8") == (
+        "1\n00:00:00,000 --> 00:00:00,500\n跨越零点的字幕\n\n"
+        "2\n00:00:00,500 --> 00:00:01,500\n仍在零点后的字幕\n"
+    )
+    assert source.read_text(encoding="utf-8") == source_text
+
+
+def test_shift_subtitles_cli_reports_when_all_cues_are_dropped(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "captions.srt"
+    output = tmp_path / "shifted.srt"
+    source_text = "1\n00:00:01,000 --> 00:00:02,000\n字幕\n"
+    source.write_text(source_text, encoding="utf-8")
+
+    result = _run_cli("shift-subtitles", str(source), str(output), "--offset", "-3")
+
+    assert result.returncode == 1
+    assert "完全位于零点之前并丢弃：1 条字幕" in result.stdout
+    assert "全部 1 条字幕都位于零点之前，未写入输出文件" in result.stderr
+    assert not output.exists()
+    assert source.read_text(encoding="utf-8") == source_text

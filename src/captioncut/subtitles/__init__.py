@@ -1,12 +1,14 @@
 """SRT 读写及字幕时间轴操作。"""
 
 from .srt import (
+    CueShiftResult,
     SubtitleCue,
     clip_cues,
     parse_srt,
     read_srt,
     serialize_srt,
     shift_cues,
+    shift_cues_with_stats,
     shift_selected_cues,
     update_cue,
     write_srt,
@@ -17,6 +19,7 @@ from .ass import ASS_PRESETS, export_ass
 
 __all__ = [
     "ASS_PRESETS",
+    "CueShiftResult",
     "SubtitleCue",
     "clip_cues",
     "convert_subtitle_file",
@@ -29,6 +32,7 @@ __all__ = [
     "serialize_srt",
     "serialize_vtt",
     "shift_cues",
+    "shift_cues_with_stats",
     "shift_selected_cues",
     "update_cue",
     "write_srt",

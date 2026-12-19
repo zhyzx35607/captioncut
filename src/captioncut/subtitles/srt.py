@@ -30,6 +30,15 @@ class SubtitleCue:
             raise ValueError("字幕内容不能为空。")
 
 
+@dataclass(frozen=True, slots=True)
+class CueShiftResult:
+    """字幕整体平移结果及跨零裁切、移除条目数。"""
+
+    cues: list[SubtitleCue]
+    clipped_count: int
+    removed_count: int
+
+
 _TIMECODE = re.compile(
     r"^(?P<hours>\d{1,}):(?P<minutes>\d{2}):(?P<seconds>\d{2})[,.](?P<millis>\d{3})$"
 )
@@ -145,17 +154,34 @@ def shift_cues(cues: Iterable[SubtitleCue], offset: float) -> list[SubtitleCue]:
     以便平移过程不改变其持续时间和相对时间位置。写入 SRT 时再从 0 秒开始。
     """
 
+    return shift_cues_with_stats(cues, offset).cues
+
+
+def shift_cues_with_stats(
+    cues: Iterable[SubtitleCue], offset: float
+) -> CueShiftResult:
+    """平移整轨字幕，并统计跨过零点和完全移出时间轴的条目。
+
+    跨零条目仍保留负开始时间；序列化为 SRT 时会裁切到 0 秒。完全位于
+    零点之前的条目不返回，并计入 ``removed_count``。结果保持输入顺序。
+    """
+
     offset = float(offset)
     if not math.isfinite(offset):
         raise ValueError("字幕偏移必须是有限数值。")
     shifted = []
+    clipped_count = 0
+    removed_count = 0
     for cue in cues:
         start = cue.start + offset
         end = cue.end + offset
         if end <= 0:
+            removed_count += 1
             continue
+        if start < 0:
+            clipped_count += 1
         shifted.append(SubtitleCue(start, end, cue.text))
-    return shifted
+    return CueShiftResult(shifted, clipped_count, removed_count)
 
 
 def shift_selected_cues(

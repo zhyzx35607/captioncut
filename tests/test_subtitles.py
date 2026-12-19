@@ -7,6 +7,7 @@ from captioncut.subtitles import (
     read_srt,
     serialize_srt,
     shift_cues,
+    shift_cues_with_stats,
     shift_selected_cues,
     write_srt,
 )
@@ -58,6 +59,65 @@ def test_shift_cues_preserves_negative_start_for_cues_crossing_zero():
         SubtitleCue(-0.5, 0.5, "跨过零点"),
         SubtitleCue(0.5, 1.5, "从零点开始"),
     ]
+
+
+def test_shift_cues_with_stats_counts_crossing_and_removed_cues_without_inverting():
+    source = [
+        SubtitleCue(0.125, 1.25, "跨零\n保留第二行"),
+        SubtitleCue(0.125, 0.25, "完全移除"),
+        SubtitleCue(1.5, 2, "后续字幕"),
+    ]
+
+    result = shift_cues_with_stats(source, -0.25)
+
+    assert result.clipped_count == 1
+    assert result.removed_count == 1
+    assert result.cues == [
+        SubtitleCue(-0.125, 1, "跨零\n保留第二行"),
+        SubtitleCue(1.25, 1.75, "后续字幕"),
+    ]
+    restored = parse_srt(serialize_srt(result.cues))
+    assert restored == [
+        SubtitleCue(0, 1, "跨零\n保留第二行"),
+        SubtitleCue(1.25, 1.75, "后续字幕"),
+    ]
+    assert all(cue.end > cue.start for cue in restored)
+
+
+def test_shift_cues_with_stats_counts_all_removed_cues():
+    result = shift_cues_with_stats(
+        [SubtitleCue(0.125, 0.25, "第一条"), SubtitleCue(0.5, 0.75, "第二条")],
+        -1,
+    )
+
+    assert result.cues == []
+    assert result.clipped_count == 0
+    assert result.removed_count == 2
+
+
+@pytest.mark.parametrize(
+    ("offset", "expected"),
+    [
+        (
+            0.125,
+            [SubtitleCue(5.25, 6.375, "后置\n第二行"), SubtitleCue(1.5, 2.625, "前置")],
+        ),
+        (
+            -0.125,
+            [SubtitleCue(5, 6.125, "后置\n第二行"), SubtitleCue(1.25, 2.375, "前置")],
+        ),
+    ],
+)
+def test_shift_srt_preserves_millisecond_precision_body_and_input_order(offset, expected):
+    source = parse_srt(
+        "1\n00:00:05,125 --> 00:00:06,250\n后置\n第二行\n\n"
+        "2\n00:00:01,375 --> 00:00:02,500\n前置\n"
+    )
+
+    shifted = shift_cues_with_stats(source, offset)
+
+    assert shifted.cues == expected
+    assert parse_srt(serialize_srt(shifted.cues)) == expected
 
 
 def test_shift_selected_cues_shifts_only_selected_and_preserves_source_order():

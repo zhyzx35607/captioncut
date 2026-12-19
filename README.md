@@ -211,7 +211,7 @@ captioncut serve --workspace (Join-Path $workDir "workspace")
 captioncut serve --workspace ./captioncut-workspace
 ```
 
-按终端显示的本地地址打开网页，按 `Ctrl-C` 停止服务。GIF 示例目录也提供启动网页编辑器的脚本 `examples/gif_export/一键启动.sh`；它通过 `uv run` 启动本地服务，需要已安装 `uv`，并非通用安装器。
+按终端显示的本地地址打开网页，导入本地视频和 SRT 或 WebVTT 字幕。固定时差用“整体偏移（秒）”调整；若开头对齐、后续逐渐偏离，则在“双点校正字幕漂移”中设置两个对应时间点。预览并确认校正后，可导出 SRT、WebVTT 或带字幕视频。按 `Ctrl-C` 停止服务。GIF 示例目录也提供启动网页编辑器的脚本 `examples/gif_export/一键启动.sh`；它通过 `uv run` 启动本地服务，需要已安装 `uv`，并非通用安装器。
 
 ## 字幕偏移、预览与完整导出
 
@@ -349,7 +349,7 @@ captioncut serve --workspace "$WORK_DIR/workspace"
 
 导入 `$WORK_DIR/sample/原创夜航短片.mp4` 和 `$WORK_DIR/sample/人为漂移字幕.srt`。将原字幕第 2 秒对齐到视频第 3 秒，再将原字幕第 12 秒对齐到视频第 15 秒。预览应显示原第 7 秒的字幕标记移到第 9 秒。校准预览就绪后、确认应用前，导出按钮会保持不可用；试用撤销后可确认标记恢复到第 7 秒，再应用调整。导出区域可选择 SRT 或 WebVTT 格式。退出网页服务后，可删除 `$WORK_DIR` 清理样片和工作区。
 
-也可用命令行生成校准后的 SRT。参数单位均为秒，输入与输出路径应不同：
+已知两处字幕原时间及其在视频中的实际时间时，也可用命令行 `retime` 按两个锚点校正；参数单位均为秒，输入与输出路径应不同：
 
 ```bash
 captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
