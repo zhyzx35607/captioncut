@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""通过真实 CLI 冒烟验证多份 SRT 的偏移合并及预览。"""
+"""通过正式 CLI 冒烟验证多份 SRT 的偏移合并及预览。"""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def main() -> int:
                 f"stdout 预览缺少字幕时间或正文：{preview_text}",
             )
 
-    print("SRT 分段合并 CLI 冒烟通过：偏移、顺序、时间轴、连续编号和 stdout 预览正确。")
+    print("CaptionCut SRT 合并 CLI 实跑通过：偏移、顺序、时间轴、连续编号和预览正确。")
     return 0
 
 
@@ -104,5 +104,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
-        print(f"SRT 分段合并冒烟失败：{error}", file=sys.stderr)
+        print(f"CaptionCut SRT 合并实跑失败：{error}", file=sys.stderr)
         raise SystemExit(1) from error
