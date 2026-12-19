@@ -40,6 +40,27 @@
     .srt-split-results { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
     .srt-split-results li { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 10px; border-radius:7px; background:#f7faf8; font-size:13px; }
     .srt-split-results a { color:var(--accent); font-weight:650; }
+    .srt-merge-parts { display:grid; gap:7px; margin:0; padding:0; list-style:none; }
+    .srt-merge-part { display:grid; grid-template-columns:30px minmax(120px,1fr) minmax(130px,170px) auto; align-items:center; gap:8px; padding:8px; border:1px solid var(--line); border-radius:7px; background:#f7faf8; }
+    .srt-merge-part-number { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+    .srt-merge-part-name { min-width:0; overflow-wrap:anywhere; font-size:13px; }
+    .srt-merge-part-offset { display:grid; gap:4px; color:var(--muted); font-size:12px; }
+    .srt-merge-part-offset input { width:100%; min-width:0; }
+    .srt-merge-part-actions { display:flex; flex-wrap:wrap; gap:5px; }
+    .srt-merge-part-actions button { min-height:32px; padding:4px 7px; font-size:12px; }
+    .srt-merge-part-status { grid-column:2 / -1; color:#b42318; font-size:12px; }
+    .srt-merge-result { display:grid; gap:8px; }
+    .srt-merge-result[hidden] { display:none; }
+    .srt-merge-result-summary { margin:0; font-size:13px; }
+    .srt-merge-preview { max-height:360px; overflow:auto; border:1px solid var(--line); border-radius:7px; background:white; }
+    .srt-merge-preview table { width:100%; border-collapse:collapse; font-size:12px; }
+    .srt-merge-preview th,.srt-merge-preview td { padding:7px 9px; border-bottom:1px solid #edf0ee; text-align:left; vertical-align:top; }
+    .srt-merge-preview th { position:sticky; top:0; background:#edf3ef; color:var(--muted); }
+    .srt-merge-preview td:last-child { overflow-wrap:anywhere; white-space:pre-wrap; }
+    .srt-merge-preview-label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .srt-merge-preview-label textarea { width:100%; min-height:200px; resize:vertical; border:1px solid var(--line); border-radius:7px; padding:9px; background:#f7faf8; color:var(--ink); font:13px/1.5 ui-monospace,monospace; }
+    .srt-merge-download { justify-self:start; color:var(--accent); font-size:13px; font-weight:650; }
+    @media(max-width:560px) { .srt-merge-part { grid-template-columns:24px minmax(0,1fr); }.srt-merge-part-offset,.srt-merge-part-actions,.srt-merge-part-status { grid-column:2; }.srt-merge-part-actions { justify-content:start; } }
     .srt-excerpt-controls input[type=text] { width:240px; max-width:100%; }
     .srt-excerpt-preview-label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
     .srt-excerpt-preview-label textarea { width:100%; min-height:200px; resize:vertical; border:1px solid var(--line); border-radius:7px; padding:9px; background:#f7faf8; color:var(--ink); font:13px/1.5 ui-monospace,monospace; }
@@ -346,6 +367,29 @@
         </div>
         <p id="srtSplitStatus" class="srt-split-status" role="status" aria-live="polite">请选择 SRT 文件。</p>
         <ul id="srtSplitResults" class="srt-split-results" aria-label="拆分文件下载" aria-live="polite"></ul>
+      </div>
+    </section>
+    <section class="srt-split-workspace panel" aria-labelledby="srt-merge-heading">
+      <h2 id="srt-merge-heading">合并多份 SRT</h2>
+      <div class="srt-split-content">
+        <p>选择多个 SRT 后按列表顺序合并。可为每份字幕设置秒偏移并调整顺序；偏移可为负数。</p>
+        <div class="srt-split-controls">
+          <label for="srt-merge-input">添加 SRT 文件（可多选）<input id="srt-merge-input" type="file" accept=".srt,application/x-subrip" multiple></label>
+          <button id="srt-merge-submit" class="primary" type="button" disabled>合并 SRT</button>
+        </div>
+        <p id="srt-merge-status" class="srt-split-status" role="status" aria-live="polite">请选择一个或多个 SRT 文件。</p>
+        <ol id="srt-merge-parts" class="srt-merge-parts" aria-label="合并顺序"></ol>
+        <div id="srt-merge-result" class="srt-merge-result" hidden>
+          <p id="srt-merge-summary" class="srt-merge-result-summary"></p>
+          <div class="srt-merge-preview">
+            <table>
+              <thead><tr><th scope="col">编号</th><th scope="col">时间码</th><th scope="col">文本</th></tr></thead>
+              <tbody id="srt-merge-preview-body"></tbody>
+            </table>
+          </div>
+          <label class="srt-merge-preview-label" for="srt-merge-srt-preview">完整 SRT（只读）<textarea id="srt-merge-srt-preview" rows="10" readonly spellcheck="false" placeholder="合并成功后在此显示完整 SRT。"></textarea></label>
+          <a id="srt-merge-download" class="srt-merge-download" hidden>下载合并字幕 SRT</a>
+        </div>
       </div>
     </section>
     <section class="srt-split-workspace panel" aria-labelledby="srt-excerpt-heading">
@@ -759,6 +803,15 @@
     const srtSplitButton = document.querySelector('#srtSplitButton');
     const srtSplitStatus = document.querySelector('#srtSplitStatus');
     const srtSplitResults = document.querySelector('#srtSplitResults');
+    const srtMergeInput = document.querySelector('#srt-merge-input');
+    const srtMergeSubmit = document.querySelector('#srt-merge-submit');
+    const srtMergeStatus = document.querySelector('#srt-merge-status');
+    const srtMergePartsList = document.querySelector('#srt-merge-parts');
+    const srtMergeResult = document.querySelector('#srt-merge-result');
+    const srtMergeSummary = document.querySelector('#srt-merge-summary');
+    const srtMergePreviewBody = document.querySelector('#srt-merge-preview-body');
+    const srtMergeSrtPreview = document.querySelector('#srt-merge-srt-preview');
+    const srtMergeDownload = document.querySelector('#srt-merge-download');
     const srtExcerptInput = document.querySelector('#srt-excerpt-input');
     const srtExcerptStart = document.querySelector('#srt-excerpt-start');
     const srtExcerptEnd = document.querySelector('#srt-excerpt-end');
@@ -903,6 +956,10 @@
     let srtSplitSourceName = '';
     let srtSplitGeneration = 0;
     let srtSplitBusy = false;
+    let srtMergeParts = [];
+    let srtMergeImporting = false;
+    let srtMergeBusy = false;
+    let srtMergeResultGeneration = 0;
     let srtExcerptSegments = [];
     let srtExcerptSourceName = '';
     let srtExcerptSourceGeneration = 0;
@@ -994,6 +1051,246 @@
       srtSplitButton.disabled = srtSplitBusy || !srtSplitSegments.length
         || !Number.isInteger(cuesPerFile) || cuesPerFile <= 0;
     }
+
+    function reportSrtMerge(message, error = false) {
+      srtMergeStatus.textContent = message;
+      srtMergeStatus.classList.toggle('error', error);
+    }
+
+    function clearSrtMergeResult() {
+      ++srtMergeResultGeneration;
+      srtMergeResult.hidden = true;
+      srtMergeSummary.textContent = '';
+      srtMergePreviewBody.replaceChildren();
+      srtMergeSrtPreview.value = '';
+      srtMergeDownload.hidden = true;
+      srtMergeDownload.removeAttribute('href');
+      srtMergeDownload.removeAttribute('download');
+      srtMergeDownload.textContent = '下载合并字幕 SRT';
+    }
+
+    function updateSrtMergeControls() {
+      const hasValidParts = srtMergeParts.length > 0
+        && srtMergeParts.every(part => Array.isArray(part.segments) && Number.isFinite(part.offset));
+      const locked = srtMergeImporting || srtMergeBusy;
+      srtMergeInput.disabled = locked;
+      srtMergeSubmit.disabled = locked || !hasValidParts;
+      srtMergePartsList.querySelectorAll('input, button').forEach(control => {
+        control.disabled = locked || control.dataset.locked === 'true';
+      });
+    }
+
+    function renderSrtMergeParts() {
+      const fragment = document.createDocumentFragment();
+      srtMergeParts.forEach((part, index) => {
+        const item = document.createElement('li');
+        item.className = 'srt-merge-part';
+
+        const number = document.createElement('span');
+        number.className = 'srt-merge-part-number';
+        number.textContent = `${index + 1}.`;
+
+        const name = document.createElement('span');
+        name.className = 'srt-merge-part-name';
+        name.textContent = part.name;
+
+        const offsetLabel = document.createElement('label');
+        offsetLabel.className = 'srt-merge-part-offset';
+        const offsetText = document.createElement('span');
+        offsetText.textContent = '偏移（秒）';
+        const offsetInput = document.createElement('input');
+        offsetInput.type = 'number';
+        offsetInput.step = 'any';
+        offsetInput.value = Number.isFinite(part.offset) ? String(part.offset) : '';
+        offsetInput.setAttribute('aria-label', `${part.name} 偏移秒数`);
+        offsetInput.disabled = srtMergeImporting || srtMergeBusy;
+        offsetInput.addEventListener('input', () => {
+          part.offset = offsetInput.valueAsNumber;
+          clearSrtMergeResult();
+          updateSrtMergeControls();
+          if (Number.isFinite(part.offset)) {
+            reportSrtMerge('偏移已更新，请重新合并以刷新预览。');
+          } else {
+            reportSrtMerge('偏移必须为有效秒数。', true);
+          }
+        });
+        offsetLabel.append(offsetText, offsetInput);
+
+        const actions = document.createElement('div');
+        actions.className = 'srt-merge-part-actions';
+        const moveUp = document.createElement('button');
+        moveUp.type = 'button';
+        moveUp.textContent = '上移';
+        moveUp.disabled = srtMergeImporting || srtMergeBusy || index === 0;
+        moveUp.dataset.locked = String(index === 0);
+        moveUp.addEventListener('click', () => {
+          if (index === 0 || srtMergeBusy || srtMergeImporting) return;
+          [srtMergeParts[index - 1], srtMergeParts[index]] = [srtMergeParts[index], srtMergeParts[index - 1]];
+          clearSrtMergeResult();
+          renderSrtMergeParts();
+          reportSrtMerge('合并顺序已更新，请重新合并以刷新预览。');
+        });
+        const moveDown = document.createElement('button');
+        moveDown.type = 'button';
+        moveDown.textContent = '下移';
+        moveDown.disabled = srtMergeImporting || srtMergeBusy || index === srtMergeParts.length - 1;
+        moveDown.dataset.locked = String(index === srtMergeParts.length - 1);
+        moveDown.addEventListener('click', () => {
+          if (index === srtMergeParts.length - 1 || srtMergeBusy || srtMergeImporting) return;
+          [srtMergeParts[index + 1], srtMergeParts[index]] = [srtMergeParts[index], srtMergeParts[index + 1]];
+          clearSrtMergeResult();
+          renderSrtMergeParts();
+          reportSrtMerge('合并顺序已更新，请重新合并以刷新预览。');
+        });
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = '移除';
+        remove.addEventListener('click', () => {
+          if (srtMergeBusy || srtMergeImporting) return;
+          srtMergeParts.splice(index, 1);
+          clearSrtMergeResult();
+          renderSrtMergeParts();
+          reportSrtMerge(srtMergeParts.length ? '已移除字幕段。' : '请选择一个或多个 SRT 文件。');
+        });
+        actions.append(moveUp, moveDown, remove);
+
+        item.append(number, name, offsetLabel, actions);
+        if (part.status) {
+          const partStatus = document.createElement('span');
+          partStatus.className = `srt-merge-part-status${part.loading ? ' is-loading' : ''}`;
+          partStatus.textContent = part.status;
+          item.append(partStatus);
+        }
+        fragment.append(item);
+      });
+      srtMergePartsList.replaceChildren(fragment);
+      updateSrtMergeControls();
+    }
+
+    function formatSrtMergeTimestamp(value) {
+      const seconds = Number(value);
+      if (!Number.isFinite(seconds)) return '—';
+      const totalMilliseconds = Math.round(seconds * 1000);
+      const sign = totalMilliseconds < 0 ? '-' : '';
+      const absoluteMilliseconds = Math.abs(totalMilliseconds);
+      const hours = Math.floor(absoluteMilliseconds / 3600000);
+      const minutes = Math.floor(absoluteMilliseconds % 3600000 / 60000);
+      const wholeSeconds = Math.floor(absoluteMilliseconds % 60000 / 1000);
+      const milliseconds = absoluteMilliseconds % 1000;
+      return `${sign}${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(wholeSeconds).padStart(2, '0')},${String(milliseconds).padStart(3, '0')}`;
+    }
+
+    srtMergeInput.addEventListener('change', async () => {
+      const files = Array.from(srtMergeInput.files || []);
+      srtMergeInput.value = '';
+      if (!files.length) return;
+
+      clearSrtMergeResult();
+      const addedParts = files.map(file => {
+        const isSrt = /\.srt$/i.test(file.name);
+        const part = {
+          name: file.name,
+          segments: null,
+          offset: 0,
+          loading: isSrt,
+          status: isSrt ? '正在读取…' : '仅支持 .srt 格式。',
+        };
+        srtMergeParts.push(part);
+        return { part, file, isSrt };
+      });
+      const importableParts = addedParts.filter(entry => entry.isSrt);
+      srtMergeImporting = importableParts.length > 0;
+      renderSrtMergeParts();
+      reportSrtMerge(`正在读取 ${importableParts.length} 份 SRT…`);
+
+      await Promise.all(importableParts.map(async ({ part, file }) => {
+        try {
+          const form = new FormData();
+          form.append('file', file);
+          const result = await request('/api/subtitles/import', { method: 'POST', body: form });
+          if (!Array.isArray(result.segments)) throw new Error('导入结果中没有字幕条目。');
+          part.name = result.name || file.name;
+          part.segments = result.segments;
+          part.status = '';
+          part.loading = false;
+        } catch (error) {
+          part.status = `读取失败：${error.message}`;
+          part.loading = false;
+        }
+      }));
+
+      srtMergeImporting = false;
+      renderSrtMergeParts();
+      const successCount = addedParts.filter(({ part }) => Array.isArray(part.segments)).length;
+      const failedCount = addedParts.length - successCount;
+      reportSrtMerge(failedCount
+        ? `读取完成：成功 ${successCount} 份，失败 ${failedCount} 份。可移除失败项后合并。`
+        : `已读取 ${successCount} 份 SRT。可调整顺序和偏移后合并。`, failedCount > 0);
+    });
+
+    srtMergeSubmit.addEventListener('click', async () => {
+      if (srtMergeSubmit.disabled) return;
+      clearSrtMergeResult();
+      const generation = srtMergeResultGeneration;
+      srtMergeBusy = true;
+      renderSrtMergeParts();
+      reportSrtMerge('正在合并字幕…');
+      try {
+        const result = await request('/api/subtitles/merge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            parts: srtMergeParts.map(part => ({
+              name: part.name,
+              segments: part.segments.map(segment => ({
+                start: segment.start,
+                end: segment.end,
+                text: segment.text,
+              })),
+              offset: part.offset,
+            })),
+          }),
+        });
+        if (generation !== srtMergeResultGeneration) return;
+        if (!Array.isArray(result.segments) || typeof result.srt !== 'string' || typeof result.url !== 'string' || !result.url) {
+          throw new Error('合并结果格式无效。');
+        }
+        const downloadUrl = new URL(result.url, window.location.href);
+        if (!['http:', 'https:'].includes(downloadUrl.protocol) || downloadUrl.origin !== window.location.origin) {
+          throw new Error('合并结果的下载地址无效。');
+        }
+
+        const rowFragment = document.createDocumentFragment();
+        result.segments.forEach((segment, index) => {
+          const row = document.createElement('tr');
+          const number = document.createElement('td');
+          number.textContent = String(index + 1);
+          const time = document.createElement('td');
+          time.textContent = `${formatSrtMergeTimestamp(segment.start)} --> ${formatSrtMergeTimestamp(segment.end)}`;
+          const text = document.createElement('td');
+          text.textContent = segment.text == null ? '' : String(segment.text);
+          row.append(number, time, text);
+          rowFragment.append(row);
+        });
+        srtMergePreviewBody.replaceChildren(rowFragment);
+        srtMergeSummary.textContent = `合并完成：${result.name || 'merged.srt'}，${Number.isInteger(result.count) ? result.count : result.segments.length} 条字幕。`;
+        srtMergeSrtPreview.value = result.srt;
+        srtMergeDownload.href = downloadUrl.href;
+        srtMergeDownload.download = result.name || 'merged.srt';
+        srtMergeDownload.textContent = `下载合并字幕 SRT（${result.name || 'merged.srt'}）`;
+        srtMergeDownload.hidden = false;
+        srtMergeResult.hidden = false;
+        reportSrtMerge('合并成功，可查看完整 SRT 预览或下载文件。');
+      } catch (error) {
+        if (generation !== srtMergeResultGeneration) return;
+        reportSrtMerge(error.message, true);
+      } finally {
+        if (generation === srtMergeResultGeneration) {
+          srtMergeBusy = false;
+          renderSrtMergeParts();
+        }
+      }
+    });
 
     srtSplitFileInput.addEventListener('change', async () => {
       const file = srtSplitFileInput.files[0];
