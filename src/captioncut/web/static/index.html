@@ -212,6 +212,10 @@
     .retime-workspace { display:grid; gap:10px; margin:12px; padding:12px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
     .retime-heading h3 { margin:0 0 3px; font-size:15px; }
     .retime-heading p,.retime-status { margin:0; color:var(--muted); font-size:13px; }
+    .retime-status.error { color:#b42318; }
+    .retime-summary { display:grid; gap:5px; font-size:13px; }
+    .retime-summary p { margin:0; }
+    .retime-summary[hidden] { display:none; }
     .retime-points { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
     .retime-point { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; padding:10px; border:1px solid var(--line); border-radius:8px; background:white; }
     .retime-point label { display:grid; gap:5px; color:var(--muted); font-size:12px; }
@@ -226,7 +230,6 @@
     .retime-comparison th,.retime-comparison td { padding:7px 9px; border-bottom:1px solid #edf0ee; text-align:left; vertical-align:top; }
     .retime-comparison th { position:sticky; top:0; background:#edf3ef; color:var(--muted); }
     .retime-comparison td:last-child { overflow-wrap:anywhere; white-space:pre-wrap; }
-    .retime-removed { color:#b42318; }
     .replace-panel { display:grid; gap:10px; margin:12px; padding:12px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
     .replace-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px; }
     .replace-heading h3 { margin:0; font-size:15px; }
@@ -690,6 +693,7 @@
             </div>
           </div>
           <p id="retimeStatus" class="retime-status" role="status" aria-live="polite">导入字幕后选择两句对白，并录入它们在视频中的实际时间。</p>
+          <div id="retimeSummary" class="retime-summary" hidden aria-label="双点命中与全轨时长变化"></div>
           <div id="retimeComparison" class="retime-comparison" hidden aria-label="双点校正前后对照"></div>
           <div class="retime-actions">
             <button id="retimeApply" class="primary" type="button" disabled>确认应用这条预览</button>
@@ -790,6 +794,7 @@
     const retimeUsePlayheadA = document.querySelector('#retimeUsePlayheadA');
     const retimeUsePlayheadB = document.querySelector('#retimeUsePlayheadB');
     const retimeStatus = document.querySelector('#retimeStatus');
+    const retimeSummary = document.querySelector('#retimeSummary');
     const retimeComparison = document.querySelector('#retimeComparison');
     const retimeApplyButton = document.querySelector('#retimeApply');
     const retimeUndoButton = document.querySelector('#retimeUndo');
@@ -907,6 +912,8 @@
     let subtitleQuality = { primary: null, secondary: null };
     let qualityHighlightTimer = 0;
     let retimePreview = null;
+    let retimeRequestToken = 0;
+    let retimePending = false;
     let retimeUndoSegments = null;
     let secondarySegments = [];
     let subtitlePairs = {};
@@ -3633,6 +3640,8 @@
     }
 
     function resetRetimingState(message = '导入字幕后选择两句对白，并录入它们在视频中的实际时间。') {
+      ++retimeRequestToken;
+      retimePending = false;
       retimePreview = null;
       retimeUndoSegments = null;
       retimeCueA.value = '';
@@ -3641,7 +3650,10 @@
       retimeTargetB.value = '';
       retimeComparison.replaceChildren();
       retimeComparison.hidden = true;
+      retimeSummary.replaceChildren();
+      retimeSummary.hidden = true;
       retimeStatus.textContent = message;
+      retimeStatus.classList.remove('error');
       retimeApplyButton.disabled = true;
       retimeUndoButton.hidden = true;
       updateExportControls();
@@ -3675,20 +3687,38 @@
       updateRetimingPreview();
     }
 
-    function updateRetimingPreview() {
+    function roundedRetimingValue(seconds, digits = 3) {
+      const factor = 10 ** digits;
+      const value = Number(seconds) * factor;
+      const lower = Math.floor(value);
+      const rounded = value - lower === 0.5
+        ? lower + (lower % 2 === 0 ? 0 : 1)
+        : Math.round(value);
+      return rounded / factor;
+    }
+
+    function retimingTime(seconds, digits = 3) {
+      return roundedRetimingValue(seconds, digits).toFixed(digits);
+    }
+
+    async function updateRetimingPreview() {
+      const requestToken = ++retimeRequestToken;
+      retimePending = false;
       retimePreview = null;
       retimeComparison.replaceChildren();
       retimeComparison.hidden = true;
+      retimeSummary.replaceChildren();
+      retimeSummary.hidden = true;
+      retimeStatus.classList.remove('error');
       retimeApplyButton.disabled = true;
       retimeUndoButton.hidden = !retimeUndoSegments;
+      updateExportControls();
+      updatePreview();
 
       const indexA = retimeCueA.value === '' ? -1 : Number(retimeCueA.value);
       const indexB = retimeCueB.value === '' ? -1 : Number(retimeCueB.value);
       if (indexA < 0 || indexB < 0 || retimeTargetA.value === '' || retimeTargetB.value === '') {
-        retimeStatus.textContent = segments.length
-          ? '导入字幕后选择两句对白，并录入它们在视频中的实际时间。'
-          : '导入字幕后选择两句对白，并录入它们在视频中的实际时间。';
-        updateExportControls();
+        retimeStatus.textContent = '导入字幕后选择两句对白，并录入它们在视频中的实际时间。';
         return;
       }
 
@@ -3701,20 +3731,61 @@
       if (!cueA || !cueB || indexA === indexB || ![sourceA, sourceB, targetA, targetB].every(Number.isFinite)
           || sourceA < 0 || sourceB <= sourceA || targetA < 0 || targetB <= targetA) {
         retimeStatus.textContent = '请选取时间递增的两句对白，并填写递增且不小于 0 的实际时间。';
-        updateExportControls();
+        retimeStatus.classList.add('error');
         return;
       }
 
-      const scale = (targetB - targetA) / (sourceB - sourceA);
-      const mapped = segments.map((cue, index) => {
-        const start = Math.round((targetA + (Number(cue.start) - sourceA) * scale) * 1000) / 1000;
-        const end = Math.round((targetA + (Number(cue.end) - sourceA) * scale) * 1000) / 1000;
-        return end <= 0 ? null : { ...cue, start: Math.max(0, start), end };
-      });
+      const sourceSnapshot = JSON.stringify(segments);
+      retimePending = true;
+      retimeStatus.textContent = '正在校验整条字幕轨，确认没有负起点、无效区间或毫秒取整坍缩…';
+      updateExportControls();
+      let result;
+      try {
+        result = await request('/api/subtitles/two-point-retiming', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ segments, source_a: sourceA, target_a: targetA, source_b: sourceB, target_b: targetB })
+        });
+      } catch (error) {
+        if (requestToken !== retimeRequestToken) return;
+        retimePending = false;
+        retimeStatus.textContent = `已拒绝整次校正：${error.message} 原字幕保持不变，不会裁剪、延长或丢弃字幕。`;
+        retimeStatus.classList.add('error');
+        updateExportControls();
+        updatePreview();
+        return;
+      }
+      if (requestToken !== retimeRequestToken) return;
+      if (sourceSnapshot !== JSON.stringify(segments)) {
+        updateRetimingPreview();
+        return;
+      }
+      retimePending = false;
+      const mapped = result.segments.map(cue => ({
+        ...cue,
+        start: roundedRetimingValue(cue.start),
+        end: roundedRetimingValue(cue.end)
+      }));
+      const scale = result.scale;
       retimePreview = {
-        segments: mapped.filter(Boolean),
-        sourceIndices: mapped.flatMap((cue, index) => cue ? [index] : [])
+        segments: mapped,
+        sourceIndices: mapped.map((cue, index) => index),
+        sourceSnapshot
       };
+
+      const originalStart = Math.min(...segments.map(cue => Number(cue.start)));
+      const originalEnd = Math.max(...segments.map(cue => Number(cue.end)));
+      const correctedStart = Math.min(...mapped.map(cue => cue.start));
+      const correctedEnd = Math.max(...mapped.map(cue => cue.end));
+      for (const text of [
+        `锚点 A（#${indexA + 1}）：原 ${retimingTime(sourceA)} 秒 → 目标 ${retimingTime(targetA)} 秒；实际命中 ${retimingTime(mapped[indexA].start)} 秒。`,
+        `锚点 B（#${indexB + 1}）：原 ${retimingTime(sourceB)} 秒 → 目标 ${retimingTime(targetB)} 秒；实际命中 ${retimingTime(mapped[indexB].start)} 秒。`,
+        `全轨范围：${retimingTime(originalStart)}–${retimingTime(originalEnd)} 秒 → ${retimingTime(correctedStart)}–${retimingTime(correctedEnd)} 秒；整体时长：${retimingTime(originalEnd - originalStart)} 秒 → ${retimingTime(correctedEnd - correctedStart)} 秒。`
+      ]) {
+        const paragraph = document.createElement('p');
+        paragraph.textContent = text;
+        retimeSummary.append(paragraph);
+      }
+      retimeSummary.hidden = false;
 
       const table = document.createElement('table');
       const head = document.createElement('thead');
@@ -3732,14 +3803,13 @@
         const corrected = mapped[index];
         const values = [
           `#${index + 1}`,
-          `${Number(cue.start).toFixed(2)}–${Number(cue.end).toFixed(2)} 秒`,
-          corrected ? `${corrected.start.toFixed(2)}–${corrected.end.toFixed(2)} 秒` : '移除',
+          `${retimingTime(cue.start, 2)}–${retimingTime(cue.end, 2)} 秒`,
+          `${retimingTime(corrected.start, 2)}–${retimingTime(corrected.end, 2)} 秒`,
           String(cue.text)
         ];
-        values.forEach((value, cellIndex) => {
+        values.forEach(value => {
           const cell = document.createElement('td');
           cell.textContent = value;
-          if (cellIndex === 2 && !corrected) cell.className = 'retime-removed';
           row.append(cell);
         });
         body.append(row);
@@ -3747,9 +3817,10 @@
       table.append(head, body);
       retimeComparison.append(table);
       retimeComparison.hidden = false;
-      retimeStatus.textContent = `预览已就绪：全轨线性倍率 ${scale.toFixed(4)}，共保留 ${retimePreview.segments.length} 条字幕。确认前不会修改原字幕。`;
+      retimeStatus.textContent = `预览已就绪：全轨线性倍率 ${scale.toFixed(4)}，全部 ${retimePreview.segments.length} 条字幕均通过校验。确认前不会修改原字幕。`;
       retimeApplyButton.disabled = retimePreview.segments.length === 0;
       updateExportControls();
+      updatePreview();
     }
 
     retimeCueA.addEventListener('change', updateRetimingPreview);
@@ -3766,6 +3837,10 @@
     });
     retimeApplyButton.addEventListener('click', () => {
       if (!retimePreview) return;
+      if (retimePreview.sourceSnapshot !== JSON.stringify(segments)) {
+        updateRetimingPreview();
+        return;
+      }
       retimeUndoSegments = segments.map(cue => ({ ...cue }));
       segments = retimePreview.segments;
       clearQualityReport('primary');
@@ -3856,7 +3931,7 @@
       const hasSubtitles = cueState.cues.length > 0;
       updateOffsetStatus(cueState);
       renderOffsetComparison(sourceCues, cueState);
-      const previewPending = Boolean(retimePreview);
+      const previewPending = Boolean(retimePreview) || retimePending;
       const bilingualBlocked = bilingualExportBlocked();
       exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending || bilingualBlocked;
       replaceExportButton.disabled = exportSrtButton.disabled;

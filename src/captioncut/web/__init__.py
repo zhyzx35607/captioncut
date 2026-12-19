@@ -67,6 +67,7 @@ from ..subtitles import (
 from ..subtitles.excerpt import excerpt_cues, parse_excerpt_time
 from ..subtitles.split import split_cues_by_count
 from ..transcript_montage import MontageError, export_montage
+from ..two_point_retiming import TwoPointMapping, apply_two_point_retiming
 from ..vertical_reframe import (
     ASPECT_RATIOS,
     calculate_reframe,
@@ -1033,6 +1034,29 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         "format": selected_format,
                         "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
                         "quality": {"issue_count": len(quality_issues), "issues": quality_issues},
+                    })
+                    return
+
+                if parsed.path == "/api/subtitles/two-point-retiming":
+                    data = self._body_json()
+                    cues = [SubtitleCue(**cue) for cue in _project_segments(data.get("segments", []))]
+                    if not cues:
+                        raise ValueError("请先导入需要校正的字幕")
+                    anchors = [
+                        _seconds(data.get(key), label)
+                        for key, label in (
+                            ("source_a", "开头对白原时间"),
+                            ("target_a", "开头对白实际时间"),
+                            ("source_b", "结尾对白原时间"),
+                            ("target_b", "结尾对白实际时间"),
+                        )
+                    ]
+                    if any(value is None for value in anchors):
+                        raise ValueError("请填写两个对白对齐点的原时间与实际时间")
+                    corrected = apply_two_point_retiming(cues, *anchors)
+                    self._json({
+                        "segments": [asdict(cue) for cue in corrected],
+                        "scale": TwoPointMapping(*anchors).scale,
                     })
                     return
 

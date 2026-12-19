@@ -76,9 +76,14 @@ def test_equal_anchor_offsets_match_legacy_shift_cues(offset):
         SubtitleCue(2, 3, "第二条"),
     ]
 
-    retimed = apply_two_point_retiming(source, 1, 1 + offset, 4, 4 + offset)
+    if offset < 0:
+        with pytest.raises(ValueError, match="第 1 条字幕.*开始时间不能小于 0"):
+            apply_two_point_retiming(source, 1, 1 + offset, 4, 4 + offset)
+        source = source[1:]
 
-    assert retimed == shift_cues(source, offset)
+    assert apply_two_point_retiming(source, 1, 1 + offset, 4, 4 + offset) == shift_cues(
+        source, offset
+    )
 
 
 def test_two_anchor_retiming_counts_negative_starts_and_drops_fully_pre_zero_cues():
@@ -88,14 +93,14 @@ def test_two_anchor_retiming_counts_negative_starts_and_drops_fully_pre_zero_cue
         SubtitleCue(2, 3, "零点之后"),
     ]
 
-    result = apply_two_point_retiming(source, 1, 0, 3, 2)
+    original = list(source)
 
-    assert len(result) == 2
-    assert sum(cue.start < 0 for cue in result) == 1
-    assert result == [
-        SubtitleCue(-0.5, 0.5, "跨过零点"),
-        SubtitleCue(1, 2, "零点之后"),
-    ]
+    with pytest.raises(ValueError, match="第 1 条字幕.*开始时间不能小于 0"):
+        apply_two_point_retiming(source, 1, 0, 3, 2)
+    with pytest.raises(ValueError, match="第 1 条字幕.*开始时间不能小于 0"):
+        apply_two_point_retiming(source[1:], 1, 0, 3, 2)
+
+    assert source == original
 
 
 @pytest.mark.parametrize(
@@ -122,11 +127,12 @@ def test_retiming_preserves_crossing_zero_and_drops_cues_ending_at_zero():
         SubtitleCue(2, 3, "起点恰好为零"),
     ]
 
-    result = apply_two_point_retiming(source, 2, 0, 12, 10)
+    for start_index in range(3):
+        with pytest.raises(ValueError, match="第 1 条字幕.*开始时间不能小于 0"):
+            apply_two_point_retiming(source[start_index:], 2, 0, 12, 10)
 
-    assert result == [
-        SubtitleCue(-0.5, 0.5, "跨过零点"),
-        SubtitleCue(0, 1, "起点恰好为零"),
+    assert apply_two_point_retiming(source[3:], 2, 0, 12, 10) == [
+        SubtitleCue(0, 1, "起点恰好为零")
     ]
 
 
@@ -138,9 +144,82 @@ def test_retimed_srt_export_trims_crossing_zero_and_drops_pre_zero_cues(tmp_path
     ]
     output = tmp_path / "校正后.srt"
 
-    write_retimed_srt(source, output, 2, 0, 12, 10)
+    with pytest.raises(ValueError, match="第 1 条字幕.*开始时间不能小于 0"):
+        write_retimed_srt(source, output, 2, 0, 12, 10)
 
-    assert output.read_text(encoding="utf-8") == (
-        "1\n00:00:00,000 --> 00:00:00,500\n跨过零点\n\n"
-        "2\n00:00:00,000 --> 00:00:01,000\n从零点开始\n"
-    )
+    assert not output.exists()
+
+
+def test_retiming_reports_the_index_of_a_later_negative_cue_without_overwriting(tmp_path):
+    source = [SubtitleCue(3, 4, "有效字幕"), SubtitleCue(1.5, 2.5, "跨过零点")]
+    original = list(source)
+    output = tmp_path / "原有字幕.srt"
+    output.write_text("保留原有文件", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="第 2 条字幕.*开始时间不能小于 0"):
+        write_retimed_srt(source, output, 2, 0, 12, 10)
+
+    assert output.read_text(encoding="utf-8") == "保留原有文件"
+    assert source == original
+
+
+@pytest.mark.parametrize("cue_start, cue_end", [(1e308, 1.1e308), (1, 1e308)])
+def test_retiming_rejects_nonfinite_mapped_intervals_with_cue_index(cue_start, cue_end):
+    source = [SubtitleCue(0, 1, "有效字幕"), SubtitleCue(cue_start, cue_end, "时间溢出")]
+
+    with pytest.raises(ValueError, match="第 2 条字幕.*有限数值"):
+        apply_two_point_retiming(source, 0, 0, 1, 2)
+
+
+@pytest.mark.parametrize("invalid_time", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("field", ["start", "end"])
+def test_retiming_reports_nonfinite_source_times_with_cue_index(invalid_time, field):
+    cue = SubtitleCue(1, 2, "损坏的时间")
+    setattr(cue, field, invalid_time)
+
+    with pytest.raises(ValueError, match="第 1 条字幕.*有限数值"):
+        apply_two_point_retiming([cue], 0, 0, 1, 1)
+
+
+def test_retiming_rejects_intervals_collapsed_by_floating_point_mapping():
+    source = [SubtitleCue(0, 0.1, "浮点精度不足")]
+
+    with pytest.raises(ValueError, match="第 1 条字幕.*结束时间必须大于开始时间"):
+        apply_two_point_retiming(source, 0, 1e16, 1, 1e16 + 2)
+
+
+@pytest.mark.parametrize("cue_start, cue_end", [(2, 2.001), (3.9984, 4.0016)])
+def test_retiming_rejects_millisecond_collapsed_intervals_before_export(
+    tmp_path, cue_start, cue_end
+):
+    source = [SubtitleCue(0, 1, "有效字幕"), SubtitleCue(cue_start, cue_end, "毫秒内坍缩")]
+    output = tmp_path / "不应输出.srt"
+
+    with pytest.raises(ValueError, match="第 2 条字幕.*毫秒精度.*结束时间必须大于开始时间"):
+        apply_two_point_retiming(source, 0, 0, 4, 1)
+    with pytest.raises(ValueError, match="第 2 条字幕.*毫秒精度.*结束时间必须大于开始时间"):
+        write_retimed_srt(source, output, 0, 0, 4, 1)
+
+    assert not output.exists()
+
+
+def test_retiming_reports_srt_millisecond_overflow_with_cue_index():
+    source = [SubtitleCue(1e306, 2e306, "毫秒转换溢出")]
+
+    with pytest.raises(ValueError, match="第 1 条字幕.*SRT 毫秒时间范围"):
+        apply_two_point_retiming(source, 0, 0, 1, 1)
+
+
+def test_retiming_preserves_every_valid_cue_and_uses_existing_srt_rounding(tmp_path):
+    source = [SubtitleCue(0.0004, 0.0006, "跨毫秒边界"), SubtitleCue(1, 2, "正常字幕")]
+    output = tmp_path / "有效校正.srt"
+
+    result = apply_two_point_retiming(iter(source), 0, 0, 1, 1)
+    write_retimed_srt(source, output, 0, 0, 1, 1)
+
+    assert result == source
+    assert all(adjusted is not original for adjusted, original in zip(result, source))
+    assert read_srt(output) == [
+        SubtitleCue(0, 0.001, "跨毫秒边界"),
+        SubtitleCue(1, 2, "正常字幕"),
+    ]
