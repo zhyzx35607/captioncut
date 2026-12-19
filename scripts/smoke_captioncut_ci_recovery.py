@@ -133,6 +133,8 @@ def main() -> int:
             actual_srt == EXPECTED_SRT,
             f"导出的 SRT 正文或时间戳不符合预期。\n预期：\n{EXPECTED_SRT}\n实际：\n{actual_srt}",
         )
+        print("正式 CLI 导出的 SRT：")
+        print(actual_srt, end="" if actual_srt.endswith("\n") else "\n")
         print("SRT 验证通过：两条字幕正文正确，时间戳已按 0.25 秒偏移。")
 
         probe_result = run(
