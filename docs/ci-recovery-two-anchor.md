@@ -30,6 +30,18 @@ uv run bash scripts/smoke_calibration_recovery.sh
 
 该实跑的浏览器 console、page 和 HTTP 错误均为空；SRT 与 VTT 下载内容均与下载接口一致，三种读取结果的时间戳一致。可复核的完整逐条机器结果、下载文件、CLI 输出及浏览器截图由 `scripts/smoke_calibration_recovery.sh` 在 `CAPTIONCUT_SMOKE_ARTIFACT_DIR` 指定目录写出；报告文件名为 `calibration-verification.json`。
 
+### 最终证据文件与 SHA
+
+复审时应检查同一证据目录中的以下文件，而不是旧版的 `calibration-preview.png`：
+
+- `playwright-download-smoke.log`：Playwright 下载冒烟的完整 stdout/stderr，以及脚本打印的 CLI、预览、播放、SRT/VTT 回读和浏览器健康结果。
+- `cli-retime.log`：实际 `python -m captioncut retime` 命令、完整 stdout、完整 stderr 和退出码。
+- `calibration-before.png`、`calibration-after.png`：网页应用校准前后的同一编辑器区域截图。
+- `calibration-verification.json`：逐条时间戳、下载接口字节比对、浏览器错误列表、上述文件名和 `head_sha_at_smoke`。
+- `命令行双锚点校正.srt`、下载得到的 SRT/VTT、`server.log` 和 `exit-code.txt`：用于独立回读和确认脚本退出状态。
+
+报告中的 `head_sha_at_smoke` 是脚本启动时在源代码仓库执行 `git rev-parse HEAD` 得到的真实 SHA；它不是手工填写的占位符。若先在源代码提交上实跑，再把日志、截图和 JSON 作为证据提交，随后增加证据文件会产生一个新的最终提交 SHA，这是 Git 的正常行为。复审时应同时记录 `head_sha_at_smoke`（证明冒烟所用源代码）和最终提交 SHA（证明提交内容）；两者不同不能把冒烟结果冒称为最终提交的 CI 结果。需要验证最终提交本身时，可在最终提交上再次运行同一命令，并将 `CAPTIONCUT_SMOKE_ARTIFACT_DIR` 指向仓库外临时目录。
+
 ## 验收边界
 
 只有在完整原日志可取得、根因修复已实现，并且最终提交对应的工作流检查通过后，才能宣称原 CI 故障已修复。当前本地端到端成功仅证明本轮样例路径可运行，不替代原失败复现、完整工作流或最终提交的 CI 结果。
