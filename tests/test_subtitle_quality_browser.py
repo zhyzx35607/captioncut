@@ -17,8 +17,9 @@ def test_web_subtitle_quality_report_locates_rows_without_editing_source(tmp_pat
     source_subtitle = tmp_path / "质量检查.srt"
     original_subtitle = (
         "1\n00:00:00,000 --> 00:00:00,500\n开场\n\n"
-        "2\n00:00:04,000 --> 00:00:04,200\n这条字幕速度超快内容文本\n\n"
-        "3\n00:00:04,100 --> 00:00:05,000\n重叠字幕\n"
+        "2\n00:00:02,000 --> 00:00:02,200\n这条字幕速度超快内容文本\n\n"
+        "3\n00:00:02,100 --> 00:00:02,900\n重叠字幕\n\n"
+        "4\n00:00:01,900 --> 00:00:02,000\n倒退\n"
     ).encode("utf-8")
     source_subtitle.write_bytes(original_subtitle)
     source_digest = hashlib.sha256(original_subtitle).hexdigest()
@@ -94,20 +95,36 @@ def test_web_subtitle_quality_report_locates_rows_without_editing_source(tmp_pat
                 assert page.locator(
                     "#primaryQualityReport .quality-issue strong"
                 ).all_text_contents() == [
-                    "阅读速度 · 第 2 条 · 4.00–4.20 秒",
-                    "字幕空档 · 第 2 条 · 4.00–4.20 秒",
-                    "字幕重叠 · 第 3 条 · 4.10–5.00 秒",
+                    "字幕时间顺序倒退 · 第 4 条 · 1.90–2.00 秒",
+                    "阅读速度 · 第 2 条 · 2.00–2.20 秒",
+                    "字幕重叠 · 第 3 条 · 2.10–2.90 秒",
+                ]
+                assert [
+                    text.split("；", maxsplit=1)[0]
+                    for text in page.locator(
+                        "#primaryQualityReport .quality-issue span"
+                    ).all_text_contents()
+                ] == [
+                    "问题区间：1.90–2.00 秒",
+                    "问题区间：2.00–2.20 秒",
+                    "问题区间：2.10–2.20 秒",
                 ]
 
-                page.locator("#primaryQualityReport .quality-issue").nth(1).click()
+                page.locator("#primaryQualityReport .quality-issue").nth(0).click()
                 page.wait_for_function(
-                    "() => document.querySelector('.segment[data-index=\"0\"]').classList.contains('is-quality-highlight') "
-                    "&& document.querySelector('.segment[data-index=\"1\"]').classList.contains('is-quality-highlight') "
-                    "&& Math.abs(document.querySelector('#video').currentTime - 0.5) < 0.05"
+                    "() => document.querySelector('.segment[data-index=\"2\"]').classList.contains('is-quality-highlight') "
+                    "&& document.querySelector('.segment[data-index=\"3\"]').classList.contains('is-quality-highlight') "
+                    "&& Math.abs(document.querySelector('#video').currentTime - 1.9) < 0.05"
+                )
+                page.locator("#primaryQualityReport .quality-issue").nth(2).click()
+                page.wait_for_function(
+                    "() => document.querySelector('.segment[data-index=\"1\"]').classList.contains('is-quality-highlight') "
+                    "&& document.querySelector('.segment[data-index=\"2\"]').classList.contains('is-quality-highlight') "
+                    "&& Math.abs(document.querySelector('#video').currentTime - 2.1) < 0.05"
                 )
                 assert page.locator("#segments .segment textarea").evaluate_all(
                     "inputs => inputs.map(input => input.value)"
-                ) == ["开场", "这条字幕速度超快内容文本", "重叠字幕"]
+                ) == ["开场", "这条字幕速度超快内容文本", "重叠字幕", "倒退"]
             finally:
                 browser.close()
 

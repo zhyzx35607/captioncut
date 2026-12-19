@@ -165,6 +165,37 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
         )
         assert subtitles["format"] == "srt"
         assert subtitles["segments"] == [{"start": 0.25, "end": 1.75, "text": "HTTP subtitle"}]
+        quality_subtitles = upload(
+            "/api/subtitles/import",
+            "quality.srt",
+            "application/x-subrip",
+            (
+                "1\n00:00:00,000 --> 00:00:00,500\n开场\n\n"
+                "2\n00:00:04,000 --> 00:00:04,200\n这条字幕速度超快内容文本\n\n"
+                "3\n00:00:04,100 --> 00:00:05,000\n重叠字幕\n\n"
+                "4\n00:00:03,900 --> 00:00:04,000\n倒退\n"
+            ).encode("utf-8"),
+        )
+        assert quality_subtitles["quality"]["issue_count"] == 4
+        assert [issue["kind"] for issue in quality_subtitles["quality"]["issues"]] == [
+            "out_of_order",
+            "gap",
+            "reading_speed",
+            "overlap",
+        ]
+        assert [
+            (issue["start"], issue["end"])
+            for issue in quality_subtitles["quality"]["issues"]
+        ] == [(3.9, 4.0), (0.5, 3.9), (4.0, 4.2), (4.1, 4.2)]
+        order_issue = quality_subtitles["quality"]["issues"][0]
+        assert (
+            order_issue["cue_index"],
+            order_issue["related_cue_index"],
+            order_issue["cue_start"],
+            order_issue["cue_end"],
+            order_issue["related_cue_start"],
+            order_issue["related_cue_end"],
+        ) == (4, 3, 3.9, 4.0, 4.1, 5.0)
         webvtt_subtitles = upload(
             "/api/subtitles/import",
             "captions.vtt",

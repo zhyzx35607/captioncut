@@ -132,23 +132,36 @@ python scripts/smoke_ass_style_export.py
 
 ## 字幕质量检查
 
-使用 `lint --quality` 检查 SRT 或 WebVTT。此模式只读取输入文件，不会改写字幕；默认报告超过 3 秒的字幕空档、时间重叠，以及超过每秒 20 个字符的阅读速度，并显示相关字幕序号和时间范围：
+使用 `lint --quality` 检查 SRT 或 WebVTT。此模式只读取输入文件，不会改写字幕；默认报告字幕时间顺序倒退、超过 3 秒的字幕空档、时间重叠，以及超过每秒 20 个字符的阅读速度，并显示相关字幕序号和时间范围：
 
 ```bash
 captioncut lint examples/sample.srt --quality
 ```
 
-也可运行冒烟脚本验证命令能够定位断档、重叠和过快阅读，并确认源字幕字节保持不变。脚本在系统临时目录中生成输入文件，不会在仓库留下临时产物：
+要保存问题清单，可用 `--output` 指定文件；支持 Markdown（默认）和 JSON：
+
+```bash
+captioncut lint examples/sample.srt --quality --output quality-report.md
+captioncut lint examples/sample.srt --quality --format json --output quality-report.json
+```
+
+也可运行冒烟脚本验证正式 CLI 能定位顺序异常、长空档、重叠和过快阅读，并确认源字幕字节保持不变。脚本在系统临时目录中生成输入文件，不会在仓库留下临时产物：
 
 ```bash
 python scripts/smoke_subtitle_quality_report.py
 ```
 
-需要核对字幕与视频的时间轴时，可使用 `--timeline` 检查条目时间倒序、时间重叠，以及超出指定视频时长的字幕。输入支持 SRT 和 WebVTT（VTT）；`--media-duration` 以秒指定视频时长。报告会列出字幕时间行的源文件行号、条目序号、问题类别和时间范围，方便直接定位；检查只读取源字幕，不会改写原文件。报告可导出为 JSON 或 Markdown：
+`--quality` 与 `--timeline` 是两种互斥的检查模式。需要检查字幕开始时间顺序、时间重叠，或字幕是否超出视频时长时，使用 `--timeline`；输入支持 SRT 和 WebVTT（VTT）。可选参数 `--media-duration` 以秒指定视频时长。检查只读取源字幕，不会改写字幕；默认将 Markdown 报告输出到终端。报告包含字幕时间行的源文件行号、条目序号、问题类别和时间范围。
 
 ```bash
-captioncut lint 字幕文件 --timeline --media-duration 60 --format markdown --output 问题清单.md
-captioncut lint 字幕文件 --timeline --media-duration 60 --format json --output 问题清单.json
+captioncut lint examples/sample.srt --timeline --media-duration 7
+```
+
+示例将视频时长设为 7 秒；检查自己的字幕时，请将其替换为实际视频时长。若需保存报告而非只显示在终端，可用 `--output` 指定文件，并用 `--format` 选择 Markdown（默认）或 JSON：
+
+```bash
+captioncut lint examples/sample.srt --timeline --media-duration 7 --format markdown --output timeline-report.md
+captioncut lint examples/sample.srt --timeline --media-duration 7 --format json --output timeline-report.json
 ```
 
 ## 平移字幕时间轴

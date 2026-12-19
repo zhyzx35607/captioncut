@@ -15,7 +15,7 @@ class _Cue(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class QualityIssue:
-    kind: Literal["gap", "overlap", "reading_speed"]
+    kind: Literal["gap", "overlap", "out_of_order", "reading_speed"]
     cue_index: int
     related_cue_index: int | None
     start: float
@@ -70,6 +70,26 @@ def check_subtitle_quality(
         key=lambda item: (item[2], item[3], item[0]),
     )
     issues: list[QualityIssue] = []
+    for previous, current in zip(indexed_cues, indexed_cues[1:]):
+        previous_index, _, previous_start, _ = previous
+        cue_index, _, cue_start, cue_end = current
+        if cue_start < previous_start:
+            issues.append(
+                QualityIssue(
+                    kind="out_of_order",
+                    cue_index=cue_index,
+                    related_cue_index=previous_index,
+                    start=cue_start,
+                    end=cue_end,
+                    value=previous_start - cue_start,
+                    threshold=0.0,
+                    message=(
+                        f"第 {cue_index} 条字幕开始时间早于第 {previous_index} 条，"
+                        "输入顺序倒退。"
+                    ),
+                )
+            )
+
     active_cues: dict[int, tuple[float, float]] = {}
     active_ends: list[tuple[float, int]] = []
     furthest_end: float | None = None

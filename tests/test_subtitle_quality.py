@@ -26,14 +26,17 @@ def test_quality_issues_report_types_and_original_cue_indexes_without_mutating_i
     assert [
         (issue.kind, issue.cue_index, issue.related_cue_index) for issue in issues
     ] == [
+        ("out_of_order", 2, 1),
         ("reading_speed", 3, None),
         ("overlap", 3, 2),
         ("gap", 1, 3),
     ]
-    assert issues[0].value == pytest.approx(22)
-    assert issues[0].threshold == 20
-    assert (issues[1].start, issues[1].end, issues[1].value) == (0.5, 1, 0.5)
-    assert (issues[2].start, issues[2].end, issues[2].value) == (1, 10, 9)
+    assert (issues[0].start, issues[0].end, issues[0].value) == (0, 1, 10)
+    assert issues[0].threshold == 0
+    assert issues[1].value == pytest.approx(22)
+    assert issues[1].threshold == 20
+    assert (issues[2].start, issues[2].end, issues[2].value) == (0.5, 1, 0.5)
+    assert (issues[3].start, issues[3].end, issues[3].value) == (1, 10, 9)
     assert [(cue.start, cue.end, cue.text) for cue in cues] == original
     assert all(cue is original for cue, original in zip(cues, original_order))
 
@@ -65,6 +68,30 @@ def test_nested_cues_use_the_furthest_end_for_real_gaps():
         (issue.cue_index, issue.related_cue_index, issue.start, issue.end, issue.value)
         for issue in gaps
     ] == [(4, 1, 20, 22, 2)]
+
+
+def test_quality_reports_input_order_descents_with_original_indexes_and_cue_range():
+    cues = [
+        SubtitleCue(8, 9, "first"),
+        SubtitleCue(2, 4, "earlier"),
+        SubtitleCue(3, 5, "chronological next"),
+        SubtitleCue(1, 2, "earlier still"),
+    ]
+
+    issues = [
+        issue for issue in check_subtitle_quality(cues) if issue.kind == "out_of_order"
+    ]
+
+    assert [
+        (
+            issue.cue_index,
+            issue.related_cue_index,
+            issue.start,
+            issue.end,
+            issue.value,
+        )
+        for issue in issues
+    ] == [(2, 1, 2, 4, 6), (4, 3, 1, 2, 2)]
 
 
 def test_zero_duration_cue_is_rejected_before_reading_speed_calculation():
