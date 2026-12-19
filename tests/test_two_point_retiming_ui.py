@@ -30,6 +30,7 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
         capture_output=True,
         text=True,
     )
+    source_cues = read_srt(tmp_path / "人为漂移字幕.srt")
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -77,6 +78,16 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                 page.locator("#retimeTargetA").fill("3")
                 page.locator("#retimeTargetB").fill("15")
 
+                def editor_cues():
+                    return [
+                        (
+                            float(row.locator("input[type='number']").nth(0).input_value()),
+                            float(row.locator("input[type='number']").nth(1).input_value()),
+                            row.locator("textarea").input_value(),
+                        )
+                        for row in page.locator("#segments .segment").all()
+                    ]
+
                 comparison = page.locator("#retimeComparison")
                 page.wait_for_function(
                     "() => !document.querySelector('#retimeComparison').hidden "
@@ -85,9 +96,66 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                 comparison_text = comparison.inner_text()
                 assert "航线尽头出现新的光点。" in comparison_text
                 assert "7.00" in comparison_text and "9.00" in comparison_text
+                summary = page.locator("#retimeSummary")
+                assert not summary.is_hidden()
+                summary_text = summary.inner_text()
+                assert "锚点 A（#2）：原 2.000 秒 → 目标 3.000 秒；实际命中 3.000 秒。" in summary_text
+                assert "锚点 B（#6）：原 12.000 秒 → 目标 15.000 秒；实际命中 15.000 秒。" in summary_text
+                assert "全轨范围：0.500–17.000 秒 → 1.200–21.000 秒；整体时长：16.500 秒 → 19.800 秒。" in summary_text
+                assert editor_cues() == [(cue.start, cue.end, cue.text) for cue in source_cues]
                 assert page.locator("#retimeApply").is_enabled()
                 assert page.locator("#exportSrt").is_disabled()
                 assert page.locator("#exportVideo").is_disabled()
+
+                page.locator("#retimeTargetB").fill("3")
+                assert "时间递增" in page.locator("#retimeStatus").inner_text()
+                assert page.locator("#retimeApply").is_disabled()
+                assert page.locator("#retimeComparison").is_hidden()
+
+                page.locator("#retimeTargetB").fill("15")
+                page.wait_for_function(
+                    "() => !document.querySelector('#retimeComparison').hidden "
+                    "&& !document.querySelector('#retimeApply').disabled"
+                )
+                page.locator("#retimeTargetA").fill("0")
+                page.wait_for_function(
+                    "() => document.querySelector('#retimeStatus').textContent.includes('已拒绝整次校正')"
+                )
+                assert "开始时间不能小于 0" in page.locator("#retimeStatus").inner_text()
+                assert page.locator("#retimeComparison").is_hidden()
+                assert summary.is_hidden()
+                assert page.locator("#retimeApply").is_disabled()
+                assert editor_cues() == [(cue.start, cue.end, cue.text) for cue in source_cues]
+
+                page.locator("#retimeTargetA").fill("3")
+                page.wait_for_function(
+                    "() => !document.querySelector('#retimeComparison').hidden "
+                    "&& !document.querySelector('#retimeApply').disabled"
+                )
+                first_cue_end = page.locator("#segments .segment").first.locator(
+                    "input[type='number']"
+                ).nth(1)
+                first_cue_end.fill("0.5001")
+                page.locator("#retimeApply").click()
+                page.wait_for_function(
+                    "() => document.querySelector('#retimeStatus').textContent.includes('毫秒精度')"
+                )
+                assert page.locator("#retimeComparison").is_hidden()
+                assert page.locator("#retimeApply").is_disabled()
+                expected_after_invalid_collapse = [
+                    (cue.start, 0.5001, cue.text) if index == 0 else (cue.start, cue.end, cue.text)
+                    for index, cue in enumerate(source_cues)
+                ]
+                assert editor_cues() == expected_after_invalid_collapse
+
+                first_cue_end.fill(str(source_cues[0].end))
+                page.locator("#retimeTargetA").fill("3.01")
+                page.locator("#retimeTargetA").fill("3")
+                page.wait_for_function(
+                    "() => !document.querySelector('#retimeComparison').hidden "
+                    "&& !document.querySelector('#retimeApply').disabled"
+                )
+                assert editor_cues() == [(cue.start, cue.end, cue.text) for cue in source_cues]
 
                 # The editor's one video player renders the retimed cue at 9 seconds.
                 video_url = page.locator("#video").get_attribute("src")

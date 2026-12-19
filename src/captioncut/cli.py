@@ -56,7 +56,7 @@ from .subtitles import (
 )
 from .subtitles.excerpt import excerpt_cues, parse_excerpt_time
 from .subtitles.split import split_cues_by_count
-from .two_point_retiming import apply_two_point_retiming
+from .two_point_retiming import TwoPointMapping, apply_two_point_retiming
 from .vertical_reframe import export_reframe
 from .video.render import VideoError, ffprobe_duration, preview_video, render_video
 
@@ -644,21 +644,50 @@ def _serve(args: argparse.Namespace) -> int:
 
 
 def _retime(args: argparse.Namespace) -> int:
-    """按两处对白对齐点调整字幕时间，并写入新的 SRT 或 VTT 文件。"""
+    """按双锚点线性校准字幕时间，并预览或导出新的 SRT 或 VTT 文件。"""
 
     subtitles = Path(args.subtitles).expanduser()
-    output = Path(args.output).expanduser()
-    if subtitles.resolve() == output.resolve():
+    output = Path(args.output).expanduser() if args.output else None
+    if args.preview_only and output is not None:
+        raise ValueError("--preview-only 不能与 -o/--output 同时使用。")
+    if not args.preview_only and output is None:
+        raise ValueError("导出字幕时必须指定 -o/--output；仅预览请使用 --preview-only。")
+    if output is not None and _paths_identify_same_file(subtitles, output):
         raise ValueError("字幕输出路径不能覆盖导入的原字幕文件。")
 
+    mapping = TwoPointMapping(args.source_a, args.target_a, args.source_b, args.target_b)
+    original_cues = _read_subtitles(subtitles)
     cues = apply_two_point_retiming(
-        _read_subtitles(subtitles),
-        args.source_a,
-        args.target_a,
-        args.source_b,
-        args.target_b,
+        original_cues,
+        mapping.source_a,
+        mapping.target_a,
+        mapping.source_b,
+        mapping.target_b,
     )
+    source_start = min(cue.start for cue in original_cues)
+    source_end = max(cue.end for cue in original_cues)
+    target_start = min(cue.start for cue in cues)
+    target_end = max(cue.end for cue in cues)
+    summary = "\n".join(
+        (
+            f"锚点 A（原字幕 → 视频）：{mapping.source_a:.3f} 秒 → "
+            f"{mapping.map_time(mapping.source_a):.3f} 秒",
+            f"锚点 B（原字幕 → 视频）：{mapping.source_b:.3f} 秒 → "
+            f"{mapping.map_time(mapping.source_b):.3f} 秒",
+            f"整轨跨度：{source_start:.3f}–{source_end:.3f} 秒"
+            f"（{source_end - source_start:.3f} 秒） → "
+            f"{target_start:.3f}–{target_end:.3f} 秒"
+            f"（{target_end - target_start:.3f} 秒）",
+        )
+    )
+    if args.preview_only:
+        print(summary)
+        print("仅预览，未写入输出文件。")
+        return 0
+
+    assert output is not None
     _write_subtitles(cues, output)
+    print(summary)
     print(f"调整后的字幕已导出：{output}")
     return 0
 
@@ -1781,16 +1810,42 @@ def build_parser() -> argparse.ArgumentParser:
 
     retime = commands.add_parser(
         "retime",
-        help="用两处对白对齐点修正字幕时间并导出新 SRT 或 VTT",
-        description="按原字幕与视频中的两处对应时间线性调整字幕，不覆盖导入文件。",
-        epilog="整体偏移时，可将两处对白分别设为相同的偏移量。",
+        add_help=False,
+        help="用双锚点校准整轨字幕时间，可预览或导出 SRT/VTT",
+        description=(
+            "按原字幕与视频中的两处对应时间进行双锚点线性校准，"
+            "同时修正整体偏移与时间漂移，并显示两锚点映射及整轨跨度变化；可先仅预览而不写入文件。"
+            "不覆盖导入的原字幕文件。"
+        ),
+        epilog=(
+            "全部时间单位为秒；原字幕锚点和视频锚点均须非负、有限且分别严格递增。\n"
+            "任何字幕校准后开始时间小于 0 或结束时间不大于开始时间等非法区间，均拒绝导出，不裁切或丢弃。\n"
+            "整体偏移时，可将两处对白分别设为相同的偏移量。\n"
+            "示例：原字幕 10/110 秒 → 视频 12/122 秒，整轨按 1.1 倍线性调整：\n"
+            "  captioncut retime captions.srt --source-a 10 --target-a 12 "
+            "--source-b 110 --target-b 122 -o calibrated.vtt\n"
+            "  captioncut retime captions.srt --source-a 10 --target-a 12 "
+            "--source-b 110 --target-b 122 --preview-only"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    retime._positionals.title = "位置参数"
+    retime._optionals.title = "选项"
+    retime.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
     retime.add_argument("subtitles", help="输入 SRT 或 VTT 字幕文件")
-    retime.add_argument("-o", "--output", required=True, help="调整后 SRT 或 VTT 文件的输出路径，由扩展名决定格式")
-    retime.add_argument("--source-a", type=float, required=True, help="第一处对白在原字幕中的时间（秒）")
-    retime.add_argument("--target-a", type=float, required=True, help="第一处对白在视频中的目标时间（秒）")
-    retime.add_argument("--source-b", type=float, required=True, help="第二处对白在原字幕中的时间（秒）")
-    retime.add_argument("--target-b", type=float, required=True, help="第二处对白在视频中的目标时间（秒）")
+    retime.add_argument(
+        "-o", "--output", metavar="字幕文件",
+        help="新 SRT 或 VTT 输出路径，按扩展名选择格式，不能覆盖原字幕；导出时必填",
+    )
+    retime.add_argument(
+        "--preview-only",
+        action="store_true",
+        help="只显示两锚点映射及整轨跨度，不写入输出文件（不能与 -o 同用）",
+    )
+    retime.add_argument("--source-a", type=float, required=True, metavar="秒", help="第一处对白在原字幕中的时间（秒）")
+    retime.add_argument("--target-a", type=float, required=True, metavar="秒", help="第一处对白在视频中的目标时间（秒）")
+    retime.add_argument("--source-b", type=float, required=True, metavar="秒", help="第二处对白在原字幕中的时间（秒），须大于 --source-a")
+    retime.add_argument("--target-b", type=float, required=True, metavar="秒", help="第二处对白在视频中的目标时间（秒），须大于 --target-a")
     retime.set_defaults(run=_retime)
 
     highlight_reel = commands.add_parser(

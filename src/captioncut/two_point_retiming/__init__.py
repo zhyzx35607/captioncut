@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..subtitles import SubtitleCue, write_srt
+from ..subtitles.srt import _seconds_to_milliseconds
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,17 +57,31 @@ def apply_two_point_retiming(
     """按两个对齐点调整字幕起止时间，返回新列表且不修改原字幕对象。
 
     当两个对齐点的偏移量相同时，线性倍率为 1，结果自然退化为整体平移。
-    完全落在 0 秒之前的字幕会被丢弃，跨过 0 秒的字幕保留负开始时间，
-    与 ``shift_cues`` 的内部时间处理一致。写入 SRT 时再从 0 秒开始。
+    每条字幕必须保留为非负、有限且毫秒精度下仍有正时长的区间，
+    否则报告字幕序号并拒绝整次校正，不裁剪、延长或丢弃字幕。
     """
 
     mapping = TwoPointMapping(source_a, target_a, source_b, target_b)
     adjusted: list[SubtitleCue] = []
-    for cue in cues:
-        start = mapping.map_time(cue.start)
-        end = mapping.map_time(cue.end)
-        if end <= 0:
-            continue
+    for index, cue in enumerate(cues, start=1):
+        try:
+            start = mapping.map_time(cue.start)
+            end = mapping.map_time(cue.end)
+        except (ValueError, OverflowError) as error:
+            raise ValueError(f"第 {index} 条字幕校正失败：{error}") from error
+        if not math.isfinite(start) or not math.isfinite(end):
+            raise ValueError(f"第 {index} 条字幕校正后时间必须是有限数值。")
+        if start < 0:
+            raise ValueError(f"第 {index} 条字幕校正后开始时间不能小于 0。")
+        if end <= start:
+            raise ValueError(f"第 {index} 条字幕校正后结束时间必须大于开始时间。")
+        try:
+            start_milliseconds = _seconds_to_milliseconds(start)
+            end_milliseconds = _seconds_to_milliseconds(end)
+        except (ValueError, OverflowError) as error:
+            raise ValueError(f"第 {index} 条字幕校正后时间超出 SRT 毫秒时间范围。") from error
+        if end_milliseconds <= start_milliseconds:
+            raise ValueError(f"第 {index} 条字幕校正后按毫秒精度取整时，结束时间必须大于开始时间。")
         adjusted.append(SubtitleCue(start, end, cue.text))
     return adjusted
 

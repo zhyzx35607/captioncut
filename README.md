@@ -440,7 +440,7 @@ captioncut serve
 - **CLI 正式入口：** `captioncut retime`。适合已知两处字幕原时间和视频实际时间的批处理。
 - **网页正式入口：** 先运行 `captioncut serve`，再打开网页中的“**双点校正字幕漂移**”面板。适合边看视频边取播放位置并检查整轨预览。
 
-两个锚点之间使用线性映射，锚点之外沿用同一映射外推。原字幕时间和目标视频时间都必须非负且严格递增；映射后开始时间小于 0 的字幕会从 0 秒开始，结束时间小于或等于 0 的字幕会被移除。**两个锚点的偏移相等时，双点校准等价于整体平移。** 如果只是固定时差，应继续使用原有整体偏移行为：CLI 的 `--offset` 和网页“整体偏移（秒）”都遵循“正数延后、负数提前”。例如：
+两个锚点之间使用线性映射，锚点之外沿用同一映射外推。原字幕锚点和目标视频时间都必须非负且严格递增。整条字幕轨都会应用相同的线性变换；若任何字幕会变成负起点、非正时长或毫秒精度下的零时长，整次校正会被拒绝，不裁剪、延长或丢弃字幕。**两个锚点的偏移相等时，双点校准等价于整体平移。** 如果只是固定时差，应继续使用原有整体偏移行为：CLI 的 `--offset` 和网页“整体偏移（秒）”都遵循“正数延后、负数提前”。例如：
 
 ```bash
 captioncut shift-subtitles examples/sample.srt /tmp/整体延后半秒.srt --offset 0.5
@@ -449,15 +449,37 @@ captioncut shift-subtitles examples/sample.srt /tmp/整体提前半秒.srt --off
 
 ### CLI 操作示例
 
-已知原字幕第 2 秒对应视频第 3 秒、原字幕第 12 秒对应视频第 15 秒时，运行：
+下面是可直接运行的完整 SRT 样例。字幕原开始时间为第 10 秒、第 60 秒和第 110 秒；分别将第 10 秒和第 110 秒的对白对齐到视频第 12 秒和第 122 秒，线性倍率为 1.1，中间对白会从第 60 秒调整到第 67 秒。先创建输入文件，再预览，最后导出到新的文件：
 
 ```bash
-captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
-  --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
-  --output /tmp/校准后的字幕.srt
+: "${TMPDIR:?请先设置 TMPDIR}"
+mkdir -p "$TMPDIR/captioncut-retime"
+cat > "$TMPDIR/captioncut-retime/source.srt" <<'EOF'
+1
+00:00:10,000 --> 00:00:11,000
+开头对白
+第一句保留多行。
+
+2
+00:01:00,000 --> 00:01:01,000
+中间对白
+时间会按同一比例调整。
+
+3
+00:01:50,000 --> 00:01:51,000
+结尾对白
+最后一句保持原文。
+EOF
+
+captioncut retime "$TMPDIR/captioncut-retime/source.srt" \
+  --source-a 10 --target-a 12 --source-b 110 --target-b 122 \
+  --preview-only
+captioncut retime "$TMPDIR/captioncut-retime/source.srt" \
+  --source-a 10 --target-a 12 --source-b 110 --target-b 122 \
+  --output "$TMPDIR/captioncut-retime/calibrated.srt"
 ```
 
-`retime` 可读取 SRT 或 WebVTT，输出格式由输出文件扩展名决定；输入与输出路径必须不同。下面是完整的 WebVTT 示例：
+预览会显示两处锚点映射和整轨跨度变化，但不写文件。导出的新文件中三条字幕开始时间分别为第 12 秒、第 67 秒和第 122 秒，中文和多行正文保持不变；原始 `source.srt` 不会被覆盖。`retime` 也可读取 SRT 或 WebVTT，输出格式由输出文件扩展名决定；输入与输出路径必须不同。下面示范将 SRT 转成 WebVTT 后校准：
 
 ```bash
 captioncut subtitle-convert examples/two_point_retiming/人为漂移字幕.srt \
@@ -493,11 +515,12 @@ captioncut serve --workspace "$WORK_DIR/workspace"
 9. 在导出区域选择 SRT 或 WebVTT，也可以导出视频；导入的原字幕文件不会被改写。
 10. 使用完毕后退出网页服务，并删除 `$WORK_DIR` 清理样片和工作区。
 
-安装开发依赖、FFmpeg 和 Playwright Chromium 后，可用同一份原创样例实跑 CLI 双锚点校正、网页预览与应用、SRT/VTT 下载，并回读全部字幕时间。完整冒烟输出会保存到 `playwright-download-smoke.log`，CLI 的完整 stdout/stderr/退出码保存到 `cli-retime.log`，校准前后截图分别保存为 `calibration-before.png` 和 `calibration-after.png`，逐条校验结果保存到 `calibration-verification.json`：
+安装开发依赖、FFmpeg 和 Playwright Chromium 后，可运行下面的回归与实跑冒烟命令。冒烟脚本会调用正式 CLI、启动本地网页并通过真实浏览器完成预览和下载；它会检查锚点、中间字幕比例、中文多行内容、源文件不变、网页下载与 CLI 输出一致，以及重复和倒序锚点的中文错误提示。日志、结果文件和浏览器截图保存在 `TMPDIR` 下的证据目录中：
 
 ```bash
 uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
-uv run bash scripts/smoke_calibration_recovery.sh
+PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" \
+  uv run python scripts/smoke_subtitle_two_anchor_sync.py
 ```
 
 ## 翻译字幕并预览双语效果
