@@ -63,6 +63,7 @@ from ..subtitles import (
     write_srt,
     write_vtt,
 )
+from ..subtitles.split import split_cues_by_count
 from ..transcript_montage import MontageError, export_montage
 from ..vertical_reframe import (
     ASPECT_RATIOS,
@@ -1030,6 +1031,41 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         "format": selected_format,
                         "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
                         "quality": {"issue_count": len(quality_issues), "issues": quality_issues},
+                    })
+                    return
+
+                if parsed.path == "/api/subtitles/split-by-count":
+                    data = self._body_json()
+                    cues = _segments(data.get("segments", []))
+                    if not cues:
+                        raise ValueError("当前主字幕没有可拆分的条目")
+                    cues_per_file = data.get("cues_per_file")
+                    if isinstance(cues_per_file, bool) or not isinstance(cues_per_file, int):
+                        raise ValueError("每份字幕条目数必须是正整数")
+                    if cues_per_file <= 0:
+                        raise ValueError("每份字幕条目数必须是正整数")
+                    source_name = _safe_filename(str(data.get("source_name") or "字幕.srt"), "字幕.srt")
+                    source_stem = Path(source_name).stem or "字幕"
+                    groups = split_cues_by_count(cues, cues_per_file)
+                    batch_id = secrets.token_hex(4)
+                    output_dir = projects / batch_id
+                    while output_dir.exists():
+                        batch_id = secrets.token_hex(4)
+                        output_dir = projects / batch_id
+                    output_dir.mkdir()
+                    files = []
+                    for index, group in enumerate(groups, 1):
+                        filename = _safe_filename(f"{source_stem}_分割_{index:03d}.srt")
+                        write_srt(group, output_dir / filename)
+                        files.append({
+                            "name": filename,
+                            "count": len(group),
+                            "url": f"/download/{quote(batch_id, safe='')}/{quote(filename, safe='')}",
+                        })
+                    self._json({
+                        "total_cues": len(cues),
+                        "cues_per_file": cues_per_file,
+                        "files": files,
                     })
                     return
 

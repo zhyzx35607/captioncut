@@ -28,6 +28,18 @@
     button:disabled { opacity:.5; cursor:not-allowed; }
     .status { min-height:24px; margin:11px 2px 13px; color:var(--muted); }
     .status.error { color:#b42318; }
+    .srt-split-workspace { margin-bottom:14px; }
+    .srt-split-content { display:grid; gap:10px; padding:12px 15px; }
+    .srt-split-content > p { margin:0; color:var(--muted); font-size:13px; }
+    .srt-split-controls { display:flex; flex-wrap:wrap; align-items:end; gap:10px; }
+    .srt-split-controls label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .srt-split-controls input[type=file] { max-width:min(360px,75vw); }
+    .srt-split-controls input[type=number] { width:150px; }
+    .srt-split-status { min-height:18px; margin:0; color:var(--muted); font-size:13px; }
+    .srt-split-status.error { color:#b42318; }
+    .srt-split-results { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
+    .srt-split-results li { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 10px; border-radius:7px; background:#f7faf8; font-size:13px; }
+    .srt-split-results a { color:var(--accent); font-weight:650; }
     .work { display:grid; grid-template-columns:minmax(300px,.9fr) minmax(440px,1.1fr); gap:16px; align-items:start; }
     .panel { min-width:0; overflow:hidden; background:white; border:1px solid var(--line); border-radius:12px; }
     .panel h2 { margin:0; padding:14px 16px; font-size:16px; border-bottom:1px solid var(--line); }
@@ -316,6 +328,19 @@
       </div>
     </section>
     <div class="status" id="status" role="status" aria-live="polite">先选择视频，再导入 SRT / WebVTT 或新增字幕。</div>
+    <section class="srt-split-workspace panel" aria-labelledby="srtSplitHeading">
+      <h2 id="srtSplitHeading">按条目数拆分 SRT</h2>
+      <div class="srt-split-content">
+        <p>无需导入视频。选择一个 SRT 文件，按每份字幕条目数拆分并分别下载。</p>
+        <div class="srt-split-controls">
+          <label for="srtSplitFile">SRT 文件<input id="srtSplitFile" type="file" accept=".srt,application/x-subrip"></label>
+          <label for="srtSplitCount">每份字幕条目数<input id="srtSplitCount" type="number" min="1" step="1" value="100"></label>
+          <button id="srtSplitButton" class="primary" type="button" disabled>拆分 SRT</button>
+        </div>
+        <p id="srtSplitStatus" class="srt-split-status" role="status" aria-live="polite">请选择 SRT 文件。</p>
+        <ul id="srtSplitResults" class="srt-split-results" aria-label="拆分文件下载" aria-live="polite"></ul>
+      </div>
+    </section>
     <section class="gif-workspace panel" aria-labelledby="gifHeading">
       <h2 id="gifHeading">截取片段并导出 GIF</h2>
       <div class="gif-layout">
@@ -706,6 +731,11 @@
   <script>
     const videoInput = document.querySelector('#videoFile');
     const subtitleInput = document.querySelector('#subtitleFile');
+    const srtSplitFileInput = document.querySelector('#srtSplitFile');
+    const srtSplitCountInput = document.querySelector('#srtSplitCount');
+    const srtSplitButton = document.querySelector('#srtSplitButton');
+    const srtSplitStatus = document.querySelector('#srtSplitStatus');
+    const srtSplitResults = document.querySelector('#srtSplitResults');
     const secondarySubtitleInput = document.querySelector('#secondarySubtitleFile');
     const subtitleMode = document.querySelector('#subtitleMode');
     const offsetStatus = document.querySelector('#offsetStatus');
@@ -838,6 +868,10 @@
     const projectSelect = document.querySelector('#projectSelect');
     let videoName = '';
     let segments = [];
+    let srtSplitSegments = [];
+    let srtSplitSourceName = '';
+    let srtSplitGeneration = 0;
+    let srtSplitBusy = false;
     let subtitleQuality = { primary: null, secondary: null };
     let qualityHighlightTimer = 0;
     let retimePreview = null;
@@ -915,6 +949,95 @@
       status.textContent = message;
       status.classList.toggle('error', error);
     }
+
+    function updateSrtSplitControls() {
+      const cuesPerFile = srtSplitCountInput.valueAsNumber;
+      srtSplitButton.disabled = srtSplitBusy || !srtSplitSegments.length
+        || !Number.isInteger(cuesPerFile) || cuesPerFile <= 0;
+    }
+
+    srtSplitFileInput.addEventListener('change', async () => {
+      const file = srtSplitFileInput.files[0];
+      const generation = ++srtSplitGeneration;
+      srtSplitSegments = [];
+      srtSplitSourceName = '';
+      srtSplitResults.replaceChildren();
+      if (!file) {
+        srtSplitBusy = false;
+        srtSplitStatus.textContent = '请选择 SRT 文件。';
+        srtSplitStatus.classList.remove('error');
+        updateSrtSplitControls();
+        return;
+      }
+
+      srtSplitBusy = true;
+      srtSplitStatus.textContent = `正在读取 ${file.name}…`;
+      srtSplitStatus.classList.remove('error');
+      updateSrtSplitControls();
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        const result = await request('/api/subtitles/import', { method: 'POST', body: form });
+        if (generation !== srtSplitGeneration) return;
+        srtSplitSegments = result.segments;
+        srtSplitSourceName = result.name;
+        srtSplitStatus.textContent = `已读取 ${result.name}，共 ${srtSplitSegments.length} 条字幕。`;
+      } catch (error) {
+        if (generation !== srtSplitGeneration) return;
+        srtSplitStatus.textContent = error.message;
+        srtSplitStatus.classList.add('error');
+      } finally {
+        if (generation === srtSplitGeneration) {
+          srtSplitBusy = false;
+          updateSrtSplitControls();
+        }
+      }
+    });
+
+    srtSplitCountInput.addEventListener('input', updateSrtSplitControls);
+    srtSplitButton.addEventListener('click', async () => {
+      const cuesPerFile = srtSplitCountInput.valueAsNumber;
+      if (!srtSplitSegments.length || !Number.isInteger(cuesPerFile) || cuesPerFile <= 0) return;
+      const generation = srtSplitGeneration;
+      srtSplitBusy = true;
+      srtSplitResults.replaceChildren();
+      srtSplitStatus.textContent = '正在拆分字幕…';
+      srtSplitStatus.classList.remove('error');
+      updateSrtSplitControls();
+      try {
+        const result = await request('/api/subtitles/split-by-count', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            segments: srtSplitSegments,
+            cues_per_file: cuesPerFile,
+            source_name: srtSplitSourceName,
+          }),
+        });
+        if (generation !== srtSplitGeneration) return;
+        result.files.forEach(file => {
+          const item = document.createElement('li');
+          const link = document.createElement('a');
+          link.href = file.url;
+          link.download = file.name;
+          link.textContent = file.name;
+          const count = document.createElement('span');
+          count.textContent = `${file.count} 条字幕`;
+          item.append(link, count);
+          srtSplitResults.append(item);
+        });
+        srtSplitStatus.textContent = `拆分完成：共 ${result.total_cues} 条字幕，生成 ${result.files.length} 个文件。`;
+      } catch (error) {
+        if (generation !== srtSplitGeneration) return;
+        srtSplitStatus.textContent = error.message;
+        srtSplitStatus.classList.add('error');
+      } finally {
+        if (generation === srtSplitGeneration) {
+          srtSplitBusy = false;
+          updateSrtSplitControls();
+        }
+      }
+    });
 
     function reportTranslation(message, error = false) {
       translationStatus.textContent = message;
