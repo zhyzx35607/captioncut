@@ -56,6 +56,7 @@ from ..subtitle_translation import LANGUAGES, translate_cues
 from ..subtitles import (
     SubtitleCue,
     clip_cues,
+    merge_srt_parts,
     read_srt,
     read_vtt,
     serialize_srt,
@@ -1080,6 +1081,44 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
                         "count": len(cues),
                         "duration": end - start,
+                        "name": output.name,
+                        "url": f"/download/{quote(output.name)}",
+                        "srt": srt,
+                    })
+                    return
+
+                if parsed.path == "/api/subtitles/merge":
+                    data = self._body_json()
+                    raw_parts = data.get("parts")
+                    if not isinstance(raw_parts, list):
+                        raise TypeError("字幕分段列表格式无效")
+                    if len(raw_parts) < 2:
+                        raise ValueError("至少需要两份字幕才能合并")
+                    parts = []
+                    for index, part in enumerate(raw_parts, 1):
+                        if not isinstance(part, dict):
+                            raise TypeError(f"第 {index} 份字幕分段格式无效")
+                        segments = _project_segments(part.get("segments", []))
+                        cues = _segments(segments)
+                        if not cues:
+                            raise ValueError(f"第 {index} 份字幕不能为空")
+                        offset = _seconds(part.get("offset"), f"第 {index} 份字幕偏移", 0.0)
+                        parts.append((cues, offset))
+                    merged = merge_srt_parts(parts)
+                    srt = serialize_srt(merged)
+                    source_name = _safe_filename(str(raw_parts[0].get("name") or "字幕.srt"), "字幕.srt")
+                    source_stem = Path(source_name).stem or "字幕"
+                    while True:
+                        output = _unique_path(projects, f"{source_stem}_合并", ".srt")
+                        try:
+                            with output.open("x", encoding="utf-8") as stream:
+                                stream.write(srt)
+                            break
+                        except FileExistsError:
+                            continue
+                    self._json({
+                        "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in merged],
+                        "count": len(merged),
                         "name": output.name,
                         "url": f"/download/{quote(output.name)}",
                         "srt": srt,
