@@ -335,11 +335,43 @@ captioncut serve
 
 ## 校准越播越偏的字幕
 
-当字幕开头能对上、后半段逐渐落后或超前时，导入视频和 SRT 或 WebVTT，在“**双点校正字幕漂移**”面板中选择开头和结尾的两句对白。每个锚点的原字幕时间取所选字幕的开始时间；分别填写它们在视频中的实际时间（秒），也可点击“取当前播放位置”填入播放器时间。两句对白及目标时间都必须按时间递增；不符合条件时会提示“请选取时间递增的两句对白，并填写递增且不小于 0 的实际时间。”选择对白或编辑目标时间后，校准预览会自动更新并显示整条字幕轨调整前后的时间对照。预览待确认时，SRT/WebVTT 和视频导出按钮不可用；检查无误后点击“确认应用这条预览”，如需回退，点击“撤销校正并恢复原时间”。应用后可选择导出 SRT 或 WebVTT，也可导出视频。校准只作用于当前项目，不会改写导入的字幕文件。
+字幕开头能对上、后半段逐渐落后或超前时，使用下面两个正式入口：
 
-两个锚点之间使用线性映射，锚点之外也沿用同一映射外推。原字幕时间和目标视频时间都必须非负且严格递增。映射后，开始时间小于 0 的字幕会从 0 秒开始；结束时间小于或等于 0 的字幕会被移除。两个锚点偏移量相同时，双点映射等价于整轨平移。
+- **CLI 正式入口：** `captioncut retime`。适合已知两处字幕原时间和视频实际时间的批处理。
+- **网页正式入口：** 先运行 `captioncut serve`，再打开网页中的“**双点校正字幕漂移**”面板。适合边看视频边取播放位置并检查整轨预览。
 
-仓库提供一段 22 秒原创短片和一份人为漂移的 SRT，可直接复现。首次试用时，可把样片与网页项目都放在临时目录，避免在示例目录或仓库中留下文件：
+两个锚点之间使用线性映射，锚点之外沿用同一映射外推。原字幕时间和目标视频时间都必须非负且严格递增；映射后开始时间小于 0 的字幕会从 0 秒开始，结束时间小于或等于 0 的字幕会被移除。**两个锚点的偏移相等时，双点校准等价于整体平移。** 如果只是固定时差，应继续使用原有整体偏移行为：CLI 的 `--offset` 和网页“整体偏移（秒）”都遵循“正数延后、负数提前”。例如：
+
+```bash
+captioncut shift-subtitles examples/sample.srt /tmp/整体延后半秒.srt --offset 0.5
+captioncut shift-subtitles examples/sample.srt /tmp/整体提前半秒.srt --offset -0.5
+```
+
+### CLI 操作示例
+
+已知原字幕第 2 秒对应视频第 3 秒、原字幕第 12 秒对应视频第 15 秒时，运行：
+
+```bash
+captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
+  --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
+  --output /tmp/校准后的字幕.srt
+```
+
+`retime` 可读取 SRT 或 WebVTT，输出格式由输出文件扩展名决定；输入与输出路径必须不同。下面是完整的 WebVTT 示例：
+
+```bash
+captioncut subtitle-convert examples/two_point_retiming/人为漂移字幕.srt \
+  --output /tmp/人为漂移字幕.vtt
+captioncut retime /tmp/人为漂移字幕.vtt \
+  --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
+  --output /tmp/校准后的字幕.vtt
+```
+
+比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，两个偏移都为 `+1` 秒，因此双锚点结果就是整轨统一延后 1 秒。
+
+### 网页逐步操作
+
+仓库提供一段 22 秒原创短片和一份人为漂移的 SRT，可放在临时目录中复现：
 
 ```bash
 export TMPDIR="${TMPDIR:-$(mktemp -d)}"
@@ -348,29 +380,20 @@ python3 examples/two_point_retiming/generate_sample.py --output-dir "$WORK_DIR/s
 captioncut serve --workspace "$WORK_DIR/workspace"
 ```
 
-导入 `$WORK_DIR/sample/原创夜航短片.mp4` 和 `$WORK_DIR/sample/人为漂移字幕.srt`。将原字幕第 2 秒对齐到视频第 3 秒，再将原字幕第 12 秒对齐到视频第 15 秒。预览应显示原第 7 秒的字幕标记移到第 9 秒。校准预览就绪后、确认应用前，导出按钮会保持不可用；试用撤销后可确认标记恢复到第 7 秒，再应用调整。导出区域可选择 SRT 或 WebVTT 格式。退出网页服务后，可删除 `$WORK_DIR` 清理样片和工作区。
+启动命令后，按以下步骤操作：
 
-已知两处字幕原时间及其在视频中的实际时间时，也可用命令行 `retime` 按两个锚点校正；参数单位均为秒，输入与输出路径应不同：
+1. 打开终端显示的 CaptionCut 地址。
+2. 选择 `$WORK_DIR/sample/原创夜航短片.mp4`，再导入 `$WORK_DIR/sample/人为漂移字幕.srt`（也支持 WebVTT）。
+3. 在“**双点校正字幕漂移**”面板的“开头对白”中选择第 2 条字幕，在“结尾对白”中选择第 6 条字幕。
+4. 在两个“实际时间（秒）”输入框分别填写 `3` 和 `15`；也可以播放视频后点击“取当前播放位置”。
+5. 检查自动更新的整轨校准预览；样例中原第 7 秒的字幕应移到第 9 秒。
+6. 预览未确认前，SRT/WebVTT 和视频导出按钮保持不可用，这是为了避免误导出。
+7. 确认无误后点击“确认应用这条预览”，再检查播放器和字幕列表中的时间。
+8. 如需回退，点击“撤销校正并恢复原时间”，确认标记恢复到第 7 秒后再重新应用。
+9. 在导出区域选择 SRT 或 WebVTT，也可以导出视频；导入的原字幕文件不会被改写。
+10. 使用完毕后退出网页服务，并删除 `$WORK_DIR` 清理样片和工作区。
 
-```bash
-captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
-  --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
-  -o /tmp/校准后的字幕.srt
-```
-
-`retime` 可读取 SRT 或 WebVTT，输出格式由输出文件扩展名决定。下面先把样例转换为 WebVTT，再读入并导出校正后的 VTT：
-
-```bash
-captioncut subtitle-convert examples/two_point_retiming/人为漂移字幕.srt \
-  --output /tmp/人为漂移字幕.vtt
-captioncut retime /tmp/人为漂移字幕.vtt \
-  --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
-  -o /tmp/校准后的字幕.vtt
-```
-
-比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，就会将全轨字幕统一延后 1 秒。CLI 输入与输出路径必须不同。
-
-安装开发依赖和 Playwright Chromium 后，可用同一份原创样例实跑 CLI 双锚点校正、网页预览与应用、SRT/VTT 下载，并回读全部字幕时间。脚本生成样片需要 FFmpeg；直接运行样例生成器时，若缺少 `ffmpeg`，会提示“找不到 ffmpeg，请先安装 FFmpeg 并将其加入 PATH”。若 Chromium 尚未安装，请按下方“开发检查”中的说明安装与 Playwright 版本匹配的浏览器。
+安装开发依赖、FFmpeg 和 Playwright Chromium 后，可用同一份原创样例实跑 CLI 双锚点校正、网页预览与应用、SRT/VTT 下载，并回读全部字幕时间。完整冒烟输出会保存到 `playwright-download-smoke.log`，CLI 的完整 stdout/stderr/退出码保存到 `cli-retime.log`，校准前后截图分别保存为 `calibration-before.png` 和 `calibration-after.png`，逐条校验结果保存到 `calibration-verification.json`：
 
 ```bash
 uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py

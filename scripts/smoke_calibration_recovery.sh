@@ -5,7 +5,8 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK_DIR="${CAPTIONCUT_SMOKE_ARTIFACT_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/captioncut-calibration-smoke.XXXXXX")}"
 mkdir -p "$WORK_DIR"
 WORK_DIR="$(cd -- "$WORK_DIR" && pwd)"
-printf 'Evidence directory: %s\n' "$WORK_DIR"
+exec > >(tee "$WORK_DIR/playwright-download-smoke.log") 2>&1
+printf 'Evidence directory: <ARTIFACT_DIR>\n'
 
 report_exit_status() {
     status=$?
@@ -36,6 +37,20 @@ from captioncut.subtitles import read_srt, read_vtt
 
 root = Path(sys.argv[1])
 work_dir = Path(sys.argv[2])
+
+
+def redact(value: object) -> str:
+    text = str(value)
+    return text.replace(str(work_dir), "<ARTIFACT_DIR>").replace(str(root), "<REPO_ROOT>")
+
+
+head_sha_at_smoke = subprocess.run(
+    ["git", "rev-parse", "HEAD"],
+    cwd=root,
+    check=True,
+    capture_output=True,
+    text=True,
+).stdout.strip()
 video_path = work_dir / "原创夜航短片.mp4"
 subtitle_path = work_dir / "人为漂移字幕.srt"
 expected_texts = [
@@ -72,6 +87,11 @@ subprocess.run(
 )
 
 cli_retimed_path = work_dir / "命令行双锚点校正.srt"
+cli_command_display = (
+    "python -m captioncut retime <ARTIFACT_DIR>/人为漂移字幕.srt "
+    "--output <ARTIFACT_DIR>/命令行双锚点校正.srt "
+    "--source-a 2 --target-a 3 --source-b 12 --target-b 15"
+)
 cli_retime = subprocess.run(
     [
         sys.executable,
@@ -91,10 +111,40 @@ cli_retime = subprocess.run(
         "15",
     ],
     cwd=root,
-    check=True,
+    check=False,
     capture_output=True,
     text=True,
 )
+cli_retime_log_path = work_dir / "cli-retime.log"
+cli_retime_log_path.write_text(
+    "\n".join(
+        [
+            f"$ {cli_command_display}",
+            "--- stdout ---",
+            redact(cli_retime.stdout),
+            "--- stderr ---",
+            redact(cli_retime.stderr),
+            "--- exit code ---",
+            str(cli_retime.returncode),
+            "",
+        ]
+    ),
+    encoding="utf-8",
+)
+print(f"CLI command: {cli_command_display}")
+print("CLI stdout:")
+print(redact(cli_retime.stdout), end="" if cli_retime.stdout.endswith("\n") else "\n")
+print("CLI stderr:")
+print(redact(cli_retime.stderr), end="" if cli_retime.stderr.endswith("\n") else "\n")
+print(f"CLI exit code: {cli_retime.returncode}")
+print(f"CLI output log: {cli_retime_log_path.name}")
+if cli_retime.returncode != 0:
+    raise subprocess.CalledProcessError(
+        cli_retime.returncode,
+        cli_retime.args,
+        output=cli_retime.stdout,
+        stderr=cli_retime.stderr,
+    )
 cli_cues = read_srt(cli_retimed_path)
 assert [cue.text for cue in cli_cues] == expected_texts
 assert [round(cue.start, 2) for cue in cli_cues] == expected_starts
@@ -157,7 +207,7 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
         deadline = time.monotonic() + 15
         while True:
             if server.poll() is not None:
-                raise RuntimeError(f"CaptionCut 服务退出，日志：\n{server_log_path.read_text(encoding='utf-8')}")
+                raise RuntimeError(f"CaptionCut 服务退出，日志：\n{redact(server_log_path.read_text(encoding='utf-8'))}")
             try:
                 with urllib.request.urlopen(base_url, timeout=1) as response:
                     assert b"CaptionCut" in response.read()
@@ -165,7 +215,7 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
             except (OSError, urllib.error.URLError):
                 if time.monotonic() >= deadline:
                     raise RuntimeError(
-                        f"CaptionCut 服务启动超时，日志：\n{server_log_path.read_text(encoding='utf-8')}"
+                        f"CaptionCut 服务启动超时，日志：\n{redact(server_log_path.read_text(encoding='utf-8'))}"
                     )
                 time.sleep(0.05)
 
@@ -226,8 +276,8 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 assert page.locator("#retimeApply").is_enabled()
                 assert page.locator("#exportSrt").is_disabled()
                 assert page.locator("#exportVideo").is_disabled()
-                screenshot_path = work_dir / "calibration-preview.png"
-                page.locator(".retime-workspace").screenshot(path=str(screenshot_path))
+                before_screenshot_path = work_dir / "calibration-before.png"
+                page.locator(".retime-workspace").screenshot(path=str(before_screenshot_path))
 
                 video = page.locator("#video")
                 for anchor_time, anchor_text in ((3.1, expected_texts[1]), (15.1, expected_texts[5])):
@@ -250,6 +300,8 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 assert [
                     row.locator("textarea").input_value() for row in segment_rows.all()
                 ] == expected_texts
+                after_screenshot_path = work_dir / "calibration-after.png"
+                page.locator(".retime-workspace").screenshot(path=str(after_screenshot_path))
 
                 video_url = video.get_attribute("src")
                 video.evaluate("element => { element.currentTime = 9.1; }")
@@ -307,6 +359,8 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                 report_path.write_text(
                     json.dumps(
                         {
+                            "head_sha_at_smoke": head_sha_at_smoke,
+                            "playwright_smoke_log": "playwright-download-smoke.log",
                             "preview": [
                                 {"text": text, "displayed_range": actual_range}
                                 for text, actual_range in zip(preview_texts, preview_ranges, strict=True)
@@ -317,7 +371,11 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                                 "visible_caption": expected_texts[3],
                             },
                             "cli_retime": {
-                                "command_output": cli_retime.stdout.strip(),
+                                "command": cli_command_display,
+                                "stdout": redact(cli_retime.stdout),
+                                "stderr": redact(cli_retime.stderr),
+                                "exit_code": cli_retime.returncode,
+                                "log": cli_retime_log_path.name,
                                 "file": cli_retimed_path.name,
                                 "source_anchors_seconds": [2, 12],
                                 "target_anchors_seconds": [3, 15],
@@ -372,7 +430,8 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                                     )
                                 ],
                             },
-                            "browser_screenshot": screenshot_path.name,
+                            "before_screenshot": before_screenshot_path.name,
+                            "after_screenshot": after_screenshot_path.name,
                         },
                         ensure_ascii=False,
                         indent=2,
@@ -380,15 +439,16 @@ with server_log_path.open("w", encoding="utf-8") as server_log:
                     + "\n",
                     encoding="utf-8",
                 )
-                print(f"Evidence directory: {work_dir}")
-                print(f"Fixture video: {video_path}")
-                print(f"Drifted subtitle fixture: {subtitle_path}")
-                print(f"Browser screenshot: {screenshot_path}")
-                print(f"Preview/export verification: {report_path}")
-                print(f"CLI two-anchor SRT: {cli_retimed_path}")
-                print(f"Exported SRT: {exported_path}")
-                print(f"Downloaded and parsed WebVTT: {vtt_path}")
-                print(f"Server log: {server_log_path}")
+                print("Evidence directory: <ARTIFACT_DIR>")
+                print(f"Fixture video: {video_path.name}")
+                print(f"Drifted subtitle fixture: {subtitle_path.name}")
+                print(f"Before screenshot: {before_screenshot_path.name}")
+                print(f"After screenshot: {after_screenshot_path.name}")
+                print(f"Preview/export verification: {report_path.name}")
+                print(f"CLI two-anchor SRT: {cli_retimed_path.name}")
+                print(f"Exported SRT: {exported_path.name}")
+                print(f"Downloaded and parsed WebVTT: {vtt_path.name}")
+                print(f"Server log: {server_log_path.name}")
                 print(f"Browser health: {json.dumps(browser_issues, ensure_ascii=False)}")
                 print("Exported SRT timestamps and cue text:")
                 print(exported_path.read_text(encoding="utf-8").rstrip())

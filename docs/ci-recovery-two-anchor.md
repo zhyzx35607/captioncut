@@ -3,20 +3,13 @@
 ## 原失败与日志阻塞
 
 - 脱敏失败提交：`4d43d397b1b35f39329cb6fdeece26f66098a22e`（Actions #156）和 `29cf3f9f11f9244412c9eba60fb7eb691c4961dd`（Actions #157）。
-- 两次失败步骤均为“实跑双锚点字幕校正 CLI、网页预览与 SRT/VTT 下载”，工作流调用 `uv run python scripts/smoke_two_anchor_sync.py --artifacts-dir "$RUNNER_TEMP/two-anchor-sync"`。
+- 两次失败步骤均为“实跑双锚点字幕校正 CLI、网页预览与 SRT/VTT 下载”，原失败提交的工作流调用了当时的双锚点实跑脚本。该脚本已被当前分支的 `scripts/smoke_calibration_recovery.sh` 替代。
 - 可见错误仅为 `Process completed with exit code 1.`。完整步骤日志和 Python 异常不可取得：当前 `gh auth status` 显示未登录，匿名 GitHub API 请求返回 `403`（API 速率限制已耗尽）。
 - 因此原始错误、根因和针对该根因的修复均未证实。本次改动增加回归覆盖和新的端到端实跑，不修改字幕校正核心逻辑；不得将其描述为已修复原 CI 故障。取得原日志后仍需根据完整异常确认并修复根因。
 
 ## 复现与本轮验证
 
-在原失败提交检出后，可按失败工作流重跑：
-
-```bash
-uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
-uv run python scripts/smoke_two_anchor_sync.py --artifacts-dir "$RUNNER_TEMP/two-anchor-sync"
-```
-
-本轮新增工作流步骤使用同一组针对性回归，并运行原创样例端到端脚本：
+当前分支的工作流使用以下针对性回归和原创样例端到端脚本：
 
 ```bash
 uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
@@ -36,6 +29,18 @@ uv run bash scripts/smoke_calibration_recovery.sh
 | 7 | 星港已经成为身后的微光。 | 19.80–21.00 |
 
 该实跑的浏览器 console、page 和 HTTP 错误均为空；SRT 与 VTT 下载内容均与下载接口一致，三种读取结果的时间戳一致。可复核的完整逐条机器结果、下载文件、CLI 输出及浏览器截图由 `scripts/smoke_calibration_recovery.sh` 在 `CAPTIONCUT_SMOKE_ARTIFACT_DIR` 指定目录写出；报告文件名为 `calibration-verification.json`。
+
+### 最终证据文件与 SHA
+
+复审时应检查同一证据目录中的以下文件，而不是旧版的 `calibration-preview.png`：
+
+- `playwright-download-smoke.log`：Playwright 下载冒烟的完整 stdout/stderr，以及脚本打印的 CLI、预览、播放、SRT/VTT 回读和浏览器健康结果。
+- `cli-retime.log`：实际 `python -m captioncut retime` 命令、完整 stdout、完整 stderr 和退出码。
+- `calibration-before.png`、`calibration-after.png`：网页应用校准前后的同一编辑器区域截图。
+- `calibration-verification.json`：逐条时间戳、下载接口字节比对、浏览器错误列表、上述文件名和 `head_sha_at_smoke`。
+- `命令行双锚点校正.srt`、下载得到的 SRT/VTT、`server.log` 和 `exit-code.txt`：用于独立回读和确认脚本退出状态。
+
+报告中的 `head_sha_at_smoke` 是脚本启动时在源代码仓库执行 `git rev-parse HEAD` 得到的真实 SHA；它不是手工填写的占位符。若先在源代码提交上实跑，再把日志、截图和 JSON 作为证据提交，随后增加证据文件会产生一个新的最终提交 SHA，这是 Git 的正常行为。复审时应同时记录 `head_sha_at_smoke`（证明冒烟所用源代码）和最终提交 SHA（证明提交内容）；两者不同不能把冒烟结果冒称为最终提交的 CI 结果。需要验证最终提交本身时，可在最终提交上再次运行同一命令，并将 `CAPTIONCUT_SMOKE_ARTIFACT_DIR` 指向仓库外临时目录。
 
 ## 验收边界
 
