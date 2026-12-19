@@ -1105,6 +1105,8 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         offset = _seconds(part.get("offset"), f"第 {index} 份字幕偏移", 0.0)
                         parts.append((cues, offset))
                     merged = merge_srt_parts(parts)
+                    if not merged:
+                        raise ValueError("字幕偏移后没有可用字幕，请减小负偏移量或调整字幕时间")
                     srt = serialize_srt(merged)
                     source_name = _safe_filename(str(raw_parts[0].get("name") or "字幕.srt"), "字幕.srt")
                     source_stem = Path(source_name).stem or "字幕"

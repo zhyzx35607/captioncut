@@ -43,6 +43,7 @@ from .subtitles import (
     convert_subtitle_file,
     convert_subtitle_files,
     export_ass,
+    merge_srt_parts,
     parse_srt,
     parse_vtt,
     read_srt,
@@ -171,6 +172,16 @@ def _offset(value: str) -> float:
     if not math.isfinite(offset):
         raise argparse.ArgumentTypeError("字幕偏移必须是有限数值")
     return offset
+
+
+def _offset_list(value: str) -> tuple[float, ...]:
+    parts = [part.strip() for part in value.split(",")]
+    if not parts or any(not part for part in parts):
+        raise argparse.ArgumentTypeError("字幕偏移请用逗号分隔，例如 0,1.5,-0.25")
+    try:
+        return tuple(_offset(part) for part in parts)
+    except argparse.ArgumentTypeError as error:
+        raise argparse.ArgumentTypeError(f"{error}；偏移请用逗号分隔") from error
 
 
 def _non_negative_milliseconds(value: str) -> int:
@@ -1207,6 +1218,47 @@ def _srt_split(args: argparse.Namespace) -> int:
     return 0
 
 
+def _merge_srt(args: argparse.Namespace) -> int:
+    sources = [Path(value).expanduser() for value in args.inputs]
+    output = Path(args.output).expanduser()
+    if len(sources) < 2:
+        raise ValueError("至少需要两份 SRT 字幕才能合并。")
+    if any(source.suffix.lower() != ".srt" for source in sources):
+        raise ValueError("输入字幕必须是 .srt 文件。")
+    if output.suffix.lower() != ".srt":
+        raise ValueError("输出字幕必须是 .srt 文件。")
+
+    offsets = args.offsets or (0.0,) * len(sources)
+    if len(offsets) != len(sources):
+        raise ValueError("偏移数量必须与输入 SRT 文件数量相同。")
+    if any(_paths_identify_same_file(source, output) for source in sources):
+        raise ValueError("输出文件不能覆盖任何输入字幕文件。")
+    if output.exists() or output.is_symlink():
+        raise ValueError(f"输出文件已存在，请选择其他路径：{output}")
+
+    parts = [(_read_subtitles(source), offset) for source, offset in zip(sources, offsets, strict=True)]
+    merged = merge_srt_parts(parts)
+    if not merged:
+        raise ValueError("字幕偏移后没有可用字幕，请减小负偏移量或调整字幕时间。")
+    rendered = serialize_srt(merged)
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("x", encoding="utf-8") as stream:
+            stream.write(rendered)
+    except FileExistsError as error:
+        raise ValueError(f"输出文件已存在，请选择其他路径：{output}") from error
+    except OSError as error:
+        raise ValueError(f"无法写入合并后的 SRT 字幕：{error}") from error
+
+    print(f"SRT 字幕合并完成：{len(merged)} 条字幕。")
+    print(f"已导出：{output}")
+    if args.preview:
+        sys.stdout.write(rendered)
+        if not rendered.endswith("\n"):
+            sys.stdout.write("\n")
+    return 0
+
+
 def _subtitle_excerpt(args: argparse.Namespace) -> int:
     source = Path(args.input).expanduser()
     output = Path(args.output).expanduser()
@@ -1621,6 +1673,40 @@ def build_parser() -> argparse.ArgumentParser:
         help="拆分结果的输出目录",
     )
     srt_split.set_defaults(run=_srt_split)
+
+    merge_srt = commands.add_parser(
+        "merge-srt",
+        help="按时间偏移合并多份 SRT 字幕",
+        description=(
+            "按输入顺序读取多份 SRT，为每段应用对应的秒偏移后按时间合并；"
+            "输出从 1 连续编号，不覆盖输入或已有输出文件。"
+        ),
+    )
+    merge_srt.add_argument(
+        "inputs",
+        nargs="+",
+        metavar="输入字幕",
+        help="要合并的 .srt 文件，按指定顺序处理（至少两份）",
+    )
+    merge_srt.add_argument(
+        "--offsets",
+        type=_offset_list,
+        metavar="秒,秒,...",
+        help="各输入文件对应的有符号秒偏移，正数延后、负数提前；默认均为 0",
+    )
+    merge_srt.add_argument(
+        "-o",
+        "--output",
+        required=True,
+        metavar="输出字幕",
+        help="合并后输出的 .srt 文件，不覆盖输入或已有文件",
+    )
+    merge_srt.add_argument(
+        "--preview",
+        action="store_true",
+        help="导出后同时在终端显示完整 SRT 预览",
+    )
+    merge_srt.set_defaults(run=_merge_srt)
 
     subtitle_excerpt = commands.add_parser(
         "subtitle-excerpt",

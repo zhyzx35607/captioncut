@@ -25,4 +25,9 @@ def merge_srt_parts(
     if not has_parts:
         raise ValueError("字幕分段列表不能为空。")
 
-    return sorted(merged, key=lambda cue: (cue.start, cue.end))
+    def timeline_key(cue: SubtitleCue) -> tuple[int, int]:
+        start_ms = max(0, round(cue.start * 1000))
+        end_ms = max(start_ms + 1, round(cue.end * 1000))
+        return start_ms, end_ms
+
+    return sorted(merged, key=timeline_key)
