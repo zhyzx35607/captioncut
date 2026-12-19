@@ -54,6 +54,7 @@ from .subtitles import (
     write_srt,
     write_vtt,
 )
+from .subtitles.split import split_cues_by_count
 from .two_point_retiming import apply_two_point_retiming
 from .vertical_reframe import export_reframe
 from .video.render import VideoError, ffprobe_duration, preview_video, render_video
@@ -221,6 +222,16 @@ def _positive_duration(value: str) -> float:
     if duration <= 0:
         raise argparse.ArgumentTypeError("时长必须大于 0 秒")
     return duration
+
+
+def _positive_count(value: str) -> int:
+    try:
+        count = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("每份字幕条数必须为正整数") from error
+    if count < 1:
+        raise argparse.ArgumentTypeError("每份字幕条数必须为正整数")
+    return count
 
 
 def _read_subtitles(path: str | Path) -> list[SubtitleCue]:
@@ -1121,6 +1132,51 @@ def _subtitle_convert_batch(args: argparse.Namespace) -> int:
     return 0
 
 
+def _srt_split(args: argparse.Namespace) -> int:
+    source = Path(args.input).expanduser()
+    output_directory = Path(args.output_dir).expanduser()
+    if source.suffix.lower() != ".srt":
+        raise ValueError("输入字幕必须是 .srt 文件。")
+
+    try:
+        cues = read_srt(source)
+    except UnicodeError as error:
+        raise ValueError(f"SRT 字幕编码无效，请使用 UTF-8 编码：{source}") from error
+    except OSError as error:
+        raise ValueError(f"无法读取 SRT 字幕文件：{source}（{error}）") from error
+    except ValueError as error:
+        raise ValueError(f"SRT 字幕格式无效：{error}") from error
+    if not cues:
+        raise ValueError(f"SRT 字幕文件没有可用的字幕内容：{source}")
+
+    groups = split_cues_by_count(cues, args.per_file)
+    if output_directory.exists() and not output_directory.is_dir():
+        raise ValueError(f"输出路径不是目录：{output_directory}")
+
+    targets = [
+        output_directory / f"{source.stem}_part_{index:03d}.srt"
+        for index in range(1, len(groups) + 1)
+    ]
+    source_resolved = source.resolve()
+    for target in targets:
+        if target.resolve() == source_resolved or _paths_identify_same_file(source, target):
+            raise ValueError("输出文件不能覆盖输入字幕文件。")
+        if target.exists() or target.is_symlink():
+            raise ValueError(f"输出文件已存在，请选择其他目录或移除文件：{target}")
+
+    try:
+        output_directory.mkdir(parents=True, exist_ok=True)
+        for group, target in zip(groups, targets, strict=True):
+            write_srt(group, target)
+    except OSError as error:
+        raise ValueError(f"无法写入拆分后的 SRT 字幕：{error}") from error
+
+    print(f"SRT 字幕拆分完成：{len(cues)} 条字幕，已导出 {len(targets)} 个文件。")
+    for target in targets:
+        print(f"已导出：{target}")
+    return 0
+
+
 def _export_ass(args: argparse.Namespace) -> int:
     source = Path(args.input).expanduser()
     output = Path(args.output).expanduser()
@@ -1475,6 +1531,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="输出 .srt 或 .vtt 字幕文件",
     )
     subtitle_convert.set_defaults(run=_subtitle_convert)
+
+    srt_split = commands.add_parser(
+        "srt-split",
+        help="按字幕条数拆分 SRT 文件",
+        description="按输入顺序将 SRT 字幕拆分为多个文件，并保留各条目的时间码和文本。",
+    )
+    srt_split.add_argument("input", metavar="输入字幕", help="输入 .srt 字幕文件")
+    srt_split.add_argument(
+        "--per-file",
+        required=True,
+        type=_positive_count,
+        metavar="N",
+        help="每份字幕条数，必须为正整数",
+    )
+    srt_split.add_argument(
+        "--output-dir",
+        required=True,
+        metavar="目录",
+        help="拆分结果的输出目录",
+    )
+    srt_split.set_defaults(run=_srt_split)
 
     subtitle_convert_batch = commands.add_parser(
         "subtitle-convert-batch",

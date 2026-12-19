@@ -7,6 +7,7 @@ CaptionCut 是在本机运行的字幕格式转换与视频字幕编辑工具。
 - 在本地网页中导入 SRT 或 WebVTT，编辑字幕、搜索台词、校准字幕时间，并选择格式导出字幕。
 - 通过命令行在 SRT 与 WebVTT（VTT）之间双向转换，也可在字幕处理命令中使用 VTT 文件。
 - 并排编辑和预览两种语言的字幕，检查配对与时间差，手动校正后导出双语 SRT 或视频，也可在线生成译文。
+- 按指定的字幕条数拆分 SRT，保留原时间码和文本，并可逐份下载。
 - 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT。
 - 调整字幕字体、位置和样式，处理竖屏构图、音频及固定区域打码。
 - 使用命令行预览、渲染视频、检查字幕，或调用其他导出工具。
@@ -113,6 +114,30 @@ Get-Content (Join-Path $convertDir "sample-round-trip.srt") -TotalCount 12
 ```bash
 python scripts/smoke_subtitle_format_convert.py
 ```
+
+## 按字幕条数拆分 SRT
+
+`srt-split` 按输入顺序将 SRT 分成多份，每份最多包含 `--per-file` 指定数量的字幕条目；最后一份可以少于该数量。输出文件沿用输入文件名并附加递增序号，写入 `--output-dir` 指定的目录。拆分会保留每条字幕的时间码和文本（包括多行文本），不按时间重新切分或平移时间轴。
+
+Linux 和 macOS 示例：
+
+```bash
+SPLIT_DIR="${TMPDIR:-/tmp}/captioncut-srt-parts"
+mkdir -p "$SPLIT_DIR"
+captioncut srt-split examples/sample.srt --per-file 100 --output-dir "$SPLIT_DIR"
+ls "$SPLIT_DIR"
+```
+
+PowerShell 示例：
+
+```powershell
+$splitDir = Join-Path $env:TEMP "captioncut-srt-parts"
+New-Item -ItemType Directory -Force -Path $splitDir | Out-Null
+captioncut srt-split examples/sample.srt --per-file 100 --output-dir $splitDir
+Get-ChildItem $splitDir
+```
+
+也可在 CaptionCut 网页中打开 SRT 拆分入口，选择字幕文件并设置每份条数；拆分完成后，网页会显示每份包含的字幕条数，并提供各份文件的下载。
 
 ## 导出 ASS 字幕
 
