@@ -84,6 +84,41 @@ def test_shift_subtitles_cli_help_explains_signed_offset_in_chinese() -> None:
     assert "完全位于零点之前的字幕将丢弃并报告数量" in result.stdout
 
 
+@pytest.mark.parametrize("offset", ["0", "-0"])
+def test_shift_subtitles_cli_preserves_cues_with_zero_offset(
+    tmp_path: Path, offset: str
+) -> None:
+    source = tmp_path / "原字幕.srt"
+    output = tmp_path / "平移字幕.srt"
+    source_text = "1\n00:00:01,000 --> 00:00:02,000\n第一行字幕\n第二行字幕\n"
+    source.write_text(source_text, encoding="utf-8")
+
+    result = _run_cli("shift-subtitles", str(source), str(output), "--offset", offset)
+
+    assert result.returncode == 0, result.stderr
+    assert output.read_text(encoding="utf-8") == source_text
+    assert source.read_text(encoding="utf-8") == source_text
+
+
+@pytest.mark.parametrize("output_alias", ["source", "hardlink"])
+def test_shift_subtitles_cli_rejects_overwriting_source(
+    tmp_path: Path, output_alias: str
+) -> None:
+    source = tmp_path / "captions.srt"
+    source_text = "1\n00:00:01,000 --> 00:00:02,000\n保留原字幕\n"
+    source.write_text(source_text, encoding="utf-8")
+    output = source if output_alias == "source" else tmp_path / "linked.srt"
+    if output_alias == "hardlink":
+        output.hardlink_to(source)
+
+    result = _run_cli("shift-subtitles", str(source), str(output), "--offset", "0.25")
+
+    assert result.returncode == 1
+    assert "输出字幕文件不能覆盖输入文件" in result.stderr
+    assert source.read_text(encoding="utf-8") == source_text
+    assert output.read_text(encoding="utf-8") == source_text
+
+
 @pytest.mark.parametrize(
     ("suffix", "source_text", "offset", "expected_text"),
     [
@@ -152,18 +187,25 @@ def test_shift_subtitles_cli_reports_zero_crossings_and_dropped_cues(
     assert source.read_text(encoding="utf-8") == source_text
 
 
+@pytest.mark.parametrize("existing_output", [None, b"existing subtitle output\n"])
 def test_shift_subtitles_cli_reports_when_all_cues_are_dropped(
     tmp_path: Path,
+    existing_output: bytes | None,
 ) -> None:
     source = tmp_path / "captions.srt"
     output = tmp_path / "shifted.srt"
     source_text = "1\n00:00:01,000 --> 00:00:02,000\n字幕\n"
     source.write_text(source_text, encoding="utf-8")
+    if existing_output is not None:
+        output.write_bytes(existing_output)
 
     result = _run_cli("shift-subtitles", str(source), str(output), "--offset", "-3")
 
     assert result.returncode == 1
     assert "完全位于零点之前并丢弃：1 条字幕" in result.stdout
     assert "全部 1 条字幕都位于零点之前，未写入输出文件" in result.stderr
-    assert not output.exists()
+    if existing_output is None:
+        assert not output.exists()
+    else:
+        assert output.read_bytes() == existing_output
     assert source.read_text(encoding="utf-8") == source_text

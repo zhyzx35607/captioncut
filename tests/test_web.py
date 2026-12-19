@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -8,6 +9,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import quote
+
+import pytest
 
 from captioncut.subtitle_styles import normalize_style
 from captioncut.subtitles import SubtitleCue, parse_srt, read_vtt
@@ -22,6 +25,76 @@ def _frame(video: Path, second: float) -> bytes:
         check=True,
         capture_output=True,
     ).stdout
+
+
+@pytest.mark.skipif(not shutil.which("ffprobe"), reason="需要本机 FFprobe")
+@pytest.mark.parametrize("subtitle_format", ["srt", "vtt"])
+@pytest.mark.parametrize(
+    "export_options",
+    [
+        {"start": 2, "end": 2.5},
+        {"offset": -2, "offset_scope": "selected", "offset_indexes": [0]},
+    ],
+    ids=["empty-range", "selected-offset-before-zero"],
+)
+def test_subtitle_export_rejects_empty_result_without_changing_projects(
+    tmp_path: Path, subtitle_format: str, export_options: dict[str, object]
+) -> None:
+    source = Path(__file__).parent / "fixtures" / "sample.mp4"
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    (uploads / source.name).write_bytes(source.read_bytes())
+    projects = tmp_path / "projects"
+    projects.mkdir()
+    original_files = {"原有字幕.srt": "原有字幕保持不变\n".encode("utf-8")}
+    for filename, content in original_files.items():
+        (projects / filename).write_bytes(content)
+
+    with socket.socket() as port_socket:
+        port_socket.bind(("127.0.0.1", 0))
+        port = port_socket.getsockname()[1]
+    root = Path(__file__).parents[1]
+    server = subprocess.Popen(
+        [sys.executable, "-m", "captioncut", "serve", "--port", str(port), "--workspace", str(tmp_path)],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(root / "src")},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.STDOUT,
+    )
+    base = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + 10
+        while True:
+            if server.poll() is not None:
+                raise AssertionError("字幕编辑器未能启动")
+            try:
+                urllib.request.urlopen(base + "/", timeout=1).close()
+                break
+            except (OSError, urllib.error.URLError):
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
+
+        payload = {
+            "video": source.name,
+            "segments": [{"start": 0.25, "end": 1.75, "text": "待导出的字幕"}],
+            "format": subtitle_format,
+            **export_options,
+        }
+        request = urllib.request.Request(
+            base + "/api/subtitles/export",
+            json.dumps(payload).encode("utf-8"),
+            {"Content-Type": "application/json"},
+        )
+        with pytest.raises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=10)
+
+        assert caught.value.code == 400
+        assert "没有可用字幕" in json.loads(caught.value.read())["error"]
+        assert {path.name: path.read_bytes() for path in projects.iterdir()} == original_files
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
 
 
 def test_local_editor_uploads_imports_and_exports_video(tmp_path):

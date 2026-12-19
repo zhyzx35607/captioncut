@@ -76,24 +76,45 @@ def record_command(
 
 
 def run(
-    command: list[str], environment: dict[str, str], *, timeout: int = 90
+    command: list[str],
+    environment: dict[str, str],
+    *,
+    timeout: int = 90,
+    check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        command,
-        cwd=PROJECT_ROOT,
-        env=environment,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
+    try:
+        result = subprocess.run(
+            command,
+            cwd=PROJECT_ROOT,
+            env=environment,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as error:
+        stdout = error.stdout or ""
+        stderr = error.stderr or ""
+        evidence = record_command(
+            command,
+            returncode=None,
+            stdout=stdout.decode("utf-8", errors="replace")
+            if isinstance(stdout, bytes)
+            else stdout,
+            stderr=stderr.decode("utf-8", errors="replace")
+            if isinstance(stderr, bytes)
+            else stderr,
+        )
+        evidence["timed_out_after_seconds"] = timeout
+        save_command_evidence()
+        raise
     record_command(
         command,
         returncode=result.returncode,
         stdout=result.stdout,
         stderr=result.stderr,
     )
-    if result.returncode != 0:
+    if check and result.returncode != 0:
         raise RuntimeError(
             f"Command failed ({result.returncode}): {' '.join(command)}\n"
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
@@ -112,8 +133,8 @@ def assert_cues_equal(
         zip(actual, expected, strict=True), 1
     ):
         require(
-            abs(actual_cue.start - expected_cue.start) <= 0.001
-            and abs(actual_cue.end - expected_cue.end) <= 0.001
+            round(actual_cue.start * 1000) == round(expected_cue.start * 1000)
+            and round(actual_cue.end * 1000) == round(expected_cue.end * 1000)
             and actual_cue.text == expected_cue.text,
             f"{label}: cue {index} differs: expected {expected_cue}, got {actual_cue}",
         )
@@ -121,8 +142,12 @@ def assert_cues_equal(
 
 def expected_cues(offset: float) -> list[SubtitleCue]:
     return [
-        SubtitleCue(max(0, 0.125 + offset), 0.625 + offset, "第一条字幕\n第一条第二行"),
-        SubtitleCue(1.125 + offset, 1.625 + offset, "第二条字幕\n第二条第二行"),
+        SubtitleCue(max(0, start + offset), end + offset, text)
+        for start, end, text in (
+            (0.125, 0.625, "第一条字幕\n第一条第二行"),
+            (1.125, 1.625, "第二条字幕\n第二条第二行"),
+        )
+        if end + offset > 0
     ]
 
 
@@ -203,13 +228,14 @@ def check_cli(
 ) -> dict[str, Path]:
     original_bytes = source.read_bytes()
     outputs: dict[str, Path] = {}
-    for label, offset, expected in (
-        ("zero", "0", expected_cues(0)),
-        ("positive", "+0.250", expected_cues(0.25)),
-        ("negative", "-0.250", expected_cues(-0.25)),
+    for label, offset, clipped_count, dropped_count in (
+        ("zero", "0", 0, 0),
+        ("positive", "+0.250", 0, 0),
+        ("negative", "-0.250", 1, 0),
+        ("partial", "-0.625", 0, 1),
     ):
         output = work_dir / f"cli-{label}.srt"
-        run(
+        result = run(
             [
                 sys.executable,
                 "-m",
@@ -223,12 +249,31 @@ def check_cli(
             environment,
         )
         require(output.is_file(), f"CLI {label} offset did not write an SRT")
-        assert_cues_equal(read_srt(output), expected, label=f"CLI {label} offset")
+        assert_cues_equal(
+            read_srt(output), expected_cues(float(offset)), label=f"CLI {label} offset"
+        )
+        require(
+            f"字幕偏移：{float(offset):+.3f} 秒；共 2 条字幕。" in result.stdout,
+            f"CLI {label} offset summary is incorrect: {result.stdout}",
+        )
+        require(
+            f"跨越零点并从 0 秒开始：{clipped_count} 条字幕。" in result.stdout,
+            f"CLI {label} clipped count is incorrect: {result.stdout}",
+        )
+        require(
+            f"完全位于零点之前并丢弃：{dropped_count} 条字幕。" in result.stdout,
+            f"CLI {label} dropped count is incorrect: {result.stdout}",
+        )
+        if label == "partial":
+            require(
+                output.read_text(encoding="utf-8").splitlines()[0] == "1",
+                "CLI did not renumber the retained cue after removing the first cue",
+            )
         shutil.copy2(output, artifact_dir / output.name)
         outputs[label] = output
 
     removed_output = work_dir / "cli-all-removed.srt"
-    removed_result = subprocess.run(
+    removed_result = run(
         [
             sys.executable,
             "-m",
@@ -239,27 +284,8 @@ def check_cli(
             "--offset",
             "-2.0",
         ],
-        cwd=PROJECT_ROOT,
-        env=environment,
+        environment,
         check=False,
-        capture_output=True,
-        text=True,
-        timeout=90,
-    )
-    record_command(
-        [
-            sys.executable,
-            "-m",
-            "captioncut",
-            "shift-subtitles",
-            str(source),
-            str(removed_output),
-            "--offset",
-            "-2.0",
-        ],
-        returncode=removed_result.returncode,
-        stdout=removed_result.stdout,
-        stderr=removed_result.stderr,
     )
     require(removed_result.returncode != 0, "CLI accepted an offset removing every cue")
     require(
@@ -267,7 +293,9 @@ def check_cli(
         f"CLI all-removed diagnostic is missing: {removed_result.stderr}",
     )
     require(not removed_output.exists(), "CLI wrote output after removing every cue")
-    require(source.read_bytes() == original_bytes, "CLI modified the input subtitle file")
+    require(
+        source.read_bytes() == original_bytes, "CLI modified the input subtitle file"
+    )
     return outputs
 
 
@@ -324,7 +352,9 @@ def wait_for_server(server: subprocess.Popen[bytes], base_url: str) -> None:
             )
         try:
             with urllib.request.urlopen(base_url, timeout=1) as response:
-                require(response.status == 200, "CaptionCut web server returned an error")
+                require(
+                    response.status == 200, "CaptionCut web server returned an error"
+                )
                 require(b"CaptionCut" in response.read(), "Unexpected server page")
             return
         except (OSError, urllib.error.URLError):
@@ -362,6 +392,31 @@ def set_video_time(page: Any, timestamp: float, expected_text: str) -> None:
     )
 
 
+def click_second_cue_preview(page: Any, timestamp: float) -> dict[str, Any]:
+    page.get_by_role("button", name="预览第 2 条字幕对应片段", exact=True).click()
+    page.wait_for_function(
+        "({time, text}) => { const video = document.querySelector('#video'); "
+        "const caption = document.querySelector('#captionPreview'); "
+        "return video && caption && !video.paused && !video.seeking && "
+        "video.currentTime >= time && video.currentTime < time + 0.5 && "
+        "caption.textContent === text; }",
+        arg={"time": timestamp, "text": "第二条字幕\n第二条第二行"},
+        timeout=10_000,
+    )
+    observed_time = page.locator("#video").evaluate(
+        "video => { const time = video.currentTime; video.pause(); return time; }"
+    )
+    require(
+        timestamp <= observed_time < timestamp + 0.5,
+        f"Second-cue playback left its subtitle interval at {observed_time:.3f}s",
+    )
+    return {
+        "expected_time": timestamp,
+        "observed_time": observed_time,
+        "caption": page.locator("#captionPreview").text_content(),
+    }
+
+
 def export_srt(page: Any, destination: Path) -> None:
     page.locator("#subtitleExportFormat").select_option("srt")
     with page.expect_download(timeout=20_000) as download_info:
@@ -376,7 +431,9 @@ def check_web(
     artifact_dir: Path,
     environment: dict[str, str],
     cli_outputs: dict[str, Path],
+    browser_evidence: dict[str, Any],
 ) -> None:
+    browser_evidence["stage"] = "initialization"
     try:
         from playwright.sync_api import expect, sync_playwright
     except ImportError as error:
@@ -389,18 +446,20 @@ def check_web(
     try:
         wait_for_server(server, base_url)
         with sync_playwright() as playwright:
+            browser_evidence["stage"] = "launch"
             try:
                 browser = playwright.chromium.launch()
             except Exception as error:
                 raise RuntimeError(
-                    "Playwright Chromium is unavailable; install the browser separately "
-                    "with `playwright install chromium` and rerun this smoke."
+                    "Playwright Chromium is unavailable; verify that the preinstalled "
+                    "browser is visible through PLAYWRIGHT_BROWSERS_PATH and rerun this smoke."
                 ) from error
+            page = None
             try:
                 page = browser.new_page(accept_downloads=True)
-                console_errors: list[str] = []
-                page_errors: list[str] = []
-                http_errors: list[str] = []
+                console_errors = browser_evidence["console_errors"]
+                page_errors = browser_evidence["page_errors"]
+                http_errors = browser_evidence["http_errors"]
                 page.on(
                     "console",
                     lambda message: console_errors.append(
@@ -418,6 +477,7 @@ def check_web(
                     if response.status >= 400
                     else None,
                 )
+                browser_evidence["stage"] = "fixture-import"
                 page.goto(base_url, wait_until="domcontentloaded")
                 page.locator("#videoFile").set_input_files(str(video))
                 page.wait_for_function(
@@ -428,37 +488,79 @@ def check_web(
                 page.locator("#subtitleFile").set_input_files(str(source))
                 expect(page.locator("#segments .segment")).to_have_count(2)
                 expect(page.locator("#exportSrt")).to_be_enabled()
+                expect(
+                    page.get_by_role(
+                        "table", name="整体偏移前后字幕起止时间（秒）", exact=True
+                    )
+                ).to_be_visible()
 
-                for label, offset, checks in (
+                for label, offset, clipped_count, dropped_count, checks in (
                     (
                         "zero",
                         "0.000",
+                        0,
+                        0,
                         ((0.124, ""), (0.125, "第一条字幕\n第一条第二行"), (0.625, "")),
                     ),
                     (
                         "positive",
                         "+0.250",
+                        0,
+                        0,
                         ((0.374, ""), (0.375, "第一条字幕\n第一条第二行"), (0.875, "")),
                     ),
                     (
                         "negative",
                         "-0.250",
+                        1,
+                        0,
                         ((0.05, "第一条字幕\n第一条第二行"), (0.375, "")),
                     ),
+                    (
+                        "partial",
+                        "-0.625",
+                        0,
+                        1,
+                        ((0.499, ""), (0.500, "第二条字幕\n第二条第二行"), (1.000, "")),
+                    ),
                 ):
+                    browser_evidence["stage"] = f"{label}-offset"
                     page.locator("#offset").fill(offset)
                     normalized_offset = float(offset)
                     expect(page.locator("#offsetStatus")).to_contain_text(
                         f"整体偏移 {normalized_offset:.3f} 秒"
                     )
-                    if label == "positive":
-                        expect(page.locator("#offsetStatus")).to_contain_text(
-                            "起点跨零裁切 0 条，零点前移除 0 条"
-                        )
-                    if label == "negative":
-                        expect(page.locator("#offsetStatus")).to_contain_text(
-                            "首条有效字幕从 0.000 秒开始；起点跨零裁切 1 条"
-                        )
+                    first_start = expected_cues(normalized_offset)[0].start
+                    expect(page.locator("#offsetStatus")).to_contain_text(
+                        f"首条有效字幕从 {first_start:.3f} 秒开始；"
+                        f"起点跨零裁切 {clipped_count} 条，零点前移除 {dropped_count} 条"
+                    )
+                    comparison_rows = page.locator("#offsetComparisonBody tr")
+                    expect(comparison_rows).to_have_count(2)
+                    expected_rows = []
+                    for cue_index, cue in enumerate(expected_cues(0)):
+                        shifted_start = cue.start + normalized_offset
+                        shifted_end = cue.end + normalized_offset
+                        dropped = shifted_end <= 0
+                        expected_cells = [
+                            f"{cue_index + 1}. {cue.text}",
+                            f"{cue.start:.3f}",
+                            f"{cue.end:.3f}",
+                            "—" if dropped else f"{max(0, shifted_start):.3f}",
+                            "—" if dropped else f"{shifted_end:.3f}",
+                            "零点前移除（不输出）"
+                            if dropped
+                            else "跨零裁切"
+                            if shifted_start < 0
+                            else "保留",
+                        ]
+                        expect(
+                            comparison_rows.nth(cue_index).locator("td")
+                        ).to_have_text(expected_cells)
+                        expected_rows.append(expected_cells)
+                    browser_evidence["comparison_checks"].append(
+                        {"offset": normalized_offset, "rows": expected_rows}
+                    )
                     for timestamp, caption in checks:
                         set_video_time(page, timestamp, caption)
                         if label == "negative" and timestamp == 0.05:
@@ -466,9 +568,25 @@ def check_web(
                                 path=str(artifact_dir / "negative-offset-preview.png"),
                                 full_page=True,
                             )
+                        if label == "partial" and timestamp == 0.500:
+                            page.screenshot(
+                                path=str(artifact_dir / "partial-cues-removed.png"),
+                                full_page=True,
+                            )
 
-                    if label == "negative":
-                        set_video_time(page, 0.875, "第二条字幕\n第二条第二行")
+                    if label in {"positive", "negative"}:
+                        browser_evidence["seek_checks"].append(
+                            {
+                                "offset": normalized_offset,
+                                **click_second_cue_preview(
+                                    page, 1.125 + normalized_offset
+                                ),
+                            }
+                        )
+                        page.screenshot(
+                            path=str(artifact_dir / f"{label}-offset-seek.png"),
+                            full_page=True,
+                        )
                     downloaded = artifact_dir / f"web-{label}.srt"
                     export_srt(page, downloaded)
                     assert_cues_equal(
@@ -481,6 +599,7 @@ def check_web(
                         f"Web {label} SRT bytes differ from CLI output",
                     )
 
+                browser_evidence["stage"] = "all-cues-removed"
                 page.locator("#offset").fill("-2.000")
                 expect(page.locator("#offsetStatus")).to_contain_text(
                     "整体偏移 -2.000 秒后没有有效字幕；零点前移除 2 条"
@@ -492,7 +611,17 @@ def check_web(
                 )
                 require(not console_errors, f"Browser console errors: {console_errors}")
                 require(not page_errors, f"Browser page errors: {page_errors}")
-                require(not http_errors, f"Browser HTTP 5xx responses: {http_errors}")
+                require(not http_errors, f"Browser HTTP errors: {http_errors}")
+                browser_evidence["stage"] = "complete"
+            except Exception:
+                if page is not None and not page.is_closed():
+                    try:
+                        failure_screenshot = artifact_dir / "failure.png"
+                        page.screenshot(path=str(failure_screenshot), full_page=True)
+                        browser_evidence["failure_screenshot"] = failure_screenshot.name
+                    except Exception as screenshot_error:
+                        browser_evidence["screenshot_error"] = str(screenshot_error)
+                raise
             finally:
                 browser.close()
     finally:
@@ -507,12 +636,10 @@ def main() -> int:
         help="preserve CLI outputs, browser downloads, screenshots, and a JSON summary",
     )
     args = parser.parse_args()
-    missing = [binary for binary in ("ffmpeg", "ffprobe") if shutil.which(binary) is None]
-    require(not missing, f"Required media tools are missing: {', '.join(missing)}")
     environment = make_environment()
-    temporary_root = Path(
-        os.environ.get("TMPDIR") or tempfile.gettempdir()
-    ).expanduser().resolve()
+    temporary_root = (
+        Path(os.environ.get("TMPDIR") or tempfile.gettempdir()).expanduser().resolve()
+    )
     temporary_root.mkdir(parents=True, exist_ok=True)
     work_dir = Path(
         tempfile.mkdtemp(prefix="captioncut-subtitle-time-shift-", dir=temporary_root)
@@ -534,49 +661,87 @@ def main() -> int:
     save_command_evidence()
     source = work_dir / "input.srt"
     video = work_dir / "sample.mp4"
-    source.write_text(SOURCE_SRT, encoding="utf-8")
-    original_bytes = source.read_bytes()
-    make_video(video, environment)
-    cli_outputs = check_cli(source, work_dir, artifact_dir, environment)
-    check_web(source, video, work_dir, artifact_dir, environment, cli_outputs)
-    require(source.read_bytes() == original_bytes, "Web smoke modified the input SRT")
-    (artifact_dir / "summary.json").write_text(
-        json.dumps(
-            {
-                "passed": True,
-                "fixtures": [str(source), str(video)],
-                "checks": [
-                    "ffmpeg-generated H.264 fixture and ffprobe/decode validation",
-                    "CLI zero, positive, negative, and all-cues-removed offsets",
-                    "web preview, SRT download parity, and all-cues-removed state",
-                    "source subtitle remains unchanged",
-                    "browser console, page, and HTTP 5xx errors are absent",
-                ],
-                "cli_outputs": [f"cli-{label}.srt" for label in cli_outputs],
-                "web_outputs": [
-                    "web-zero.srt",
-                    "web-positive.srt",
-                    "web-negative.srt",
-                ],
-                "screenshots": [
-                    "negative-offset-preview.png",
-                    "all-cues-removed.png",
-                ],
-                "command_evidence": "command-evidence.json",
-            },
-            ensure_ascii=False,
-            indent=2,
+    browser_evidence: dict[str, Any] = {
+        "console_errors": [],
+        "page_errors": [],
+        "http_errors": [],
+        "seek_checks": [],
+        "comparison_checks": [],
+    }
+    summary: dict[str, Any] = {
+        "passed": False,
+        "stage": "fixtures",
+        "fixtures": [str(source), str(video)],
+        "checks": [],
+        "browser": browser_evidence,
+        "command_evidence": "command-evidence.json",
+    }
+    try:
+        missing = [
+            binary for binary in ("ffmpeg", "ffprobe") if shutil.which(binary) is None
+        ]
+        require(not missing, f"Required media tools are missing: {', '.join(missing)}")
+        source.write_text(SOURCE_SRT, encoding="utf-8")
+        original_bytes = source.read_bytes()
+        make_video(video, environment)
+        summary["checks"].append(
+            "ffmpeg-generated H.264 fixture and ffprobe/decode validation"
         )
-        + "\n",
-        encoding="utf-8",
-    )
-    print("Subtitle time-shift smoke passed: CLI, web preview, and SRT export.")
-    print(f"Fixtures and artifacts saved under TMPDIR: {work_dir}")
-    print(f"Artifacts saved to: {artifact_dir}")
-    print("Complete observed command/output evidence:")
-    print(
-        json.dumps(COMMAND_EVIDENCE, ensure_ascii=False, indent=2)
-    )
+        summary["stage"] = "cli"
+        cli_outputs = check_cli(source, work_dir, artifact_dir, environment)
+        summary["checks"].append(
+            "CLI zero, positive, negative, partial-removal, and all-cues-removed offsets"
+        )
+        summary["stage"] = "web"
+        check_web(
+            source,
+            video,
+            work_dir,
+            artifact_dir,
+            environment,
+            cli_outputs,
+            browser_evidence,
+        )
+        summary["checks"].extend(
+            [
+                "web boundary preview, real seek controls, and SRT download parity",
+                "web partial-removal and all-cues-removed states",
+                "browser console, page, and HTTP errors are absent",
+            ]
+        )
+        summary["stage"] = "source-integrity"
+        require(
+            source.read_bytes() == original_bytes, "Web smoke modified the input SRT"
+        )
+        summary["checks"].append("source subtitle remains unchanged")
+        summary["stage"] = "complete"
+        summary["passed"] = True
+    except Exception as error:
+        summary["error"] = f"{type(error).__name__}: {error}"
+        raise
+    finally:
+        summary["cli_outputs"] = sorted(
+            path.name for path in artifact_dir.glob("cli-*.srt")
+        )
+        summary["web_outputs"] = sorted(
+            path.name for path in artifact_dir.glob("web-*.srt")
+        )
+        summary["screenshots"] = sorted(
+            path.name for path in artifact_dir.glob("*.png")
+        )
+        save_command_evidence()
+        (artifact_dir / "summary.json").write_text(
+            json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        print(
+            "Subtitle time-shift smoke passed: CLI, web preview, and SRT export."
+            if summary["passed"]
+            else "Subtitle time-shift smoke failed; inspect summary.json for details."
+        )
+        print(f"Fixtures and artifacts saved under TMPDIR: {work_dir}")
+        print(f"Artifacts saved to: {artifact_dir}")
+        print("Complete observed command/output evidence:")
+        print(json.dumps(COMMAND_EVIDENCE, ensure_ascii=False, indent=2))
     return 0
 
 

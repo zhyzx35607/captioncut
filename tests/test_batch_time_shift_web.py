@@ -71,11 +71,24 @@ def test_browser_offset_preview_and_srt_vtt_exports(tmp_path):
                 page.wait_for_function(
                     "() => document.querySelectorAll('#segments .segment').length === 1"
                 )
+                assert page.locator("#offsetComparisonBody tr").nth(0).locator("td").all_text_contents() == [
+                    "1. Offset preview", "1.000", "1.500", "1.000", "1.500", "保留"
+                ]
 
                 page.locator("#offset").fill("0.5")
                 page.wait_for_function(
                     "() => document.querySelector('#captionPreview').textContent === ''"
                 )
+                assert page.locator("#offsetComparisonBody tr").nth(0).locator("td").all_text_contents() == [
+                    "1. Offset preview", "1.000", "1.500", "1.500", "2.000", "保留"
+                ]
+                page.locator("#video").evaluate(
+                    "video => { video.play = () => { video.dataset.playRequested = 'true'; return Promise.resolve(); }; }"
+                )
+                page.get_by_role("button", name="预览第 1 条字幕对应片段").click()
+                assert page.locator("#video").evaluate(
+                    "video => [video.currentTime, video.dataset.playRequested]"
+                ) == [1.5, "true"]
                 page.locator("#video").evaluate(
                     "video => { video.currentTime = 1.75; }"
                 )
@@ -103,6 +116,16 @@ def test_browser_offset_preview_and_srt_vtt_exports(tmp_path):
                 _download_and_assert(
                     page, tmp_path, "vtt", [SubtitleCue(0.75, 1.25, "Offset preview")]
                 )
+
+                page.locator("#offset").fill("-1.25")
+                assert page.locator("#offsetComparisonBody tr").nth(0).locator("td").all_text_contents() == [
+                    "1. Offset preview", "1.000", "1.500", "0.000", "0.250", "跨零裁切"
+                ]
+                page.locator("#offset").fill("-1.5")
+                assert page.locator("#offsetComparisonBody tr").nth(0).locator("td").all_text_contents() == [
+                    "1. Offset preview", "1.000", "1.500", "—", "—", "零点前移除（不输出）"
+                ]
+                assert page.locator("#exportSrt").is_disabled()
             finally:
                 browser.close()
     finally:
