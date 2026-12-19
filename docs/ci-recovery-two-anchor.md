@@ -3,20 +3,13 @@
 ## 原失败与日志阻塞
 
 - 脱敏失败提交：`4d43d397b1b35f39329cb6fdeece26f66098a22e`（Actions #156）和 `29cf3f9f11f9244412c9eba60fb7eb691c4961dd`（Actions #157）。
-- 两次失败步骤均为“实跑双锚点字幕校正 CLI、网页预览与 SRT/VTT 下载”，工作流调用 `uv run python scripts/smoke_two_anchor_sync.py --artifacts-dir "$RUNNER_TEMP/two-anchor-sync"`。
+- 两次失败步骤均为“实跑双锚点字幕校正 CLI、网页预览与 SRT/VTT 下载”，原失败提交的工作流调用了当时的双锚点实跑脚本。该脚本已被当前分支的 `scripts/smoke_calibration_recovery.sh` 替代。
 - 可见错误仅为 `Process completed with exit code 1.`。完整步骤日志和 Python 异常不可取得：当前 `gh auth status` 显示未登录，匿名 GitHub API 请求返回 `403`（API 速率限制已耗尽）。
 - 因此原始错误、根因和针对该根因的修复均未证实。本次改动增加回归覆盖和新的端到端实跑，不修改字幕校正核心逻辑；不得将其描述为已修复原 CI 故障。取得原日志后仍需根据完整异常确认并修复根因。
 
 ## 复现与本轮验证
 
-在原失败提交检出后，可按失败工作流重跑：
-
-```bash
-uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
-uv run python scripts/smoke_two_anchor_sync.py --artifacts-dir "$RUNNER_TEMP/two-anchor-sync"
-```
-
-本轮新增工作流步骤使用同一组针对性回归，并运行原创样例端到端脚本：
+当前分支的工作流使用以下针对性回归和原创样例端到端脚本：
 
 ```bash
 uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
