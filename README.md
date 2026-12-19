@@ -155,12 +155,13 @@ captioncut lint 字幕文件 --timeline --media-duration 60 --format json --outp
 
 `shift-subtitles` 可批量平移一条字幕轨中的全部条目，也可指定序号范围；每次运行都会逐条显示调整前后的时间。`--offset` 以秒设置整体偏移，正数延后、负数提前；也可用 `--delay-ms` 或 `--advance-ms` 以毫秒指定，三者互斥。`--preview-only` 只预览、不写文件。输入输出扩展名决定读取和导出格式，支持 `.srt` 与 `.vtt`，因此也能在平移时转换格式；输出不能覆盖输入。
 
-先用 SRT 样例分别生成延后 0.5 秒的 SRT 和提前 0.5 秒的 WebVTT。第三条命令读取刚生成的 WebVTT，再延后 0.25 秒并另存为 WebVTT。
+先用 SRT 样例分别生成延后 0.5 秒的 SRT 和提前 0.5 秒的 WebVTT。第三条命令读取刚生成的 WebVTT，再延后 0.25 秒并另存为 WebVTT；最后一条使用零偏移，保持原字幕时间，另存以便对照。
 
 ```bash
 captioncut shift-subtitles examples/sample.srt shifted-late.srt --offset 0.5
 captioncut shift-subtitles examples/sample.srt shifted-early.vtt --offset -0.5
 captioncut shift-subtitles shifted-early.vtt shifted-vtt.vtt --offset 0.25
+captioncut shift-subtitles examples/sample.srt shifted-zero.srt --offset 0
 ```
 
 如需先查看结果但不写出文件，可加 `--preview-only`；`--cue-range START:END` 可只平移从 1 开始、首尾均包含的序号范围，省略时平移整条字幕轨：
@@ -170,7 +171,7 @@ captioncut shift-subtitles examples/sample.srt preview.srt --offset 0.25 --cue-r
 captioncut shift-subtitles examples/sample.srt shifted.srt --offset 0.25 --cue-range 2:3
 ```
 
-范围末尾不能超过文件中的字幕条数。提前后若字幕跨过 0 秒，导出时起点会截到 0 秒；完全落在 0 秒之前的条目会被省略。若省略后没有任何可写字幕，命令会报错。
+范围末尾不能超过文件中的字幕条数。平移后的结束时间小于或等于 0 秒（`end <= 0`）的条目会被移除；开始时间小于 0、结束时间大于 0 的条目，导出时起点会截到 0 秒。命令行会分别显示跨零裁切和移除条数。若全部条目被移除，写出模式会报错且不写入输出文件；`--preview-only` 仍可查看统计，不写文件。
 
 其他命令行字幕处理也可直接读取 `.vtt`。字幕输出格式根据输出文件扩展名选择；例如 `preview`、`render`、`replace` 和 `retime` 可使用 VTT 输入，`render` 用 `.vtt` 结尾的 `--subtitle-output` 导出裁剪并校正时间后的 VTT：
 
@@ -211,15 +212,15 @@ captioncut serve --workspace (Join-Path $workDir "workspace")
 captioncut serve --workspace ./captioncut-workspace
 ```
 
-按终端显示的本地地址打开网页，按 `Ctrl-C` 停止服务。GIF 示例目录也提供启动网页编辑器的脚本 `examples/gif_export/一键启动.sh`；它通过 `uv run` 启动本地服务，需要已安装 `uv`，并非通用安装器。
+按终端显示的本地地址打开网页，导入本地视频和 SRT 或 WebVTT 字幕。固定时差用“整体偏移（秒）”调整；若开头对齐、后续逐渐偏离，则在“双点校正字幕漂移”中设置两个对应时间点。预览并确认校正后，可导出 SRT、WebVTT 或带字幕视频。按 `Ctrl-C` 停止服务。GIF 示例目录也提供启动网页编辑器的脚本 `examples/gif_export/一键启动.sh`；它通过 `uv run` 启动本地服务，需要已安装 `uv`，并非通用安装器。
 
 ## 字幕偏移、预览与完整导出
 
 “整体偏移（秒）”和命令行 `--offset` 的单位都是秒，可输入到毫秒精度，例如 `0.001` 秒等于 `1` 毫秒。正值让字幕延后，负值让字幕提前，`0` 表示不调整。
 
-启动 `captioncut serve` 后，导入视频和主字幕 SRT 或 WebVTT。在“整体偏移（秒）”中输入 `0.5` 可让字幕延后半秒，输入 `-0.5` 可让字幕提前半秒，也可点击旁边的毫秒按钮微调。播放器会立即更新。状态提示会显示跨过 0 秒而被截到 0 的条数，以及结束时间小于或等于 0 秒而被移除的条数。
+已有本地视频和字幕即可离线校准，无需重新语音识别；预览和另存输出不会修改源视频或原 SRT/WebVTT。启动 `captioncut serve` 后，导入视频和主字幕 SRT 或 WebVTT。在“整体偏移（秒）”中输入 `0.5` 可让字幕延后半秒，输入 `-0.5` 可让字幕提前半秒，也可点击旁边的毫秒按钮微调。播放器会立即更新。状态提示会显示跨过 0 秒而被截到 0 的条数，以及结束时间小于或等于 0 秒而被移除的条数。在“整体偏移时间对照”中检查每条字幕的原始时间与经整体偏移、零点处理后的输出起止时间，再将播放器拖到对应对白附近播放，核对字幕出现、消失与声音是否同步；片段导出会另按所选范围裁切并从零计时。
 
-检查预览后，在“导出格式”中选择 SRT 或 WebVTT，再点击对应的“导出 SRT 字幕”或“导出 WebVTT 字幕”下载校正后的字幕。点击“导出带字幕视频”可生成烧录字幕的成片。导出字幕和视频时，偏移后的字幕结束时间均须在源视频时长以内。
+检查预览后，在“导出格式”中选择 SRT 或 WebVTT，再点击对应的“导出 SRT 字幕”或“导出 WebVTT 字幕”下载校正后的字幕。点击“导出带字幕视频”可生成烧录字幕的成片。导出字幕和视频时，偏移后的字幕结束时间均须在源视频时长以内。若偏移后全部字幕被移除，网页字幕预览为空，字幕和带字幕视频导出按钮会禁用；命令行 `shift-subtitles` 写出时若全部字幕被移除，会提示错误且不写入输出文件。网页导出字幕时，若所选裁剪范围内没有有效字幕，也会提示错误且不生成空字幕文件。
 
 下例先预览延后和提前的效果，再将偏移改为 0.1 秒重新生成预览并导出校正后的 SRT 和完整视频。
 
@@ -349,7 +350,7 @@ captioncut serve --workspace "$WORK_DIR/workspace"
 
 导入 `$WORK_DIR/sample/原创夜航短片.mp4` 和 `$WORK_DIR/sample/人为漂移字幕.srt`。将原字幕第 2 秒对齐到视频第 3 秒，再将原字幕第 12 秒对齐到视频第 15 秒。预览应显示原第 7 秒的字幕标记移到第 9 秒。校准预览就绪后、确认应用前，导出按钮会保持不可用；试用撤销后可确认标记恢复到第 7 秒，再应用调整。导出区域可选择 SRT 或 WebVTT 格式。退出网页服务后，可删除 `$WORK_DIR` 清理样片和工作区。
 
-也可用命令行生成校准后的 SRT。参数单位均为秒，输入与输出路径应不同：
+已知两处字幕原时间及其在视频中的实际时间时，也可用命令行 `retime` 按两个锚点校正；参数单位均为秒，输入与输出路径应不同：
 
 ```bash
 captioncut retime examples/two_point_retiming/人为漂移字幕.srt \
@@ -861,6 +862,14 @@ bash scripts/smoke_ci_export_recovery.sh
 ```
 
 `smoke_ci_export_recovery.sh` 可单独用于冷启动检查隔离环境中的真实字幕视频导出：它要求先设置可写的 `TMPDIR`，并要求 `uv`、`ffmpeg`、`ffprobe` 和 `python` 都能从 `PATH` 找到。脚本会在临时目录创建独立虚拟环境，生成样片、导出并验证 SRT 与视频流、完整解码视频，然后清理本次工作目录；若失败，先检查上述命令是否可用，以及临时目录是否可写且有足够空间。此脚本不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
+
+只需验证字幕时间平移时，可运行：
+
+```bash
+uv run python scripts/smoke_subtitle_time_shift.py --artifacts-dir "$TMPDIR/captioncut-time-shift-artifacts"
+```
+
+此测试复用上述开发依赖和 Playwright Chromium，在本机生成样片，验证 CLI 正、负、零偏移、跨零裁切、部分移除与全移除拒绝写出，以及网页播放预览、实际下载 SRT 与 CLI 输出一致，并检查原始字幕不变。`--artifacts-dir` 必须位于 `$TMPDIR` 下；运行成功后会保存 `cli-{zero,positive,negative,partial}.srt`、`web-{zero,positive,negative,partial}.srt`、`negative-offset-preview.png`、`partial-cues-removed.png`、`all-cues-removed.png`、正负偏移的 `*-offset-seek.png`，以及含实际命令、返回码和输出的 `command-evidence.json` 与检查汇总 `summary.json`。
 
 只需验证字幕翻译、校对与导出时，可运行：
 

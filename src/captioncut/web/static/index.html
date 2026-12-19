@@ -115,22 +115,14 @@
     .offset-controls { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
     .offset-controls button { padding:6px 8px; font-size:12px; }
     .offset-status { flex-basis:100%; margin:0; }
-    .cue-shift { display:grid; gap:9px; width:100%; padding:11px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
-    .cue-shift-heading h3 { margin:0 0 3px; font-size:14px; }
-    .cue-shift-heading p,.cue-shift-status { margin:0; color:var(--muted); font-size:12px; }
-    .cue-shift-controls { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
-    .cue-shift-controls label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
-    .cue-shift-controls select { min-width:150px; }
-    .cue-shift-controls input { width:115px; }
-    .cue-shift-buttons,.cue-shift-selection-actions { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
-    .cue-shift-buttons button,.cue-shift-selection-actions button { min-height:34px; padding:6px 8px; font-size:12px; }
-    .cue-shift-list { display:grid; gap:5px; max-height:210px; overflow:auto; }
-    .cue-shift-cue { display:grid; grid-template-columns:18px minmax(0,1fr); gap:7px; align-items:start; padding:7px; border:1px solid var(--line); border-radius:7px; background:white; }
-    .cue-shift-cue input { margin:3px 0 0; accent-color:var(--accent); }
-    .cue-shift-cue-copy { display:grid; gap:2px; min-width:0; }
-    .cue-shift-cue-text { overflow:hidden; color:var(--ink); font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
-    .cue-shift-cue-times { color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
-    .cue-shift-empty { margin:0; color:var(--muted); font-size:12px; }
+    .offset-comparison { display:grid; gap:9px; width:100%; min-width:0; padding:11px; border:1px solid var(--line); border-radius:9px; background:#f7faf8; }
+    .offset-comparison h3 { margin:0 0 3px; font-size:14px; }
+    .offset-comparison p { margin:0; color:var(--muted); font-size:12px; }
+    .offset-comparison-scroll { max-height:240px; overflow:auto; }
+    .offset-comparison table { width:100%; min-width:600px; border-collapse:collapse; background:white; font-size:12px; font-variant-numeric:tabular-nums; }
+    .offset-comparison th,.offset-comparison td { padding:7px; border:1px solid var(--line); text-align:left; white-space:nowrap; }
+    .offset-comparison th { position:sticky; top:0; background:#edf4ef; }
+    .offset-comparison td:first-child { min-width:130px; max-width:220px; white-space:pre-line; overflow-wrap:anywhere; }
     .style-editor { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px 12px; width:100%; }
     .style-editor label { min-width:0; }
     .style-editor input[type=range] { width:100%; }
@@ -521,35 +513,16 @@
           </div>
           <p id="offsetStatus" class="hint offset-status" role="status" aria-live="polite">导入字幕后显示偏移、跨零截断和零点前移除的条数。</p>
           <span class="hint">正偏移延后字幕，负偏移提前字幕；导出时偏移后字幕不得超出视频时长。</span>
-          <section class="cue-shift" aria-labelledby="cueShiftHeading">
-            <div class="cue-shift-heading">
-              <h3 id="cueShiftHeading">指定字幕额外偏移</h3>
-              <p>此偏移叠加在整体偏移之后，仅影响预览和导出，不修改原字幕时间；正数延后，负数提前。</p>
+          <section class="offset-comparison" aria-labelledby="offsetComparisonHeading">
+            <div>
+              <h3 id="offsetComparisonHeading">整体偏移时间对照</h3>
+              <p>按当前字幕模式显示原时间与整体偏移、零点处理后的输出时间（秒，精确到毫秒）。片段导出会再按所选范围裁切并从零计时。</p>
             </div>
-            <div class="cue-shift-controls">
-              <label for="shiftScope">偏移范围
-                <select id="shiftScope">
-                  <option value="selected" selected>仅勾选字幕</option>
-                  <option value="all">全部可见字幕</option>
-                </select>
-              </label>
-              <label for="shiftOffset">额外偏移（秒）
-                <input id="shiftOffset" type="number" step="0.001" value="0.000">
-              </label>
-              <div class="cue-shift-buttons" role="group" aria-label="以毫秒调整指定字幕偏移">
-                <button type="button" data-shift-ms="-100">提前 100 毫秒</button>
-                <button type="button" data-shift-ms="-10">提前 10 毫秒</button>
-                <button type="button" data-shift-ms="10">延后 10 毫秒</button>
-                <button type="button" data-shift-ms="100">延后 100 毫秒</button>
-              </div>
-              <div class="cue-shift-selection-actions" role="group" aria-label="指定字幕选择范围">
-                <button id="shiftSelectAll" type="button">勾选全部</button>
-                <button id="shiftClearSelection" type="button">清空选择</button>
-              </div>
-            </div>
-            <p id="shiftStatus" class="cue-shift-status" role="status" aria-live="polite">导入字幕后勾选要单独提前或延后的字幕；时间对照会显示整体偏移后和最终时间。</p>
-            <div id="shiftCueList" class="cue-shift-list" aria-label="字幕偏移范围与时间差异预览">
-              <p class="cue-shift-empty">导入字幕后可选择要单独偏移的条目。</p>
+            <div class="offset-comparison-scroll">
+              <table aria-label="整体偏移前后字幕起止时间（秒）">
+                <thead><tr><th scope="col">字幕</th><th scope="col">原开始</th><th scope="col">原结束</th><th scope="col">输出开始</th><th scope="col">输出结束</th><th scope="col">状态</th></tr></thead>
+                <tbody id="offsetComparisonBody"><tr><td colspan="6">当前字幕模式下没有有文字内容的字幕。</td></tr></tbody>
+              </table>
             </div>
           </section>
           <div class="style-heading">
@@ -736,12 +709,7 @@
     const secondarySubtitleInput = document.querySelector('#secondarySubtitleFile');
     const subtitleMode = document.querySelector('#subtitleMode');
     const offsetStatus = document.querySelector('#offsetStatus');
-    const shiftScope = document.querySelector('#shiftScope');
-    const shiftOffset = document.querySelector('#shiftOffset');
-    const shiftStatus = document.querySelector('#shiftStatus');
-    const shiftCueList = document.querySelector('#shiftCueList');
-    const shiftSelectedIndexes = new Set();
-    let shiftCueSignature = '';
+    const offsetComparisonBody = document.querySelector('#offsetComparisonBody');
     const realignSubtitlesButton = document.querySelector('#realignSubtitles');
     const bilingualSummary = document.querySelector('#bilingualSummary');
     const translationSourceLanguage = document.querySelector('#translationSourceLanguage');
@@ -1713,6 +1681,37 @@
       }
       const firstStart = cueState.cues[0].displayStart.toFixed(3);
       offsetStatus.textContent = `整体偏移 ${offsetValue().toFixed(3)} 秒，首条有效字幕从 ${firstStart} 秒开始；起点跨零裁切 ${cueState.clippedCount} 条，零点前移除 ${cueState.droppedCount} 条。`;
+    }
+
+    function renderOffsetComparison(sourceCues, cueState) {
+      if (!sourceCues.length) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 6;
+        cell.textContent = '当前字幕模式下没有有文字内容的字幕。';
+        row.append(cell);
+        offsetComparisonBody.replaceChildren(row);
+        return;
+      }
+      const shiftedBySource = new Map(cueState.cues.map(cue => [cue.sourceIndex, cue]));
+      offsetComparisonBody.replaceChildren(...sourceCues.map((cue, index) => {
+        const shifted = shiftedBySource.get(index);
+        const row = document.createElement('tr');
+        const values = [
+          `${index + 1}. ${cue.text}`,
+          Number(cue.start).toFixed(3),
+          Number(cue.end).toFixed(3),
+          shifted ? shifted.displayStart.toFixed(3) : '—',
+          shifted ? shifted.end.toFixed(3) : '—',
+          !shifted ? '零点前移除（不输出）' : (shifted.start < 0 ? '跨零裁切' : '保留')
+        ];
+        values.forEach(value => {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          row.append(cell);
+        });
+        return row;
+      }));
     }
 
     function currentStyle() {
@@ -3562,10 +3561,12 @@
 
     function updateExportControls() {
       updateTranslationControls();
-      const sourceHasSubtitles = visibleSubtitleCues().some(item => String(item.text).trim());
-      const cueState = shiftedSubtitleCues(visibleSubtitleCues());
+      const sourceCues = visibleSubtitleCues();
+      const sourceHasSubtitles = sourceCues.length > 0;
+      const cueState = shiftedSubtitleCues(sourceCues);
       const hasSubtitles = cueState.cues.length > 0;
       updateOffsetStatus(cueState);
+      renderOffsetComparison(sourceCues, cueState);
       const previewPending = Boolean(retimePreview);
       const bilingualBlocked = bilingualExportBlocked();
       exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending || bilingualBlocked;

@@ -1189,17 +1189,42 @@ def _shift_subtitles_cli(args: argparse.Namespace) -> int:
     offset = _subtitle_offset(args)
     shifted = shift_selected_cues(cues, offset, indexes=indexes)
     shifted_indexes = set(range(len(cues))) if indexes is None else set(indexes)
+    retained = [cue for cue in shifted if cue.end > 0]
+    crossing_zero_count = sum(
+        shifted[index].start < 0 < shifted[index].end for index in shifted_indexes
+    )
+    dropped_count = sum(
+        shifted[index].end <= 0 for index in shifted_indexes
+    )
+    print(f"输入字幕：{source}")
+    print(f"输出字幕：{output}")
     print(f"字幕偏移：{offset:+.3f} 秒；共 {len(cues)} 条字幕。")
+    print(f"跨越零点并从 0 秒开始：{crossing_zero_count} 条字幕。")
+    print(f"完全位于零点之前并丢弃：{dropped_count} 条字幕。")
     for index, (before, after) in enumerate(zip(cues, shifted, strict=True), 1):
         state = "平移" if index - 1 in shifted_indexes else "保持不变"
+        if index - 1 in shifted_indexes and after.end <= 0:
+            state = "丢弃"
         print(f"\n第 {index} 条字幕（{state}）")
         print(f"调整前：{before.start:.3f}–{before.end:.3f} 秒")
-        print(f"调整后：{after.start:.3f}–{after.end:.3f} 秒")
+        if after.end <= 0 and index - 1 in shifted_indexes:
+            print(f"调整后：结束于 {after.end:.3f} 秒，字幕将丢弃")
+        elif after.start < 0 < after.end and index - 1 in shifted_indexes:
+            print(
+                f"调整后：0.000–{after.end:.3f} 秒（开始时间截至 0 秒）"
+            )
+        else:
+            print(f"调整后：{after.start:.3f}–{after.end:.3f} 秒")
 
     if args.preview_only:
         print("仅预览，未写入输出文件。")
         return 0
 
+    if not retained:
+        raise ValueError(
+            f"平移后全部 {dropped_count} 条字幕都位于零点之前，未写入输出文件；"
+            "请减小提前量或调整字幕时间。"
+        )
     _validate_shift_serialization(shifted, output_suffix)
     written = _write_subtitles(shifted, output)
     print(f"字幕平移完成：{written}")
@@ -1511,6 +1536,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "按相同秒数整体平移全部字幕，并逐条显示调整前后的时间；"
             "--offset 正数表示延后、负数表示提前。正常运行时写入指定输出文件，"
+            "跨越零点的字幕将从 0 秒开始，完全位于零点之前的字幕将丢弃并报告数量；"
             "使用 --preview-only 时只显示预览。"
         ),
     )

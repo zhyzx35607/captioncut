@@ -1521,9 +1521,12 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         format_info = _SUBTITLE_FORMATS.get(selected_format)
                         if format_info is None:
                             raise ValueError("字幕格式请选择 SRT 或 WebVTT。")
+                        clipped_cues = _clip_to_srt(cues, start, end)
+                        if not clipped_cues:
+                            raise ValueError("裁剪后没有可用字幕，请调整裁剪范围或字幕时间。")
                         suffix, _, write_subtitles, _ = format_info
                         output = _unique_path(projects, f"{video.stem}_字幕", suffix)
-                        write_subtitles(_clip_to_srt(cues, start, end), output)
+                        write_subtitles(clipped_cues, output)
                         self._json({
                             "name": output.name,
                             "url": f"/download/{quote(output.name)}",
