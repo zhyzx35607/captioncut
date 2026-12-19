@@ -945,12 +945,12 @@
       if (!issues.length) {
         const empty = document.createElement('p');
         empty.className = 'quality-report-empty';
-        empty.textContent = '未发现明显空档、重叠或阅读速度过快。';
+        empty.textContent = '未发现明显空档、重叠、顺序异常或阅读速度过快。';
         container.append(empty);
         return;
       }
 
-      const typeLabels = { gap: '字幕空档', overlap: '字幕重叠', reading_speed: '阅读速度' };
+      const typeLabels = { gap: '字幕空档', overlap: '字幕重叠', out_of_order: '字幕时间顺序倒退', reading_speed: '阅读速度' };
       const issueList = document.createElement('div');
       issueList.className = 'quality-issue-list';
       issues.forEach(issue => {
@@ -960,9 +960,10 @@
         const title = document.createElement('strong');
         title.textContent = `${typeLabels[issue.kind] || '质量问题'} · 第 ${issue.cue_index} 条 · ${qualityTimeRange(issue.cue_start, issue.cue_end)}`;
         const detail = document.createElement('span');
-        detail.textContent = issue.related_cue_index == null
-          ? issue.message
-          : `关联第 ${issue.related_cue_index} 条（${qualityTimeRange(issue.related_cue_start, issue.related_cue_end)}）；${issue.message}`;
+        const relatedCue = issue.related_cue_index == null
+          ? ''
+          : `关联第 ${issue.related_cue_index} 条（${qualityTimeRange(issue.related_cue_start, issue.related_cue_end)}）；`;
+        detail.textContent = `问题区间：${qualityTimeRange(issue.start, issue.end)}；${relatedCue}${issue.message}`;
         button.append(title, detail);
         button.addEventListener('click', () => seekQualityIssue(track, issue));
         issueList.append(button);

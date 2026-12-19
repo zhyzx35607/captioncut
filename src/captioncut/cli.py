@@ -1008,11 +1008,13 @@ def _lint(args: argparse.Namespace) -> int:
         quality_labels = {
             "gap": "字幕空档",
             "overlap": "字幕重叠",
+            "out_of_order": "字幕时间顺序倒退",
             "reading_speed": "阅读速度",
         }
         quality_units = {
             "gap": "秒",
             "overlap": "秒",
+            "out_of_order": "秒",
             "reading_speed": "字/秒",
         }
         report = {
@@ -1444,7 +1446,7 @@ def build_parser() -> argparse.ArgumentParser:
     lint_mode.add_argument(
         "--quality",
         action="store_true",
-        help="改为检查字幕空档、时间重叠和阅读速度",
+        help="改为检查时间顺序、空档、重叠和阅读速度",
     )
     lint_mode.add_argument(
         "--timeline",

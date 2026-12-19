@@ -146,3 +146,52 @@ def test_media_duration_requires_timeline_mode(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "--media-duration 必须与 --timeline 一起使用" in result.stderr
 
+
+@pytest.mark.parametrize("report_format", ["json", "markdown"])
+def test_quality_report_exports_order_anomalies_with_cue_indexes_and_ranges(
+    tmp_path: Path, report_format: str
+) -> None:
+    source = tmp_path / "captions.srt"
+    source.write_text(
+        "1\n00:00:02,000 --> 00:00:04,000\nfirst\n\n"
+        "2\n00:00:01,000 --> 00:00:02,000\nsecond\n\n"
+        "3\n00:00:08,000 --> 00:00:09,000\nthird\n",
+        encoding="utf-8",
+    )
+    original = source.read_text(encoding="utf-8")
+    output = tmp_path / f"quality.{report_format}"
+
+    result = _lint(
+        source,
+        "--quality",
+        "--format",
+        report_format,
+        "--output",
+        str(output),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+    assert source.read_text(encoding="utf-8") == original
+    exported = output.read_text(encoding="utf-8")
+    if report_format == "json":
+        report = json.loads(exported)
+        order_issue = next(
+            issue for issue in report["issues"] if issue["issue_type"] == "字幕时间顺序倒退"
+        )
+        assert (
+            order_issue["subtitle_index"],
+            order_issue["related_subtitle_index"],
+            order_issue["subtitle_time"],
+            order_issue["related_subtitle_time"],
+        ) == (2, 1, "1.000–2.000 秒", "2.000–4.000 秒")
+        assert any(issue["issue_type"] == "字幕空档" for issue in report["issues"])
+    else:
+        assert exported.startswith("# 字幕质量检查报告\n")
+        assert "| 字幕序号 | 关联字幕序号 | 字幕时间 | 关联字幕时间 | 检查时间 | 问题类型 |" in exported
+        assert (
+            "| 2 | 1 | 1.000–2.000 秒 | 2.000–4.000 秒 | "
+            "1.000–2.000 秒 | 字幕时间顺序倒退 |"
+        ) in exported
+        assert "| 字幕空档 |" in exported
+
