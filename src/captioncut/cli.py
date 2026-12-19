@@ -54,6 +54,7 @@ from .subtitles import (
     write_srt,
     write_vtt,
 )
+from .subtitles.excerpt import excerpt_cues, parse_excerpt_time
 from .subtitles.split import split_cues_by_count
 from .two_point_retiming import apply_two_point_retiming
 from .vertical_reframe import export_reframe
@@ -1177,6 +1178,45 @@ def _srt_split(args: argparse.Namespace) -> int:
     return 0
 
 
+def _subtitle_excerpt(args: argparse.Namespace) -> int:
+    source = Path(args.input).expanduser()
+    output = Path(args.output).expanduser()
+    if source.suffix.lower() != ".srt":
+        raise ValueError("输入字幕必须是 .srt 文件。")
+    if output.suffix.lower() != ".srt":
+        raise ValueError("输出字幕必须是 .srt 文件。")
+    if _paths_identify_same_file(source, output):
+        raise ValueError("输出文件不能覆盖输入字幕文件。")
+    if output.exists() or output.is_symlink():
+        raise ValueError(f"输出文件已存在，请选择其他路径：{output}")
+
+    start = parse_excerpt_time(args.start, "开始时间")
+    end = parse_excerpt_time(args.end, "结束时间")
+    try:
+        cues = read_srt(source)
+    except UnicodeError as error:
+        raise ValueError(f"SRT 字幕编码无效，请使用 UTF-8 编码：{source}") from error
+    except OSError as error:
+        raise ValueError(f"无法读取 SRT 字幕文件：{source}（{error}）") from error
+    except ValueError as error:
+        raise ValueError(f"SRT 字幕格式无效：{error}") from error
+
+    excerpted = excerpt_cues(cues, start, end)
+    rendered = serialize_srt(excerpted)
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("x", encoding="utf-8") as stream:
+            stream.write(rendered)
+    except FileExistsError as error:
+        raise ValueError(f"输出文件已存在，请选择其他路径：{output}") from error
+    except OSError as error:
+        raise ValueError(f"无法写入提取后的 SRT 字幕：{error}") from error
+
+    print(f"字幕片段导出完成：{len(excerpted)} 条字幕，片段时长 {end - start:.3f} 秒。")
+    print(f"已导出：{output}")
+    return 0
+
+
 def _export_ass(args: argparse.Namespace) -> int:
     source = Path(args.input).expanduser()
     output = Path(args.output).expanduser()
@@ -1552,6 +1592,36 @@ def build_parser() -> argparse.ArgumentParser:
         help="拆分结果的输出目录",
     )
     srt_split.set_defaults(run=_srt_split)
+
+    subtitle_excerpt = commands.add_parser(
+        "subtitle-excerpt",
+        help="提取指定时间范围的 SRT 字幕并归零时间轴",
+        description=(
+            "提取与起止时间有正时长交集的 SRT 字幕，裁切越界部分，"
+            "并将输出时间轴归零到片段起点；不覆盖输入或已有输出文件。"
+        ),
+    )
+    subtitle_excerpt.add_argument("input", metavar="输入字幕", help="输入 .srt 字幕文件")
+    subtitle_excerpt.add_argument(
+        "--start",
+        required=True,
+        metavar="开始时间",
+        help="片段开始时间：非负秒数或 SRT 时间码，例如 60 或 00:01:00,000",
+    )
+    subtitle_excerpt.add_argument(
+        "--end",
+        required=True,
+        metavar="结束时间",
+        help="片段结束时间：非负秒数或 SRT 时间码，必须大于开始时间",
+    )
+    subtitle_excerpt.add_argument(
+        "-o",
+        "--output",
+        required=True,
+        metavar="输出字幕",
+        help="输出新的 .srt 字幕文件，不覆盖已有文件",
+    )
+    subtitle_excerpt.set_defaults(run=_subtitle_excerpt)
 
     subtitle_convert_batch = commands.add_parser(
         "subtitle-convert-batch",

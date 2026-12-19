@@ -8,6 +8,7 @@ CaptionCut 是在本机运行的字幕格式转换与视频字幕编辑工具。
 - 通过命令行在 SRT 与 WebVTT（VTT）之间双向转换，也可在字幕处理命令中使用 VTT 文件。
 - 并排编辑和预览两种语言的字幕，检查配对与时间差，手动校正后导出双语 SRT 或视频，也可在线生成译文。
 - 按指定的字幕条数拆分 SRT，保留原时间码和文本，并可逐份下载。
+- 按时间区间截取 SRT，将跨界字幕裁切并从片段起点重新计时；命令行为 `subtitle-excerpt`，网页入口为“按片段截取字幕”，无需视频。
 - 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT。
 - 调整字幕字体、位置和样式，处理竖屏构图、音频及固定区域打码。
 - 使用命令行预览、渲染视频、检查字幕，或调用其他导出工具。
@@ -15,7 +16,7 @@ CaptionCut 是在本机运行的字幕格式转换与视频字幕编辑工具。
 
 ## 系统要求与安装
 
-需要 Python 3.10 或更高版本。CaptionCut 无运行时 Python 依赖，字幕格式转换不需要 FFmpeg。视频预览和视频导出需要 FFmpeg 的 `ffmpeg` 与 `ffprobe` 命令；将中文字幕烧录到视频还需要系统中安装可显示中文的字体。单独导出 SRT 不需要字体。
+需要 Python 3.10 或更高版本。CaptionCut 无运行时 Python 依赖，字幕格式转换、按时间区间截取字幕均不需要 FFmpeg。视频预览和视频导出需要 FFmpeg 的 `ffmpeg` 与 `ffprobe` 命令；将中文字幕烧录到视频还需要系统中安装可显示中文的字体。单独导出 SRT 不需要字体。
 
 Ubuntu 或 Debian 可运行以下命令安装 FFmpeg 和 Noto CJK 字体：
 
@@ -45,11 +46,15 @@ ffprobe -version
 
 如系统找不到 `ffmpeg`，安装 FFmpeg 后重新打开终端，并确认 `ffmpeg -version` 与 `ffprobe -version` 均能运行。若导出的视频中文字幕显示为方框或缺字，请先安装中文字库，在 CaptionCut 字体设置中选择已安装的字体名称，再运行同一条预览或导出命令。
 
-在仓库根目录创建 Python 虚拟环境并安装 CaptionCut。Linux 和 macOS 使用：
+以下普通安装使用 Python 自带的 `venv` 和 pip，不需要 `uv`。在仓库根目录运行，将虚拟环境、pip 缓存和 Python 字节码缓存放在 `TMPDIR`，不在仓库中创建 `.venv`。Linux 和 macOS 使用：
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+export PIP_CACHE_DIR="$TMPDIR/captioncut-pip-cache"
+export PYTHONPYCACHEPREFIX="$TMPDIR/captioncut-pycache"
+python3 -m venv "$TMPDIR/captioncut-venv"
+source "$TMPDIR/captioncut-venv/bin/activate"
 python -m pip install --upgrade pip
 python -m pip install .
 ```
@@ -57,13 +62,17 @@ python -m pip install .
 Windows PowerShell 使用：
 
 ```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+if (-not $env:TMPDIR) { $env:TMPDIR = Join-Path ([System.IO.Path]::GetTempPath()) "captioncut" }
+New-Item -ItemType Directory -Force -Path $env:TMPDIR | Out-Null
+$env:PIP_CACHE_DIR = Join-Path $env:TMPDIR "captioncut-pip-cache"
+$env:PYTHONPYCACHEPREFIX = Join-Path $env:TMPDIR "captioncut-pycache"
+py -3 -m venv (Join-Path $env:TMPDIR "captioncut-venv")
+& (Join-Path $env:TMPDIR "captioncut-venv\Scripts\Activate.ps1")
 python -m pip install --upgrade pip
 python -m pip install .
 ```
 
-之后运行 `captioncut` 命令前，先在仓库根目录激活虚拟环境。重新打开终端时，Linux 或 macOS 运行 `source .venv/bin/activate`，Windows PowerShell 运行 `& .\.venv\Scripts\Activate.ps1`。
+之后运行 `captioncut` 命令前，先激活上述虚拟环境。请记录安装时 `TMPDIR` 的实际路径；重新打开终端时，先将 `TMPDIR` 设为同一路径，重新执行上方对应系统的 `PIP_CACHE_DIR` 和 `PYTHONPYCACHEPREFIX` 设置行，再在 Linux 或 macOS 运行 `source "$TMPDIR/captioncut-venv/bin/activate"`，Windows PowerShell 运行 `& (Join-Path $env:TMPDIR "captioncut-venv\Scripts\Activate.ps1")`。临时目录被清理后需重新安装。
 
 ## SRT 与 WebVTT 格式转换
 
@@ -138,6 +147,59 @@ Get-ChildItem $splitDir
 ```
 
 也可在 CaptionCut 网页中打开 SRT 拆分入口，选择字幕文件并设置每份条数；拆分完成后，网页会显示每份包含的字幕条数，并提供各份文件的下载。
+
+## 按时间区间截取字幕
+
+`subtitle-excerpt` 从一份 SRT 中截取指定的开始、结束时间区间，生成适合该片段的新 SRT。它只处理字幕，不裁剪或生成视频，也不需要上传视频或安装 FFmpeg。
+
+在已激活上述虚拟环境的终端中，使用仓库内的合成样例截取第 60 至 70 秒：
+
+```bash
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+captioncut subtitle-excerpt examples/subtitle_excerpt/sample.srt --start 00:01:00,000 --end 00:01:10,000 --output "$TMPDIR/excerpt.srt"
+cat "$TMPDIR/excerpt.srt"
+```
+
+`--start`、`--end` 都支持秒数（如 `60`、`70` 或 `60.5`）和 SRT 时间码（如 `00:01:00,000`）。上例也可写成 `--start 60 --end 70`。结束时间必须严格大于开始时间，且起止时间都不能为负数；无效时间、格式错误的字幕、没有有效交集或输出路径指向原字幕时会显示中文错误，不覆盖原字幕，也不生成空字幕。
+
+截取只保留与区间有**正时长交集**的字幕：先将跨界部分裁到 60–70 秒，再从每条起止时间减去 60 秒。恰好在第 60 秒结束或第 70 秒开始的条目没有正交集，不会保留。输出从 1 连续编号，并保留每条的完整多行正文，不按原序号留空。
+
+`examples/subtitle_excerpt/sample.srt` 是不含个人信息的合成字幕，共 7 条，原编号故意不连续，可直接作为自己的验证输入：
+
+| 原时间范围（秒） | 截取 60–70 秒的结果 |
+| --- | --- |
+| 50–55 | 片段外，移除 |
+| 58–60 | 恰贴起点，移除 |
+| 59–62 | 跨起点，输出 `00:00:00,000 --> 00:00:02,000`，保留两行正文 |
+| 63–65 | 片段内，输出 `00:00:03,000 --> 00:00:05,000` |
+| 68–72 | 跨终点，输出 `00:00:08,000 --> 00:00:10,000` |
+| 70–73 | 恰贴终点，移除 |
+| 75–78 | 片段外，移除 |
+
+最终应得到 3 条字幕，编号为 1、2、3，片段时长为 10 秒。它与其他字幕时间工具各司其职：按条数拆分 `srt-split` 只分文件，保留原时间轴；整体偏移 `shift-subtitles` 处理固定时差；双锚点校准 `retime` 处理越播越偏的漂移；本功能则裁取一个时间区间并以片段起点为零点，不替代这些校准功能。
+
+### 网页操作
+
+1. 运行 `captioncut serve --workspace "$TMPDIR/captioncut-excerpt-workspace"`，在浏览器打开终端显示的本地地址。
+2. 打开独立的“按片段截取字幕”面板并上传 `examples/subtitle_excerpt/sample.srt`；无需选择本地视频，也无需导入主字幕。
+3. 填写开始时间 `00:01:00,000`、结束时间 `00:01:10,000`，也可填写秒数 `60`、`70`。
+4. 点击“截取字幕”，检查预览中的 3 条字幕、10 秒片段时长及从零计时的结果，再点击生成的下载链接下载新 SRT。
+5. 如需换一个区间，修改起止时间后重新截取。网页只生成新的下载文件，不改写上传的原字幕；非法区间或空结果显示中文提示。
+
+完成普通安装并激活虚拟环境后，可运行以下 CLI 冒烟检查。脚本使用 `PATH` 中已安装的 `captioncut`，验证 3 条字幕与 10 秒片段、边界裁切、连续编号、多行正文、中文错误及原字幕不变，并回归按条数拆分、双锚点校准和字幕质量报告。它不验证网页，不需要开发依赖、Playwright 或 FFmpeg，临时测试产物保存在 `TMPDIR`：
+
+```bash
+python3 scripts/smoke_subtitle_excerpt_rebase.py
+```
+
+网页自动验证需另行准备“开发检查”中的开发环境和 Playwright Chromium，再运行：
+
+```bash
+uv run pytest -q tests/test_subtitle_excerpt_web.py
+```
+
+该测试通过已安装的 CLI 启动本地服务，实际操作独立截取面板、检查预览并下载 SRT，将下载内容与 CLI 输出逐字节比较，同时验证错误提示、重复截取及原字幕不变；无需上传视频。
 
 ## 导出 ASS 字幕
 
@@ -227,7 +289,7 @@ captioncut render "$TMPDIR/captioncut-demo.mp4" \
 在仓库根目录、虚拟环境已激活的终端中生成示例视频并启动网页编辑器。以下是 Linux 和 macOS 命令：
 
 ```bash
-WORK_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/captioncut-first-run"
+WORK_DIR="$TMPDIR/captioncut-first-run"
 mkdir -p "$WORK_DIR"
 python examples/generate_sample.py --output "$WORK_DIR/demo.mp4"
 captioncut serve --workspace "$WORK_DIR/workspace"
@@ -236,7 +298,7 @@ captioncut serve --workspace "$WORK_DIR/workspace"
 Windows PowerShell 可运行：
 
 ```powershell
-$workDir = Join-Path $env:LOCALAPPDATA "CaptionCut\FirstRun"
+$workDir = Join-Path $env:TMPDIR "captioncut-first-run"
 New-Item -ItemType Directory -Force -Path $workDir | Out-Null
 python examples/generate_sample.py --output (Join-Path $workDir "demo.mp4")
 captioncut serve --workspace (Join-Path $workDir "workspace")
@@ -262,11 +324,11 @@ captioncut serve --workspace ./captioncut-workspace
 
 下例先预览延后和提前的效果，再将偏移改为 0.1 秒重新生成预览并导出校正后的 SRT 和完整视频。
 
-Linux 或 macOS 在新的终端中运行时，先回到仓库根目录并激活虚拟环境。以下命令可连续复制执行，工作文件保存在用户缓存目录中：
+Linux 或 macOS 在新的终端中运行时，先回到仓库根目录并将 `TMPDIR` 设为安装时的同一路径。以下命令可连续复制执行，工作文件保存在该临时目录中：
 
 ```bash
-source .venv/bin/activate
-WORK_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/captioncut-first-run"
+source "$TMPDIR/captioncut-venv/bin/activate"
+WORK_DIR="$TMPDIR/captioncut-first-run"
 mkdir -p "$WORK_DIR"
 python examples/generate_sample.py --output "$WORK_DIR/demo.mp4"
 
@@ -304,8 +366,8 @@ test -s "$WORK_DIR/corrected.srt"
 PowerShell 中先在仓库根目录激活虚拟环境并设置同一工作目录，然后执行预览和完整导出：
 
 ```powershell
-& .\.venv\Scripts\Activate.ps1
-$workDir = Join-Path $env:LOCALAPPDATA "CaptionCut\FirstRun"
+& (Join-Path $env:TMPDIR "captioncut-venv\Scripts\Activate.ps1")
+$workDir = Join-Path $env:TMPDIR "captioncut-first-run"
 New-Item -ItemType Directory -Force -Path $workDir | Out-Null
 python examples/generate_sample.py --output (Join-Path $workDir "demo.mp4")
 
@@ -335,7 +397,7 @@ captioncut render (Join-Path $workDir "demo.mp4") `
   -o (Join-Path $workDir "output.mp4")
 ```
 
-如果此前因缺少 FFmpeg 或中文字库导致生成失败，安装依赖后重新打开终端并激活 `.venv`，再从上面的命令中重跑样片生成、预览或导出步骤。完整渲染成功后，`output.mp4` 是烧录字幕的成片，`corrected.srt` 是按整体偏移校正的字幕文件，输入样例不会被覆盖。
+如果此前因缺少 FFmpeg 或中文字库导致生成失败，安装依赖后重新打开终端并激活 `TMPDIR` 中的虚拟环境，再从上面的命令中重跑样片生成、预览或导出步骤。完整渲染成功后，`output.mp4` 是烧录字幕的成片，`corrected.srt` 是按整体偏移校正的字幕文件，输入样例不会被覆盖。
 
 ## 勾选字幕导出精彩合集
 
@@ -812,7 +874,7 @@ captioncut burn input.mp4 \
 
 ## 命令行导出
 
-首次使用命令行时，先按“系统要求与安装”配置 FFmpeg 和中文字体，并在仓库根目录创建虚拟环境、安装 CaptionCut。以下命令在用户缓存目录中生成样片，导出带字幕视频和裁剪后的 SRT，再检查导出文件。
+首次使用命令行时，先按“系统要求与安装”配置 FFmpeg 和中文字体，并在 `TMPDIR` 中创建虚拟环境、安装 CaptionCut。以下命令在该临时目录中生成样片，导出带字幕视频和裁剪后的 SRT，再检查导出文件。
 
 ```bash
 python examples/generate_sample.py --output "$TMPDIR/captioncut-demo.mp4"
@@ -881,16 +943,19 @@ python -m captioncut.gif_export --help
 
 ## 开发检查
 
-需要 `uv`、FFmpeg 和中文字幕字体。先按 CI 工作流安装依赖，并将环境和缓存放在临时目录：
+需要 `uv`、FFmpeg 和中文字幕字体。这里的开发环境位于 `$TMPDIR/venv`，与普通安装使用的 `$TMPDIR/captioncut-venv` 独立；以下 `uv run` 命令自动使用开发环境，无需激活普通安装环境。先按 CI 工作流安装依赖，并将环境和缓存放在临时目录：
 
 ```bash
 export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
 export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 export UV_CACHE_DIR="$TMPDIR/uv-cache"
+export PYTHONPYCACHEPREFIX="$TMPDIR/captioncut-pycache"
+export PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers"
 uv sync --locked --group dev
 ```
 
-浏览器冒烟测试需要可运行的 Playwright Chromium。若已有与当前 Playwright 版本匹配的浏览器缓存（包括通过 `PLAYWRIGHT_BROWSERS_PATH` 指定的缓存），可复用并跳过安装；仅缺少浏览器或系统依赖时再运行：
+浏览器冒烟测试需要可运行的 Playwright Chromium，上述 `PLAYWRIGHT_BROWSERS_PATH` 将浏览器缓存也放在 `TMPDIR`。若该目录已有与当前 Playwright 版本匹配的浏览器缓存，可复用并跳过安装；仅缺少浏览器或系统依赖时再运行：
 
 ```bash
 uv run python -m playwright install --with-deps --only-shell chromium

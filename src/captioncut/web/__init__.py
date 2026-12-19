@@ -58,11 +58,13 @@ from ..subtitles import (
     clip_cues,
     read_srt,
     read_vtt,
+    serialize_srt,
     shift_cues,
     shift_selected_cues,
     write_srt,
     write_vtt,
 )
+from ..subtitles.excerpt import excerpt_cues, parse_excerpt_time
 from ..subtitles.split import split_cues_by_count
 from ..transcript_montage import MontageError, export_montage
 from ..vertical_reframe import (
@@ -1031,6 +1033,32 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         "format": selected_format,
                         "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
                         "quality": {"issue_count": len(quality_issues), "issues": quality_issues},
+                    })
+                    return
+
+                if parsed.path == "/api/subtitles/excerpt":
+                    data = self._body_json()
+                    start = parse_excerpt_time(data.get("start"), "截取开始时间")
+                    end = parse_excerpt_time(data.get("end"), "截取结束时间")
+                    cues = excerpt_cues(_segments(data.get("segments", [])), start, end)
+                    source_name = _safe_filename(str(data.get("source_name") or "字幕.srt"), "字幕.srt")
+                    source_stem = Path(source_name).stem or "字幕"
+                    srt = serialize_srt(cues)
+                    while True:
+                        output = _unique_path(projects, f"{source_stem}_截取", ".srt")
+                        try:
+                            with output.open("x", encoding="utf-8") as stream:
+                                stream.write(srt)
+                            break
+                        except FileExistsError:
+                            continue
+                    self._json({
+                        "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
+                        "count": len(cues),
+                        "duration": end - start,
+                        "name": output.name,
+                        "url": f"/download/{quote(output.name)}",
+                        "srt": srt,
                     })
                     return
 

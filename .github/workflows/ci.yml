@@ -54,6 +54,7 @@ jobs:
           uv run captioncut retime --help
           uv run captioncut subtitle-convert --help
           uv run captioncut srt-split --help
+          uv run captioncut subtitle-excerpt --help
           uv run captioncut subtitle-convert-batch --help
           uv run captioncut export-ass --help
           uv run captioncut shift-subtitles --help
@@ -105,6 +106,10 @@ jobs:
           uv run python scripts/smoke_batch_time_shift.py
           uv run python scripts/smoke_subtitle_offset.py
           uv run python scripts/smoke_subtitle_time_shift.py
+      - name: 验证字幕片段截取、归零与网页导出
+        run: |
+          uv run pytest -q tests/test_subtitle_excerpt*.py
+          uv run python scripts/smoke_subtitle_excerpt_rebase.py
 
   media-exports:
     runs-on: ubuntu-latest
