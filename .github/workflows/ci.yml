@@ -247,7 +247,7 @@ jobs:
       - name: 实跑 SRT 按条数拆分
         run: uv run python scripts/smoke_srt_split.py
       - name: 实跑 SRT 分段合并
-        run: uv run python scripts/smoke_merge_srt_parts.py
+        run: uv run python scripts/smoke_captioncut_current_ci_recovery.py
       - name: 实跑批量字幕格式转换与无效输入提示
         run: uv run python scripts/smoke_batch_subtitle_convert.py
       - name: 实跑字幕时间轴平移预览、导出与回读
