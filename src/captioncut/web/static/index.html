@@ -40,6 +40,10 @@
     .srt-split-results { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
     .srt-split-results li { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 10px; border-radius:7px; background:#f7faf8; font-size:13px; }
     .srt-split-results a { color:var(--accent); font-weight:650; }
+    .srt-excerpt-controls input[type=text] { width:240px; max-width:100%; }
+    .srt-excerpt-preview-label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .srt-excerpt-preview-label textarea { width:100%; min-height:200px; resize:vertical; border:1px solid var(--line); border-radius:7px; padding:9px; background:#f7faf8; color:var(--ink); font:13px/1.5 ui-monospace,monospace; }
+    .srt-excerpt-download { justify-self:start; color:var(--accent); font-size:13px; font-weight:650; }
     .work { display:grid; grid-template-columns:minmax(300px,.9fr) minmax(440px,1.1fr); gap:16px; align-items:start; }
     .panel { min-width:0; overflow:hidden; background:white; border:1px solid var(--line); border-radius:12px; }
     .panel h2 { margin:0; padding:14px 16px; font-size:16px; border-bottom:1px solid var(--line); }
@@ -339,6 +343,21 @@
         </div>
         <p id="srtSplitStatus" class="srt-split-status" role="status" aria-live="polite">请选择 SRT 文件。</p>
         <ul id="srtSplitResults" class="srt-split-results" aria-label="拆分文件下载" aria-live="polite"></ul>
+      </div>
+    </section>
+    <section class="srt-split-workspace panel" aria-labelledby="srt-excerpt-heading">
+      <h2 id="srt-excerpt-heading">按片段截取字幕</h2>
+      <div class="srt-split-content">
+        <p>无需导入视频。上传 SRT 并填写片段起止时间，截取相交字幕、裁切边界并从 0 秒重新计时；不修改源文件或主编辑区字幕。</p>
+        <div class="srt-split-controls srt-excerpt-controls">
+          <label for="srt-excerpt-input">上传 SRT 文件<input id="srt-excerpt-input" type="file" accept=".srt,application/x-subrip"></label>
+          <label for="srt-excerpt-start">开始时间（秒 / SRT 时间码）<input id="srt-excerpt-start" type="text" placeholder="如 12.5 或 00:00:12,500"></label>
+          <label for="srt-excerpt-end">结束时间（秒 / SRT 时间码）<input id="srt-excerpt-end" type="text" placeholder="如 20 或 00:00:20,000"></label>
+          <button id="srt-excerpt-submit" class="primary" type="button" disabled>截取字幕</button>
+        </div>
+        <p id="srt-excerpt-status" class="srt-split-status" role="status" aria-live="polite">请选择 SRT 文件，并填写片段开始和结束时间。</p>
+        <label class="srt-excerpt-preview-label" for="srt-excerpt-preview">SRT 预览（只读）<textarea id="srt-excerpt-preview" rows="10" readonly spellcheck="false" placeholder="截取成功后在此预览 SRT 字幕。"></textarea></label>
+        <a id="srt-excerpt-download" class="srt-excerpt-download" hidden>下载截取字幕 SRT</a>
       </div>
     </section>
     <section class="gif-workspace panel" aria-labelledby="gifHeading">
@@ -736,6 +755,13 @@
     const srtSplitButton = document.querySelector('#srtSplitButton');
     const srtSplitStatus = document.querySelector('#srtSplitStatus');
     const srtSplitResults = document.querySelector('#srtSplitResults');
+    const srtExcerptInput = document.querySelector('#srt-excerpt-input');
+    const srtExcerptStart = document.querySelector('#srt-excerpt-start');
+    const srtExcerptEnd = document.querySelector('#srt-excerpt-end');
+    const srtExcerptSubmit = document.querySelector('#srt-excerpt-submit');
+    const srtExcerptStatus = document.querySelector('#srt-excerpt-status');
+    const srtExcerptPreview = document.querySelector('#srt-excerpt-preview');
+    const srtExcerptDownload = document.querySelector('#srt-excerpt-download');
     const secondarySubtitleInput = document.querySelector('#secondarySubtitleFile');
     const subtitleMode = document.querySelector('#subtitleMode');
     const offsetStatus = document.querySelector('#offsetStatus');
@@ -872,6 +898,12 @@
     let srtSplitSourceName = '';
     let srtSplitGeneration = 0;
     let srtSplitBusy = false;
+    let srtExcerptSegments = [];
+    let srtExcerptSourceName = '';
+    let srtExcerptSourceGeneration = 0;
+    let srtExcerptResultGeneration = 0;
+    let srtExcerptImporting = false;
+    let srtExcerptBusy = false;
     let subtitleQuality = { primary: null, secondary: null };
     let qualityHighlightTimer = 0;
     let retimePreview = null;
@@ -1035,6 +1067,139 @@
         if (generation === srtSplitGeneration) {
           srtSplitBusy = false;
           updateSrtSplitControls();
+        }
+      }
+    });
+
+    function reportSrtExcerpt(message, error = false) {
+      srtExcerptStatus.textContent = message;
+      srtExcerptStatus.classList.toggle('error', error);
+    }
+
+    function updateSrtExcerptControls() {
+      srtExcerptSubmit.disabled = srtExcerptImporting || srtExcerptBusy || !srtExcerptSegments.length;
+    }
+
+    function clearSrtExcerptResult() {
+      ++srtExcerptResultGeneration;
+      srtExcerptBusy = false;
+      srtExcerptPreview.value = '';
+      srtExcerptDownload.hidden = true;
+      srtExcerptDownload.removeAttribute('href');
+      srtExcerptDownload.removeAttribute('download');
+      srtExcerptDownload.textContent = '下载截取字幕 SRT';
+    }
+
+    function parseSrtExcerptTime(value, label) {
+      const text = value.trim();
+      if (!text) throw new Error(`请填写${label}。`);
+      let seconds;
+      if (text.includes(':')) {
+        const timecode = /^(\d+):([0-5]\d):([0-5]\d)[,.](\d{3})$/.exec(text);
+        if (!timecode) throw new Error(`${label}格式无效，请输入非负秒数或 SRT 时间码（如 00:00:12,500）。`);
+        seconds = Number(timecode[1]) * 3600 + Number(timecode[2]) * 60
+          + Number(timecode[3]) + Number(timecode[4]) / 1000;
+      } else {
+        if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) {
+          throw new Error(`${label}格式无效，请输入非负秒数或 SRT 时间码（如 00:00:12,500）。`);
+        }
+        seconds = Number(text);
+      }
+      if (!Number.isFinite(seconds) || seconds < 0) throw new Error(`${label}必须为非负有限秒数。`);
+      return seconds;
+    }
+
+    srtExcerptInput.addEventListener('change', async () => {
+      const file = srtExcerptInput.files[0];
+      const generation = ++srtExcerptSourceGeneration;
+      srtExcerptSegments = [];
+      srtExcerptSourceName = '';
+      clearSrtExcerptResult();
+      srtExcerptImporting = false;
+      if (!file || !/\.srt$/i.test(file.name)) {
+        reportSrtExcerpt(file ? '请选择 .srt 格式的字幕文件。' : '请选择 SRT 文件，并填写片段开始和结束时间。', Boolean(file));
+        updateSrtExcerptControls();
+        return;
+      }
+      srtExcerptImporting = true;
+      reportSrtExcerpt(`正在读取 ${file.name}…`);
+      updateSrtExcerptControls();
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        const result = await request('/api/subtitles/import', { method: 'POST', body: form });
+        if (generation !== srtExcerptSourceGeneration) return;
+        srtExcerptSegments = result.segments;
+        srtExcerptSourceName = result.name;
+        reportSrtExcerpt(`已读取 ${result.name}，共 ${srtExcerptSegments.length} 条字幕。请填写起止时间后截取。`);
+      } catch (error) {
+        if (generation !== srtExcerptSourceGeneration) return;
+        reportSrtExcerpt(`读取 SRT 失败：${error.message}`, true);
+      } finally {
+        if (generation === srtExcerptSourceGeneration) {
+          srtExcerptImporting = false;
+          updateSrtExcerptControls();
+        }
+      }
+    });
+
+    [srtExcerptStart, srtExcerptEnd].forEach(input => input.addEventListener('input', () => {
+      clearSrtExcerptResult();
+      if (!srtExcerptImporting) {
+        reportSrtExcerpt(srtExcerptSegments.length
+          ? '时间范围已变化，请重新截取字幕。'
+          : '请选择 SRT 文件，并填写片段开始和结束时间。');
+      }
+      updateSrtExcerptControls();
+    }));
+
+    srtExcerptSubmit.addEventListener('click', async () => {
+      if (srtExcerptImporting || srtExcerptBusy || !srtExcerptSegments.length) return;
+      clearSrtExcerptResult();
+      let start;
+      let end;
+      try {
+        start = parseSrtExcerptTime(srtExcerptStart.value, '开始时间');
+        end = parseSrtExcerptTime(srtExcerptEnd.value, '结束时间');
+        if (end <= start) throw new Error('结束时间必须大于开始时间。');
+        const hasIntersection = srtExcerptSegments.some(cue =>
+          Math.min(Number(cue.end), end) > Math.max(Number(cue.start), start));
+        if (!hasIntersection) throw new Error('所选时间范围内没有字幕，请调整开始或结束时间。');
+      } catch (error) {
+        reportSrtExcerpt(error.message, true);
+        updateSrtExcerptControls();
+        return;
+      }
+      const generation = srtExcerptResultGeneration;
+      srtExcerptBusy = true;
+      reportSrtExcerpt('正在截取字幕并重新计时…');
+      updateSrtExcerptControls();
+      try {
+        const result = await request('/api/subtitles/excerpt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            segments: srtExcerptSegments,
+            start,
+            end,
+            source_name: srtExcerptSourceName,
+          }),
+        });
+        if (generation !== srtExcerptResultGeneration) return;
+        if (typeof result.srt !== 'string') throw new Error('服务器未返回可预览的 SRT 字幕，请重试。');
+        srtExcerptPreview.value = result.srt;
+        srtExcerptDownload.href = result.url;
+        srtExcerptDownload.download = result.name;
+        srtExcerptDownload.textContent = `下载 ${result.name}`;
+        srtExcerptDownload.hidden = false;
+        reportSrtExcerpt(`截取完成：共 ${result.count} 条字幕 · 片段时长 ${Number(result.duration).toFixed(3)} 秒。时间已归零，源字幕保持不变。`);
+      } catch (error) {
+        if (generation !== srtExcerptResultGeneration) return;
+        reportSrtExcerpt(`截取失败：${error.message}`, true);
+      } finally {
+        if (generation === srtExcerptResultGeneration) {
+          srtExcerptBusy = false;
+          updateSrtExcerptControls();
         }
       }
     });
