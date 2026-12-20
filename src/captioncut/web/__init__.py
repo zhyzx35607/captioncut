@@ -68,7 +68,7 @@ from ..subtitles import (
 from ..subtitles.excerpt import excerpt_cues, parse_excerpt_time
 from ..subtitles.readability import split_long_srt_lines
 from ..subtitles.split import split_cues_by_count
-from ..transcript_montage import MontageError, export_montage
+from ..transcript_montage import MontageError, export_montage, preview_montage
 from ..two_point_retiming import TwoPointMapping, apply_two_point_retiming
 from ..vertical_reframe import (
     ASPECT_RATIOS,
@@ -1438,7 +1438,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     self._json({"files": files})
                     return
 
-                if parsed.path == "/api/transcript-montage/export":
+                if parsed.path in ("/api/transcript-montage/export", "/api/transcript-montage/preview"):
                     data = self._body_json()
                     video = self._video(data.get("video"))
                     rows = _project_segments(data.get("segments"))
@@ -1452,8 +1452,28 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     ]
                     pre_roll = _seconds(data.get("pre_roll"), "片段前保留", 0) or 0
                     post_roll = _seconds(data.get("post_roll"), "片段后保留", 0) or 0
+                    if parsed.path.endswith("/preview"):
+                        output = _unique_path(projects, f"{video.stem}_字幕精华烧录预览", ".jpg")
+                        preview = preview_montage(
+                            video, cues, selected_indices, output,
+                            pre_roll=pre_roll, post_roll=post_roll,
+                            style=data.get("style"), font_path=data.get("font_path"),
+                        )
+                        self._json({
+                            "preview": {"name": output.name, "url": f"/preview-frame/{quote(output.name)}"},
+                            "time": preview.time,
+                            "text": preview.text,
+                        })
+                        return
+                    burn_subtitles = data.get("burn_subtitles", False)
+                    if not isinstance(burn_subtitles, bool):
+                        raise ValueError("字幕烧录选项必须是布尔值。")
                     output = _unique_path(projects, f"{video.stem}_字幕精华", ".mp4")
                     subtitle = output.with_suffix(".srt")
+                    burned_output = (
+                        _unique_path(projects, f"{video.stem}_字幕精华_烧录字幕", ".mp4")
+                        if burn_subtitles else None
+                    )
                     plan = export_montage(
                         video,
                         cues,
@@ -1462,8 +1482,12 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         subtitle,
                         pre_roll=pre_roll,
                         post_roll=post_roll,
+                        burn_subtitles=burn_subtitles,
+                        burned_output_video=burned_output,
+                        style=data.get("style"),
+                        font_path=data.get("font_path"),
                     )
-                    self._json({
+                    result = {
                         "duration": plan.duration,
                         "video": {"name": output.name, "url": f"/download/{quote(output.name)}"},
                         "subtitle": {"name": subtitle.name, "url": f"/download/{quote(subtitle.name)}"},
@@ -1472,7 +1496,12 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                             for segment in plan.segments
                         ],
                         "subtitle_count": len(plan.subtitles),
-                    })
+                    }
+                    if burned_output is not None:
+                        result["burned_video"] = {
+                            "name": burned_output.name, "url": f"/download/{quote(burned_output.name)}",
+                        }
+                    self._json(result)
                     return
 
                 if parsed.path == "/api/quote-clips/export":

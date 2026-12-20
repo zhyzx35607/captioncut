@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>CaptionCut 本地视频工作台</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/region-blur.css">
   <style>
     :root { color-scheme: light; --ink:#19241f; --muted:#64716a; --line:#dce4df; --paper:#f4f7f5; --accent:#147d57; }
@@ -193,6 +194,13 @@
     .montage-controls { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
     .montage-controls label { display:grid; gap:4px; color:var(--muted); font-size:12px; }
     .montage-controls input { width:105px; }
+    .montage-controls .montage-burn-option { display:flex; align-items:center; gap:6px; min-height:40px; }
+    .montage-controls .montage-burn-option input { width:16px; min-height:16px; accent-color:var(--accent); }
+    .montage-controls .montage-font-path { flex:1 1 260px; }
+    .montage-controls .montage-font-path input { width:100%; min-width:0; }
+    .montage-burn-preview { margin:0; }
+    .montage-burn-preview img { display:block; max-width:100%; max-height:360px; border-radius:7px; }
+    .montage-burn-preview figcaption { margin-top:5px; color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
     .montage-selected { display:grid; gap:5px; margin:0; padding-left:24px; }
     .montage-selected li { padding-left:2px; font-size:13px; overflow-wrap:anywhere; }
     .montage-selected button { min-height:30px; margin-left:7px; padding:3px 8px; font-size:12px; }
@@ -756,8 +764,18 @@
             <label for="montagePostRoll">片段后保留（秒）<input id="montagePostRoll" type="number" min="0" max="300" step="0.1" value="0" disabled></label>
             <button id="montageExport" class="primary" type="button" disabled>导出精华视频和字幕</button>
           </div>
+          <div class="montage-controls">
+            <label class="montage-burn-option" for="montageBurnSubtitles"><input id="montageBurnSubtitles" type="checkbox" aria-describedby="montageBurnNotice" disabled>字幕压入画面</label>
+            <label class="montage-font-path" for="montageFontPath">中文字体文件路径（可选）<input id="montageFontPath" type="text" placeholder="服务所在电脑上的完整字体文件路径" autocomplete="off" spellcheck="false" aria-describedby="montageBurnNotice" disabled></label>
+            <button id="montageBurnPreview" type="button" disabled>生成烧录样帧预览</button>
+          </div>
+          <p id="montageBurnNotice" class="montage-summary">烧录与样帧使用当前字幕样式。缺少 FFmpeg 时请先安装；缺少 ass 字幕滤镜时需使用带 libass 的 FFmpeg；中文显示方框或缺字时请安装中文字体，或指定覆盖所需字符的本机字体文件路径。不会联网下载字体。烧录后仍保留原版精华视频和同步 SRT 下载。</p>
           <p id="montageSummary" class="montage-summary" role="status" aria-live="polite">先导入视频和字幕，再勾选想保留的句子。</p>
           <ol id="montageSelected" class="montage-selected" aria-label="已选片段顺序"></ol>
+          <figure id="montageBurnPreviewFigure" class="montage-burn-preview" hidden>
+            <img id="montageBurnPreviewImage" alt="字幕压入画面样帧">
+            <figcaption id="montageBurnPreviewCaption"></figcaption>
+          </figure>
           <div id="montageResults" class="montage-results" aria-live="polite"></div>
         </section>
         <section class="retime-workspace" aria-labelledby="retimeHeading">
@@ -925,6 +943,12 @@
     const montageResults = document.querySelector('#montageResults');
     const montagePreRoll = document.querySelector('#montagePreRoll');
     const montagePostRoll = document.querySelector('#montagePostRoll');
+    const montageBurnSubtitles = document.querySelector('#montageBurnSubtitles');
+    const montageFontPath = document.querySelector('#montageFontPath');
+    const montageBurnPreviewButton = document.querySelector('#montageBurnPreview');
+    const montageBurnPreviewFigure = document.querySelector('#montageBurnPreviewFigure');
+    const montageBurnPreviewImage = document.querySelector('#montageBurnPreviewImage');
+    const montageBurnPreviewCaption = document.querySelector('#montageBurnPreviewCaption');
     const audioFormat = document.querySelector('#audioFormat');
     const audioExportButton = document.querySelector('#audioExport');
     const audioExportMeta = document.querySelector('#audioExportMeta');
@@ -1078,7 +1102,7 @@
     let audioFadePreviewToken = 0;
     let audioDuckingPreviewToken = 0;
     let videoExportBusy = false;
-    let montageExportBusy = false;
+    let montageRequestKind = '';
     let montageExportRevision = 0;
     let montagePreviewStart = 0;
     let montagePreviewEnd = 0;
@@ -4113,15 +4137,19 @@
       montagePreviewStart = 0;
       montagePreviewEnd = 0;
       montageResults.replaceChildren();
+      montageBurnPreviewFigure.hidden = true;
+      montageBurnPreviewImage.removeAttribute('src');
+      montageBurnPreviewCaption.textContent = '';
     }
 
     function updateMontageControls() {
+      const busy = Boolean(montageRequestKind);
       for (const index of [...montageSelectedIndices]) {
         if (!segments[index] || !String(segments[index].text).trim()) montageSelectedIndices.delete(index);
       }
       list.querySelectorAll('.montage-select input').forEach(checkbox => {
         const cue = segments[Number(checkbox.dataset.montageIndex)];
-        checkbox.disabled = montageExportBusy || !videoName || !cue || !String(cue.text).trim();
+        checkbox.disabled = busy || !videoName || !cue || !String(cue.text).trim();
       });
       const ordered = [...montageSelectedIndices].sort((left, right) =>
         Number(segments[left].start) - Number(segments[right].start)
@@ -4160,27 +4188,34 @@
       const ranges = montageRanges();
       const total = ranges.reduce((sum, range) => sum + range.end - range.start, 0);
       const count = ordered.length;
-      montageExportButton.disabled = !videoName || !count || !ranges.length || montageExportBusy;
-      montageExportButton.textContent = montageExportBusy ? '正在导出精华视频…' : '导出精华视频和字幕';
-      montagePreRoll.disabled = !videoName || montageExportBusy;
-      montagePostRoll.disabled = !videoName || montageExportBusy;
-      document.querySelector('#offset').disabled = montageExportBusy;
+      const ready = Boolean(videoName && count && ranges.length);
+      montageExportButton.disabled = !ready || busy;
+      montageExportButton.textContent = montageRequestKind === 'export' ? '正在导出精华视频…' : '导出精华视频和字幕';
+      montageBurnPreviewButton.disabled = !ready || busy || !montageBurnSubtitles.checked;
+      montageBurnPreviewButton.textContent = montageRequestKind === 'preview' ? '正在生成烧录样帧…' : '生成烧录样帧预览';
+      montageBurnSubtitles.disabled = !videoName || busy;
+      montageFontPath.disabled = !videoName || busy || !montageBurnSubtitles.checked;
+      montagePreRoll.disabled = !videoName || busy;
+      montagePostRoll.disabled = !videoName || busy;
+      document.querySelector('#offset').disabled = busy;
       montageSummary.textContent = count
         ? `已选 ${count} 条字幕，按原视频顺序排列；合并后共 ${ranges.length} 段，预计总时长 ${total.toFixed(2)} 秒。`
         : '先导入视频和字幕，再勾选想保留的句子。';
     }
 
-    async function exportTranscriptMontage() {
-      if (!videoName || !montageSelectedIndices.size || montageExportBusy) return;
-      montageExportBusy = true;
+    async function exportTranscriptMontage(previewOnly = false) {
+      if (!videoName || !montageSelectedIndices.size || montageRequestKind || (previewOnly && !montageBurnSubtitles.checked)) return;
+      montageRequestKind = previewOnly ? 'preview' : 'export';
       updateMontageControls();
       clearMontageResults();
       const requestRevision = montageExportRevision;
       const requestedVideo = videoName;
       let finalMessage = '';
-      montageSummary.textContent = '正在使用 FFmpeg 按原视频顺序拼接所选片段并重排字幕时间…';
+      montageSummary.textContent = previewOnly
+        ? '正在使用 FFmpeg 和当前字幕样式生成烧录样帧…'
+        : '正在使用 FFmpeg 按原视频顺序拼接所选片段并重排字幕时间…';
       try {
-        const result = await request('/api/transcript-montage/export', {
+        const result = await request(`/api/transcript-montage/${previewOnly ? 'preview' : 'export'}`, {
           method: 'POST', headers: {'Content-Type':'application/json'},
           body: JSON.stringify({
             video: videoName,
@@ -4188,10 +4223,20 @@
             selected_indices: [...montageSelectedIndices],
             pre_roll: montagePadding(montagePreRoll),
             post_roll: montagePadding(montagePostRoll),
-            offset: offsetValue()
+            offset: offsetValue(),
+            burn_subtitles: montageBurnSubtitles.checked,
+            font_path: montageFontPath.value.trim(),
+            style: currentStyle()
           })
         });
         if (requestRevision !== montageExportRevision || requestedVideo !== videoName) return;
+        if (previewOnly) {
+          montageBurnPreviewImage.src = result.preview.url;
+          montageBurnPreviewCaption.textContent = `烧录样帧 · ${Number(result.time).toFixed(2)} 秒 · ${result.text}`;
+          montageBurnPreviewFigure.hidden = false;
+          finalMessage = '烧录样帧已生成，请检查中文字幕字形、样式和位置，再导出成片。';
+          return;
+        }
         const videoLink = document.createElement('a');
         videoLink.href = result.video.url;
         videoLink.download = result.video.name;
@@ -4201,31 +4246,46 @@
         subtitleLink.download = result.subtitle.name;
         subtitleLink.textContent = `下载对应 SRT（${result.subtitle_count} 条字幕）`;
         montageResults.replaceChildren(videoLink, subtitleLink);
+        if (result.burned_video) {
+          const burnedLink = document.createElement('a');
+          burnedLink.href = result.burned_video.url;
+          burnedLink.download = result.burned_video.name;
+          burnedLink.textContent = '下载烧录字幕精华视频（字幕压入画面）';
+          montageResults.append(burnedLink);
+        }
         finalMessage = `导出完成：${result.segments.length} 段已按时间顺序拼接，视频时长 ${Number(result.duration).toFixed(2)} 秒；字幕已重排为 ${result.subtitle_count} 条。`;
+        if (result.burned_video) finalMessage += ' 已额外生成字幕压入画面的成片，原版视频和 SRT 仍可下载。';
         montageSummary.textContent = finalMessage;
         report('精华视频和对应字幕已导出，可使用下方链接下载。');
       } catch (error) {
         if (requestRevision !== montageExportRevision || requestedVideo !== videoName) return;
-        finalMessage = `导出失败：${error.message}`;
+        finalMessage = `${previewOnly ? '烧录样帧生成' : '导出'}失败：${error.message}`;
         montageSummary.textContent = finalMessage;
         report(error.message, true);
       } finally {
-        if (requestRevision === montageExportRevision && requestedVideo === videoName) {
-          montageExportBusy = false;
-          updateMontageControls();
-          if (finalMessage) montageSummary.textContent = finalMessage;
-        }
+        montageRequestKind = '';
+        updateMontageControls();
+        if (finalMessage && requestRevision === montageExportRevision && requestedVideo === videoName) montageSummary.textContent = finalMessage;
       }
     }
 
-    montageExportButton.addEventListener('click', exportTranscriptMontage);
-    [montagePreRoll, montagePostRoll].forEach(input => input.addEventListener('input', () => {
+    montageExportButton.addEventListener('click', () => exportTranscriptMontage());
+    montageBurnPreviewButton.addEventListener('click', () => exportTranscriptMontage(true));
+    [montagePreRoll, montagePostRoll, montageFontPath].forEach(input => input.addEventListener('input', () => {
       clearMontageResults();
       updateMontageControls();
     }));
+    montageBurnSubtitles.addEventListener('change', () => {
+      clearMontageResults();
+      updateMontageControls();
+    });
+    document.addEventListener('captioncut-style-change', () => {
+      if (!montageBurnSubtitles.checked) return;
+      clearMontageResults();
+      updateMontageControls();
+    });
 
     function resetMontageSelection() {
-      montageExportBusy = false;
       montageSelectedIndices.clear();
       montagePreviewStart = 0;
       montagePreviewEnd = 0;
@@ -4520,6 +4580,7 @@
       }
       retimeUndoSegments = segments.map(cue => ({ ...cue }));
       segments = retimePreview.segments;
+      clearMontageResults();
       clearQualityReport('primary');
       retimePreview = null;
       retimeTargetA.value = '';
@@ -4533,6 +4594,7 @@
       if (!retimeUndoSegments) return;
       segments = retimeUndoSegments;
       retimeUndoSegments = null;
+      clearMontageResults();
       clearQualityReport('primary');
       retimePreview = null;
       retimeCueA.value = '';

@@ -27,6 +27,8 @@ captioncut serve
 
 打开 `http://127.0.0.1:8765`，导入 `$TMPDIR/captioncut-highlight-reel.mp4` 和 `examples/highlight_reel/sample.srt`，勾选第一条、第三条字幕，并将“片段前保留”和“片段后保留”都设为 `0`。预览摘要应显示两段、预计时长约 4 秒；确认后点击“导出精华视频和字幕”。
 
+默认仍下载未压入字幕的精华 MP4 和同步 SRT。若希望播放器无需外挂字幕也能显示台词，可在同一导出区勾选默认关闭的“字幕压入画面”，先检查烧录样帧预览，再导出并额外下载烧录 MP4；具体字体要求与操作见[勾选字幕导出精彩合集](#勾选字幕导出精彩合集)。这不会改变下方已有 CLI 命令的行为。
+
 也可以跳过网页，直接用 CLI 验证同一结果；这条命令不需要 Playwright：
 
 ```bash
@@ -47,7 +49,7 @@ captioncut highlight-reel "$TMPDIR/captioncut-highlight-reel.mp4" \
 - 按指定顺序合并多份 SRT，可逐段调整时间并预览、导出合并结果。
 - 按时间区间截取 SRT，将跨界字幕裁切并从片段起点重新计时；命令行为 `subtitle-excerpt`，网页入口为“按片段截取字幕”，无需视频。
 - 按连续字幕的起止序号裁剪视频，导出 MP4 和相对片段起点重新计时的 SRT；可使用网页或命令行 `subtitle-range-clip`。
-- 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT。
+- 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT；网页精华合集还可选将字幕压入画面，同时保留原版 MP4 与同步 SRT。
 - 调整字幕字体、位置和样式，处理竖屏构图、音频及固定区域打码。
 - 使用命令行预览、渲染视频、检查字幕，或调用其他导出工具。
 - 使用仓库自带的原创样片和 SRT，无需额外下载素材。
@@ -56,11 +58,13 @@ captioncut highlight-reel "$TMPDIR/captioncut-highlight-reel.mp4" \
 
 需要 Python 3.10 或更高版本。CaptionCut 无运行时 Python 依赖，字幕格式转换、按时间区间截取字幕均不需要 FFmpeg。视频预览和视频导出需要 FFmpeg 的 `ffmpeg` 与 `ffprobe` 命令；将中文字幕烧录到视频还需要系统中安装可显示中文的字体。单独导出 SRT 不需要字体。
 
+字幕烧录还依赖 FFmpeg 提供基于 libass 的 `ass` 字幕过滤器；仅能运行 `ffmpeg -version` 不代表该构建包含该过滤器。精华合集烧录还使用 Fontconfig 核对中文字形：未指定字体文件时需要 `fc-match` 按字体名称选择，指定字体文件时需要 `fc-query` 检查该文件；对应命令必须能从 `PATH` 找到。缺少所需过滤器、Fontconfig、中文字体或字幕字形时会显示中文错误，不会在运行时下载字体或替换成看不见的方框。请先按下方方式安装，再在“中文字体文件路径”中按需指定本机字体文件。
+
 Ubuntu 或 Debian 可运行以下命令安装 FFmpeg 和 Noto CJK 字体：
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y ffmpeg fonts-noto-cjk
+sudo apt-get install -y ffmpeg fontconfig fonts-noto-cjk
 ffmpeg -version
 ffprobe -version
 fc-match "Noto Sans CJK SC"
@@ -70,19 +74,24 @@ macOS 可通过 Homebrew 安装 FFmpeg，并在“字体册”中安装 Noto San
 
 ```bash
 brew update
-brew install ffmpeg
+brew install ffmpeg fontconfig
 ffmpeg -version
 ffprobe -version
+fc-match "Noto Sans CJK SC"
 ```
 
-Windows 用户需安装 FFmpeg，将其 `bin` 目录加入 `PATH`，然后关闭并重新打开 PowerShell。安装 Noto Sans CJK 或思源黑体后，可在 PowerShell 中确认 FFmpeg 命令可用：
+Windows 用户需安装带 `ass` 过滤器的 FFmpeg，将其 `bin` 目录加入 `PATH`，然后关闭并重新打开 PowerShell。另需安装 Fontconfig 命令行工具，并让 `fc-match`、`fc-query` 均能从 `PATH` 运行；FFmpeg 或字体安装本身不保证提供这两个工具。安装 Noto Sans CJK 或思源黑体后，可在 PowerShell 中确认依赖可用：
 
 ```powershell
 ffmpeg -version
 ffprobe -version
+Get-Command fc-match, fc-query
+fc-match "Noto Sans CJK SC"
 ```
 
 如系统找不到 `ffmpeg`，安装 FFmpeg 后重新打开终端，并确认 `ffmpeg -version` 与 `ffprobe -version` 均能运行。若导出的视频中文字幕显示为方框或缺字，请先安装中文字库，在 CaptionCut 字体设置中选择已安装的字体名称，再运行同一条预览或导出命令。
+
+精华合集的“中文字体文件路径”填写的是运行 CaptionCut 的本机文件路径，而不是字体名称或下载地址。Linux 安装 `fonts-noto-cjk` 后，可运行 `fc-match -f '%{file}\n' 'Noto Sans CJK SC'` 查看实际路径。macOS 可在“字体册”中安装 Noto Sans CJK 或思源黑体，并查看该字体文件的位置；常见安装目录为 `~/Library/Fonts` 或 `/Library/Fonts`。Windows 可安装相同字体，并在资源管理器中确认实际 `.ttf`、`.otf` 或 `.ttc` 文件路径，例如 `C:\Windows\Fonts` 下的已安装字体。不要直接照抄其他系统的路径；字体须覆盖字幕中实际使用的字符。
 
 以下普通安装使用 Python 自带的 `venv` 和 pip，不需要 `uv`。在仓库根目录运行，将虚拟环境、pip 缓存和 Python 字节码缓存放在 `TMPDIR`，不在仓库中创建 `.venv`。Linux 和 macOS 使用：
 
@@ -471,7 +480,29 @@ captioncut render (Join-Path $workDir "demo.mp4") `
 
 导入视频和 SRT 后，在字幕列表中勾选需要保留的句子。网页会按原视频时间顺序排列已选内容，显示合并后的区间和预计合集时长。可以统一设置“片段前保留”和“片段后保留”秒数，再点击选中字幕旁的预览按钮检查每段画面。前后留白造成的重叠区间只会拼接一次。
 
-点击“导出精华视频和字幕”后，CaptionCut 会调用真实 FFmpeg 裁切并拼接视频和音轨，并生成一份从 0 秒开始重新计时的 SRT。导出的字幕文件可以继续用于现有的“导出带字幕视频”入口。原视频和原字幕不会被修改。
+点击“导出精华视频和字幕”后，CaptionCut 会调用真实 FFmpeg 裁切并拼接视频和音轨，并生成一份从 0 秒开始重新计时的 SRT。默认行为不变：下载未压入字幕的精华 MP4 与同步 SRT；导出的字幕文件也可以继续用于现有的“导出带字幕视频”入口。原视频和原字幕不会被修改。
+
+### 可选：将精华字幕压入画面
+
+在同一“勾选字幕，拼接精华片段”区域勾选默认未选中的“字幕压入画面”。如有需要，在“中文字体文件路径（可选）”中填写运行 CaptionCut 服务的电脑上的中文字体文件完整路径。烧录和样帧均使用当前字幕样式；先点击“生成烧录样帧预览”，确认中文没有缺字、位置合适，再点击原有的“导出精华视频和字幕”。完成后仍可下载原版精华 MP4 与同步 SRT，并会额外提供一个已将字幕压入画面的 MP4，无需播放器另行载入字幕。
+
+此功能使用正式精华合集网页导出接口 `/api/transcript-montage/export`，复用已有完整视频字幕烧录能力。烧录版本与原版使用同一份片段计划和重排后的字幕，不另选片段、不重新排列顺序，也不改变合集的音轨和时长。字幕按拼接后的时间轴出现，不能用源视频的原始 SRT 直接替代同步 SRT。它不是搜索结果的金句片段导出，也不新增 CLI 操作流程。
+
+烧录需要提供 `ass` 过滤器的 FFmpeg（启用 libass），以及覆盖实际字幕字符的本机中文字体；安装方式和字体路径见[系统要求与安装](#系统要求与安装)。如提示字体不存在、不可用或缺少字形，请安装 Noto Sans CJK／思源黑体，或改填已安装且覆盖所需字符的字体文件路径后重试；字体不会在运行时自动下载。
+
+开发或验收时，可在仓库根目录运行真实烧录冒烟检查；这条检查命令使用 `uv` 和[开发检查](#开发检查)中的开发依赖，以及前述 FFmpeg `ass` 过滤器、Fontconfig 命令和已安装的中文字体。浏览器只复用已有的 Playwright Chromium、浏览器缓存或 `PATH` 中的 Chromium／Chrome，也可用 `--browser-executable` 指定已有的浏览器程序；字体可用 `--font-path` 指定本机中文字体文件。脚本不会下载浏览器或字体，缺少可用依赖时应报告环境缺失，不要为本次验收下载。先将 `TMPDIR` 配置为仓库外可写的临时目录，并按“开发检查”将开发环境和缓存放在其中；命令会在该目录下新建唯一的空证据目录，便于重复运行：
+
+```bash
+export TMPDIR="${TMPDIR:?请先将 TMPDIR 设为仓库外可写的临时目录}"
+mkdir -p "$TMPDIR"
+export CAPTIONCUT_BURN_SMOKE_DIR="$(mktemp -d "$TMPDIR/captioncut-burned-subtitle-export.XXXXXX")"
+uv run python scripts/smoke_burned_subtitle_export.py \
+  --output-dir "$CAPTIONCUT_BURN_SMOKE_DIR"
+```
+
+脚本将实际导出的视频、原版与烧录样帧、字幕出现前后时间点的对比结果及运行日志保存在 `--output-dir`，用于检查烧录可见性、中文字幕字形、拼接时间轴以及原版 MP4／同步 SRT 的保留情况。脚本产物位于 `TMPDIR` 下；只有在 `TMPDIR` 指向仓库外时，才能保证产物不写入仓库。开发环境和缓存目录也请按“开发检查”中的设置放到仓库外。
+
+### 使用原创样例验证精华合集
 
 仓库提供了三段画面和声音各不相同的原创样例，适合验证第一段与第三段的选择、顺序、时长和字幕重排：
 

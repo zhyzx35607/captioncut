@@ -8,12 +8,22 @@ import os
 import secrets
 import shutil
 import subprocess
-from collections.abc import Iterable, Mapping
+import tempfile
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..subtitle_styles import normalize_style
 from ..subtitles import SubtitleCue, write_srt
-from ..video.render import ffprobe_duration
+from ..video.render import (
+    _filter_path,
+    _styled_ass_contents,
+    _video_info,
+    _VideoSize,
+    ffprobe_duration,
+)
+from .fonts import resolve_subtitle_font
 
 
 class MontageError(RuntimeError):
@@ -36,6 +46,14 @@ class MontagePlan:
     segments: tuple[MontageSegment, ...]
     duration: float
     subtitles: tuple[SubtitleCue, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MontagePreview:
+    """精选视频中已烧录字幕的预览帧时间与文字。"""
+
+    time: float
+    text: str
 
 
 def _finite(value: object, label: str) -> float:
@@ -203,6 +221,52 @@ def _filter_graph(segments: tuple[MontageSegment, ...], has_audio: bool) -> str:
     return ";".join(filters)
 
 
+@contextmanager
+def _subtitle_assets(
+    source: Path,
+    plan: MontagePlan,
+    style: Mapping[str, object] | None,
+    font_path: str | os.PathLike[str] | None,
+) -> Iterator[str]:
+    normalized = normalize_style(style)
+    font = resolve_subtitle_font(plan.subtitles, str(normalized["font_family"]), font_path)
+    normalized["font_family"] = font.family
+    _, size = _video_info(source)
+    size = _VideoSize(size.width // 2 * 2, size.height // 2 * 2)
+    contents = _styled_ass_contents(plan.subtitles, 0, plan.duration, size, normalized)
+    with tempfile.TemporaryDirectory(prefix="captioncut-montage-") as temporary:
+        folder = Path(temporary)
+        fonts = folder / "fonts"
+        fonts.mkdir()
+        shutil.copyfile(font.path, fonts / f"caption{font.path.suffix}")
+        subtitles = folder / "captions.ass"
+        subtitles.write_text(contents, encoding="utf-8")
+        yield f"ass=filename='{_filter_path(subtitles)}':fontsdir='{_filter_path(fonts)}'"
+
+
+def _append_output(command: list[str], video: str, audio: str | None, output: Path) -> None:
+    command.extend(["-map", f"[{video}]"])
+    if audio is not None:
+        command.extend(["-map", f"[{audio}]"])
+    command.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"])
+    if audio is not None:
+        command.extend(["-c:a", "aac", "-b:a", "192k"])
+    command.extend(["-movflags", "+faststart", str(output)])
+
+
+def _run_ffmpeg(command: list[str], label: str) -> None:
+    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    if result.returncode:
+        if "No such filter" in result.stderr and "'ass'" in result.stderr:
+            raise MontageError(
+                "当前 FFmpeg 缺少 ass 字幕滤镜，请安装带 libass 的 FFmpeg，"
+                "并运行 ffmpeg -filters 确认包含 ass；安装方法见 README 的系统要求与安装。"
+            )
+        detail = result.stderr.strip().splitlines()
+        message = detail[-1] if detail else f"FFmpeg 执行失败（退出码 {result.returncode}）"
+        raise MontageError(f"{label}：{message}")
+
+
 def export_montage(
     video_path: str | os.PathLike[str],
     cues: Iterable[object],
@@ -211,17 +275,31 @@ def export_montage(
     output_srt: str | os.PathLike[str],
     pre_roll: float = 0.0,
     post_roll: float = 0.0,
+    burn_subtitles: bool = False,
+    burned_output_video: str | os.PathLike[str] | None = None,
+    style: Mapping[str, object] | None = None,
+    font_path: str | os.PathLike[str] | None = None,
 ) -> MontagePlan:
-    """调用真实 FFmpeg 拼接视频和声音，并写出重排时间戳后的 SRT。"""
+    """拼接视频和声音并写出重排 SRT，可额外导出同时间轴的烧录字幕成片。"""
 
+    if not isinstance(burn_subtitles, bool):
+        raise ValueError("字幕烧录选项必须是布尔值。")
     source = Path(video_path).expanduser()
     target = Path(output_video).expanduser()
     subtitle_target = Path(output_srt).expanduser()
+    burned_target = None
+    if burn_subtitles:
+        burned_target = (
+            Path(burned_output_video).expanduser() if burned_output_video is not None
+            else target.with_name(f"{target.stem}_烧录字幕{target.suffix or '.mp4'}")
+        )
     if not source.is_file():
         raise ValueError(f"视频文件不存在：{source}")
-    if target.resolve() == source.resolve():
-        raise ValueError("导出文件不能覆盖源视频。")
-    if target.resolve() == subtitle_target.resolve():
+    outputs = [target, subtitle_target] + ([burned_target] if burned_target is not None else [])
+    for output in outputs:
+        if output.resolve() == source.resolve() or (output.exists() and os.path.samefile(source, output)):
+            raise ValueError("导出文件不能覆盖源视频。")
+    if len({output.resolve() for output in outputs}) != len(outputs):
         raise ValueError("视频和字幕必须使用不同的导出路径。")
     duration = ffprobe_duration(source)
     plan = create_plan(cues, selected_indices, duration, pre_roll, post_roll)
@@ -229,56 +307,96 @@ def export_montage(
 
     target.parent.mkdir(parents=True, exist_ok=True)
     subtitle_target.parent.mkdir(parents=True, exist_ok=True)
+    if burned_target is not None:
+        burned_target.parent.mkdir(parents=True, exist_ok=True)
     token = secrets.token_hex(4)
     video_tmp = target.with_name(f".{target.stem}-{token}{target.suffix or '.mp4'}")
     subtitle_tmp = subtitle_target.with_name(f".{subtitle_target.stem}-{token}{subtitle_target.suffix or '.srt'}")
-    command = [
-        _binary("ffmpeg"),
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-y",
-        "-i",
-        str(source),
-        "-filter_complex",
-        _filter_graph(plan.segments, has_audio),
-        "-map",
-        "[outv]",
-    ]
-    if has_audio:
-        command.extend(["-map", "[outa]"])
-    command.extend(
-        [
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "20",
-        ]
+    burned_tmp = (
+        burned_target.with_name(f".{burned_target.stem}-{token}{burned_target.suffix or '.mp4'}")
+        if burned_target is not None else None
     )
-    if has_audio:
-        command.extend(["-c:a", "aac", "-b:a", "192k"])
-    command.extend(["-movflags", "+faststart", str(video_tmp)])
+    assets = _subtitle_assets(source, plan, style, font_path) if burn_subtitles else nullcontext(None)
     try:
-        result = subprocess.run(command, check=False, capture_output=True, text=True)
-        if result.returncode:
-            detail = result.stderr.strip().splitlines()
-            message = detail[-1] if detail else "FFmpeg 执行失败"
-            raise MontageError(f"视频拼接失败：{message}")
+        with assets as subtitle_filter:
+            graph = _filter_graph(plan.segments, has_audio)
+            if subtitle_filter is not None:
+                graph += f";[outv]split=2[plainv][captionv];[captionv]{subtitle_filter}[burnv]"
+                if has_audio:
+                    graph += ";[outa]asplit=2[plaina][burna]"
+            command = [
+                _binary("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(source), "-filter_complex", graph,
+            ]
+            _append_output(
+                command,
+                "plainv" if burn_subtitles else "outv",
+                ("plaina" if burn_subtitles else "outa") if has_audio else None,
+                video_tmp,
+            )
+            if burned_tmp is not None:
+                _append_output(command, "burnv", "burna" if has_audio else None, burned_tmp)
+            _run_ffmpeg(command, "视频拼接失败")
         write_srt(plan.subtitles, subtitle_tmp)
         video_tmp.replace(target)
         subtitle_tmp.replace(subtitle_target)
+        if burned_tmp is not None and burned_target is not None:
+            burned_tmp.replace(burned_target)
     finally:
         video_tmp.unlink(missing_ok=True)
         subtitle_tmp.unlink(missing_ok=True)
+        if burned_tmp is not None:
+            burned_tmp.unlink(missing_ok=True)
     return plan
+
+
+def preview_montage(
+    video_path: str | os.PathLike[str],
+    cues: Iterable[object],
+    selected_indices: Iterable[int],
+    output_image: str | os.PathLike[str],
+    pre_roll: float = 0.0,
+    post_roll: float = 0.0,
+    style: Mapping[str, object] | None = None,
+    font_path: str | os.PathLike[str] | None = None,
+) -> MontagePreview:
+    """用精选成片的同一时间轴、字体与 ASS 滤镜生成真实烧录预览帧。"""
+
+    source = Path(video_path).expanduser()
+    target = Path(output_image).expanduser()
+    if not source.is_file():
+        raise ValueError(f"视频文件不存在：{source}")
+    if target.resolve() == source.resolve() or (target.exists() and os.path.samefile(source, target)):
+        raise ValueError("预览文件不能覆盖源视频。")
+    plan = create_plan(cues, selected_indices, ffprobe_duration(source), pre_roll, post_roll)
+    cue = plan.subtitles[0]
+    timestamp = (cue.start + cue.end) / 2
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{target.stem}-{secrets.token_hex(4)}{target.suffix or '.jpg'}")
+    try:
+        with _subtitle_assets(source, plan, style, font_path) as subtitle_filter:
+            graph = _filter_graph(plan.segments, False) + f";[outv]{subtitle_filter}[previewv]"
+            command = [
+                _binary("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(source), "-filter_complex", graph,
+                "-map", "[previewv]", "-ss", f"{timestamp:.6f}", "-frames:v", "1",
+                "-q:v", "2", "-update", "1", str(temporary),
+            ]
+            _run_ffmpeg(command, "字幕烧录预览失败")
+        if not temporary.is_file() or not temporary.stat().st_size:
+            raise MontageError("未能生成字幕烧录预览，请选择时间范围更长的字幕片段。")
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return MontagePreview(timestamp, cue.text)
 
 
 __all__ = [
     "MontageError",
     "MontagePlan",
+    "MontagePreview",
     "MontageSegment",
     "create_plan",
     "export_montage",
+    "preview_montage",
 ]
