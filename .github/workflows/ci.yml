@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - ai/auto-20261220-captioncut-burned-subtitle-export
   pull_request:
     branches:
       - main
@@ -126,6 +127,44 @@ jobs:
         run: uv run pytest -q -s tests/test_subtitle_range_clip_browser.py
       - name: 运行字幕精华合集浏览器端到端交付测试
         run: uv run pytest -q -s tests/test_highlight_reel_browser.py
+
+  burned-subtitle-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: 将工具环境放入临时目录
+        run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
+          echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
+      - name: 安装 FFmpeg 与中文字幕字体
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
+      - name: 创建干净环境并安装软件包
+        run: uv sync --locked --group dev
+      - name: 安装浏览器冒烟测试依赖
+        run: uv run python -m playwright install --with-deps --only-shell chromium
+      - name: 运行真实浏览器中文字幕烧录验收
+        run: |
+          set -o pipefail
+          uv run python scripts/smoke_burned_subtitle_export.py \
+            --output-dir "$RUNNER_TEMP/captioncut-burned-subtitle-export" \
+            2>&1 | tee "$RUNNER_TEMP/captioncut-burned-subtitle-export-console.log"
+      - name: 上传烧录成片、预览、抽帧与完整日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: captioncut-burned-subtitle-export
+          path: |
+            ${{ runner.temp }}/captioncut-burned-subtitle-export
+            ${{ runner.temp }}/captioncut-burned-subtitle-export-console.log
+          if-no-files-found: warn
+          retention-days: 30
 
   media-exports:
     runs-on: ubuntu-latest

@@ -402,6 +402,7 @@ def run_browser_flow(
                 executable = find_browser(playwright, requested_browser)
                 results["browser_executable"] = str(executable)
                 browser = playwright.chromium.launch(executable_path=str(executable), env=browser_env)
+                results["browser_version"] = browser.version
                 context = browser.new_context(accept_downloads=True, viewport={"width": 1440, "height": 1100})
                 context.tracing.start(screenshots=True, snapshots=True, sources=True)
                 page = context.new_page()
