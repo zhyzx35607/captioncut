@@ -38,6 +38,19 @@ def require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
+def sanitize_report_paths(value: Any, evidence: Path) -> Any:
+    if isinstance(value, str):
+        return value.replace(str(evidence), "<evidence>").replace(str(ROOT), "<repo>")
+    if isinstance(value, list):
+        return [sanitize_report_paths(item, evidence) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: sanitize_report_paths(item, evidence)
+            for key, item in value.items()
+        }
+    return value
+
+
 def run(command: list[str], *, timeout: int = 120) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         command,
@@ -333,11 +346,6 @@ def run_browser_flow(
         }
         if response.status >= 500:
             http_5xx.append(record.copy())
-        if "json" in content_type or "text/" in content_type:
-            try:
-                record["body"] = response.text()[:4000]
-            except Exception as error:
-                record["body_read_error"] = str(error)
         network_events.append(record)
 
     def record_console(message: Any) -> None:
@@ -387,7 +395,10 @@ def run_browser_flow(
 
                 page.locator("#subtitleFile").set_input_files(str(subtitles))
                 expect(page.locator("#segments .segment")).to_have_count(3)
-                require(not page.locator("#montageExport").is_disabled(), "导入字幕后应启用精华导出")
+                require(
+                    page.locator("#montageExport").is_disabled(),
+                    "尚未勾选片段时精华导出应保持禁用",
+                )
                 page.screenshot(path=str(evidence / "02-subtitles-imported.png"), full_page=True)
 
                 search_input = page.locator("#captionSearchInput")
@@ -425,6 +436,10 @@ def run_browser_flow(
                 choices.nth(0).check()
                 page.locator("#montagePreRoll").fill("0.2")
                 page.locator("#montagePostRoll").fill("0.2")
+                require(
+                    not page.locator("#montageExport").is_disabled(),
+                    "勾选片段后应启用精华导出",
+                )
                 selected = page.locator("#montageSelected li")
                 expect(selected).to_have_count(2)
                 require(
@@ -503,7 +518,7 @@ def run_browser_flow(
                 )
 
                 choices.nth(0).uncheck()
-                choices.nth(1).uncheck()
+                choices.nth(2).uncheck()
                 expect(page.locator("#montageSelected li")).to_have_count(0)
                 expect(page.locator("#montageSummary")).to_have_text(INITIAL_MONTAGE_PROMPT)
                 require(page.locator("#montageExport").is_disabled(), "清除勾选后精华导出应禁用")
@@ -696,7 +711,11 @@ def main() -> int:
         },
         "commands": COMMANDS,
     }
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    safe_report = sanitize_report_paths(report, evidence)
+    report_path.write_text(
+        json.dumps(safe_report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     print("网页精华合集与带字幕视频导出烟测通过。")
     print(f"证据目录：{evidence}")
     print(f"验收摘要：{report_path}")
