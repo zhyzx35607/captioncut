@@ -1,0 +1,8 @@
+任务提交：0a91f70e75d7d0a7f264706739bab4ec96dde108
+工作目录：/tmp/captioncut-old-path-Kmiorl（该提交的临时 worktree）
+原始命令：python scripts/smoke_merge_srt_parts.py
+原始失败日志：
+python: can't open file '/tmp/captioncut-old-path-Kmiorl/scripts/smoke_merge_srt_parts.py': [Errno 2] No such file or directory
+退出码：2
+
+该提交已将脚本重命名为 `scripts/smoke_captioncut_current_ci_recovery.py`，但工作流仍调用旧路径，因此失败。
