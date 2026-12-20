@@ -56,6 +56,7 @@ jobs:
           uv run captioncut srt-split --help
           uv run captioncut merge-srt --help
           uv run captioncut subtitle-excerpt --help
+          uv run captioncut subtitle-wrap --help
           uv run captioncut subtitle-convert-batch --help
           uv run captioncut export-ass --help
           uv run captioncut shift-subtitles --help
@@ -230,6 +231,10 @@ jobs:
         run: uv run pytest -q tests/test_subtitles.py tests/test_subtitles_vtt.py tests/test_subtitle_conversion.py tests/test_subtitle_convert_cli.py tests/test_subtitle_translation*.py tests/test_subtitle_lint.py tests/test_subtitle_quality.py tests/test_subtitle_timeline_cli.py
       - name: 运行 SRT 按条数拆分回归测试
         run: uv run pytest -q tests/test_srt_split.py tests/test_srt_split_cli.py tests/test_srt_split_web.py
+      - name: 运行字幕可读性换行回归与网页测试
+        run: uv run pytest -q tests/test_subtitle_readability.py tests/test_subtitle_readability_cli.py tests/test_subtitle_readability_web.py
+      - name: 通过正式 CLI 实跑字幕可读性换行
+        run: uv run python scripts/smoke_subtitle_readability.py
       - name: 运行 SRT 分段合并 API 与 CLI 回归测试
         run: uv run pytest -q tests/test_srt_merge.py tests/test_srt_merge_cli.py
       - name: 通过正式 CLI 实跑 SRT 分段合并与时间偏移

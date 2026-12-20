@@ -40,6 +40,17 @@
     .srt-split-results { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
     .srt-split-results li { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 10px; border-radius:7px; background:#f7faf8; font-size:13px; }
     .srt-split-results a { color:var(--accent); font-weight:650; }
+    .srt-readability-content { display:grid; gap:10px; padding:12px 15px; }
+    .srt-readability-content > p { margin:0; color:var(--muted); font-size:13px; }
+    .srt-readability-controls { display:flex; flex-wrap:wrap; align-items:end; gap:10px; }
+    .srt-readability-controls label,.srt-readability-text label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .srt-readability-controls input[type=file] { max-width:min(360px,75vw); }
+    .srt-readability-controls input[type=number] { width:150px; }
+    .srt-readability-text { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .srt-readability-text textarea { width:100%; min-height:170px; resize:vertical; border:1px solid var(--line); border-radius:7px; padding:9px; background:white; color:var(--ink); font:13px/1.5 ui-monospace,monospace; }
+    .srt-readability-status { min-height:18px; margin:0; color:var(--muted); font-size:13px; }
+    .srt-readability-status.error { color:#b42318; }
+    @media(max-width:700px) { .srt-readability-text { grid-template-columns:1fr; } }
     .srt-merge-parts { display:grid; gap:7px; margin:0; padding:0; list-style:none; }
     .srt-merge-part { display:grid; grid-template-columns:30px minmax(120px,1fr) minmax(130px,170px) auto; align-items:center; gap:8px; padding:8px; border:1px solid var(--line); border-radius:7px; background:#f7faf8; }
     .srt-merge-part-number { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
@@ -367,6 +378,22 @@
         </div>
         <p id="srtSplitStatus" class="srt-split-status" role="status" aria-live="polite">请选择 SRT 文件。</p>
         <ul id="srtSplitResults" class="srt-split-results" aria-label="拆分文件下载" aria-live="polite"></ul>
+      </div>
+    </section>
+    <section class="srt-split-workspace panel" aria-labelledby="srt-readability-heading">
+      <h2 id="srt-readability-heading">改善 SRT 字幕可读性</h2>
+      <div class="srt-readability-content">
+        <p>粘贴或选择 SRT 文件，自动拆分过长字幕行；处理结果仅在此预览，不修改主编辑区字幕。</p>
+        <div class="srt-readability-controls">
+          <label for="srt-readability-file">导入 SRT 文件<input id="srt-readability-file" type="file" accept=".srt,application/x-subrip"></label>
+          <label for="srt-readability-max-chars">每行最多字符<input id="srt-readability-max-chars" type="number" min="1" step="1" value="42"></label>
+          <button id="srt-readability-submit" class="primary" type="button" disabled>拆分过长字幕行</button>
+        </div>
+        <p id="srt-readability-status" class="srt-readability-status" role="status" aria-live="polite">请粘贴 SRT 内容或选择文件。</p>
+        <div class="srt-readability-text">
+          <label for="srt-readability-before">处理前（可编辑）<textarea id="srt-readability-before" rows="8" spellcheck="false" placeholder="在此粘贴 SRT 字幕文本。"></textarea></label>
+          <label for="srt-readability-after">处理结果<textarea id="srt-readability-after" rows="8" readonly spellcheck="false" placeholder="处理后的 SRT 将显示在此处。"></textarea></label>
+        </div>
       </div>
     </section>
     <section class="srt-split-workspace panel" aria-labelledby="srt-merge-heading">
@@ -820,6 +847,12 @@
     const srtExcerptStatus = document.querySelector('#srt-excerpt-status');
     const srtExcerptPreview = document.querySelector('#srt-excerpt-preview');
     const srtExcerptDownload = document.querySelector('#srt-excerpt-download');
+    const srtReadabilityFileInput = document.querySelector('#srt-readability-file');
+    const srtReadabilityMaxCharsInput = document.querySelector('#srt-readability-max-chars');
+    const srtReadabilitySubmit = document.querySelector('#srt-readability-submit');
+    const srtReadabilityStatus = document.querySelector('#srt-readability-status');
+    const srtReadabilityBefore = document.querySelector('#srt-readability-before');
+    const srtReadabilityAfter = document.querySelector('#srt-readability-after');
     const secondarySubtitleInput = document.querySelector('#secondarySubtitleFile');
     const subtitleMode = document.querySelector('#subtitleMode');
     const offsetStatus = document.querySelector('#offsetStatus');
@@ -968,6 +1001,8 @@
     let srtExcerptResultGeneration = 0;
     let srtExcerptImporting = false;
     let srtExcerptBusy = false;
+    let srtReadabilityGeneration = 0;
+    let srtReadabilityBusy = false;
     let subtitleQuality = { primary: null, secondary: null };
     let qualityHighlightTimer = 0;
     let retimePreview = null;
@@ -1374,6 +1409,107 @@
         if (generation === srtSplitGeneration) {
           srtSplitBusy = false;
           updateSrtSplitControls();
+        }
+      }
+    });
+
+    function reportSrtReadability(message, error = false) {
+      srtReadabilityStatus.textContent = message;
+      srtReadabilityStatus.classList.toggle('error', error);
+    }
+
+    function updateSrtReadabilityControls() {
+      const maxChars = srtReadabilityMaxCharsInput.valueAsNumber;
+      srtReadabilitySubmit.disabled = srtReadabilityBusy
+        || !srtReadabilityBefore.value.trim()
+        || !Number.isInteger(maxChars)
+        || maxChars <= 0;
+    }
+
+    function invalidateSrtReadabilityResult(message) {
+      ++srtReadabilityGeneration;
+      srtReadabilityBusy = false;
+      srtReadabilityAfter.value = '';
+      reportSrtReadability(message);
+      updateSrtReadabilityControls();
+    }
+
+    srtReadabilityFileInput.addEventListener('change', async () => {
+      const file = srtReadabilityFileInput.files[0];
+      const generation = ++srtReadabilityGeneration;
+      srtReadabilityBusy = false;
+      srtReadabilityAfter.value = '';
+      updateSrtReadabilityControls();
+      if (!file) {
+        reportSrtReadability(srtReadabilityBefore.value.trim()
+          ? '当前文本内容已变化，请重新拆分字幕行。'
+          : '请粘贴 SRT 内容或选择文件。');
+        return;
+      }
+      if (!/\.srt$/i.test(file.name)) {
+        reportSrtReadability('请选择 .srt 格式的字幕文件。', true);
+        return;
+      }
+
+      reportSrtReadability(`正在读取 ${file.name}…`);
+      try {
+        const content = await file.text();
+        if (generation !== srtReadabilityGeneration) return;
+        srtReadabilityBefore.value = content;
+        reportSrtReadability(`已读取 ${file.name}，可调整每行字符上限后拆分。`);
+      } catch (error) {
+        if (generation !== srtReadabilityGeneration) return;
+        reportSrtReadability(`读取 SRT 失败：${error.message}`, true);
+      } finally {
+        if (generation === srtReadabilityGeneration) updateSrtReadabilityControls();
+      }
+    });
+
+    srtReadabilityBefore.addEventListener('input', () => {
+      invalidateSrtReadabilityResult(srtReadabilityBefore.value.trim()
+        ? '内容已变化，请重新拆分字幕行。'
+        : '请粘贴 SRT 内容或选择文件。');
+    });
+
+    srtReadabilityMaxCharsInput.addEventListener('input', () => {
+      invalidateSrtReadabilityResult('每行字符上限已变化，请重新拆分字幕行。');
+    });
+
+    srtReadabilitySubmit.addEventListener('click', async () => {
+      const maxChars = srtReadabilityMaxCharsInput.valueAsNumber;
+      if (!srtReadabilityBefore.value.trim() || !Number.isInteger(maxChars) || maxChars <= 0) {
+        reportSrtReadability('请输入 SRT 内容和正整数的每行字符上限。', true);
+        updateSrtReadabilityControls();
+        return;
+      }
+
+      const generation = ++srtReadabilityGeneration;
+      srtReadabilityBusy = true;
+      srtReadabilityAfter.value = '';
+      reportSrtReadability('正在拆分过长字幕行…');
+      updateSrtReadabilityControls();
+      try {
+        const result = await request('/api/subtitles/readability', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            content: srtReadabilityBefore.value,
+            max_chars: maxChars,
+          }),
+        });
+        if (generation !== srtReadabilityGeneration) return;
+        if (typeof result.srt !== 'string' || !Number.isInteger(result.changed_lines) || result.changed_lines < 0) {
+          throw new Error('拆分结果格式无效。');
+        }
+        srtReadabilityAfter.value = result.srt;
+        reportSrtReadability(`处理完成：拆分了 ${result.changed_lines} 行字幕正文。`);
+      } catch (error) {
+        if (generation !== srtReadabilityGeneration) return;
+        reportSrtReadability(`拆分失败：${error.message}`, true);
+      } finally {
+        if (generation === srtReadabilityGeneration) {
+          srtReadabilityBusy = false;
+          updateSrtReadabilityControls();
         }
       }
     });

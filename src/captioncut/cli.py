@@ -56,6 +56,7 @@ from .subtitles import (
     write_vtt,
 )
 from .subtitles.excerpt import excerpt_cues, parse_excerpt_time
+from .subtitles.readability import split_long_srt_lines
 from .subtitles.split import split_cues_by_count
 from .two_point_retiming import TwoPointMapping, apply_two_point_retiming
 from .vertical_reframe import export_reframe
@@ -243,6 +244,16 @@ def _positive_count(value: str) -> int:
         raise argparse.ArgumentTypeError("每份字幕条数必须为正整数") from error
     if count < 1:
         raise argparse.ArgumentTypeError("每份字幕条数必须为正整数")
+    return count
+
+
+def _positive_char_count(value: str) -> int:
+    try:
+        count = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("每行最大字符数必须为正整数") from error
+    if count < 1:
+        raise argparse.ArgumentTypeError("每行最大字符数必须为正整数")
     return count
 
 
@@ -1298,6 +1309,40 @@ def _subtitle_excerpt(args: argparse.Namespace) -> int:
     return 0
 
 
+def _subtitle_wrap(args: argparse.Namespace) -> int:
+    source = Path(args.input).expanduser()
+    output = Path(args.output).expanduser()
+    if source.suffix.lower() != ".srt":
+        raise ValueError("输入字幕必须是 .srt 文件。")
+    if output.suffix.lower() != ".srt":
+        raise ValueError("输出字幕必须是 .srt 文件。")
+    if _paths_identify_same_file(source, output):
+        raise ValueError("输出文件不能覆盖输入字幕文件。")
+    if output.exists() or output.is_symlink():
+        raise ValueError(f"输出文件已存在，请选择其他路径：{output}")
+
+    try:
+        content = source.read_text(encoding="utf-8-sig")
+    except UnicodeError as error:
+        raise ValueError(f"SRT 字幕编码无效，请使用 UTF-8 编码：{source}") from error
+    except OSError as error:
+        raise ValueError(f"无法读取 SRT 字幕文件：{source}（{error}）") from error
+
+    rewritten, split_line_count = split_long_srt_lines(content, max_chars=args.max_chars)
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("x", encoding="utf-8") as stream:
+            stream.write(rewritten)
+    except FileExistsError as error:
+        raise ValueError(f"输出文件已存在，请选择其他路径：{output}") from error
+    except OSError as error:
+        raise ValueError(f"无法写入换行后的 SRT 字幕：{error}") from error
+
+    print(f"字幕换行完成：拆分 {split_line_count} 行字幕正文（每行最多 {args.max_chars} 个字符）。")
+    print(f"已导出：{output}")
+    return 0
+
+
 def _export_ass(args: argparse.Namespace) -> int:
     source = Path(args.input).expanduser()
     output = Path(args.output).expanduser()
@@ -1737,6 +1782,31 @@ def build_parser() -> argparse.ArgumentParser:
         help="输出新的 .srt 字幕文件，不覆盖已有文件",
     )
     subtitle_excerpt.set_defaults(run=_subtitle_excerpt)
+
+    subtitle_wrap = commands.add_parser(
+        "subtitle-wrap",
+        help="按字符数拆分过长的 SRT 字幕行",
+        description=(
+            "将超过指定字符数的 SRT 字幕行拆分为多行，保留各条字幕的时间码；"
+            "默认每行最多 42 个字符，不覆盖输入或已有输出文件。"
+        ),
+    )
+    subtitle_wrap.add_argument("input", metavar="输入字幕", help="输入 .srt 字幕文件")
+    subtitle_wrap.add_argument(
+        "-o",
+        "--output",
+        required=True,
+        metavar="输出字幕",
+        help="输出新的 .srt 字幕文件，不覆盖已有文件",
+    )
+    subtitle_wrap.add_argument(
+        "--max-chars",
+        type=_positive_char_count,
+        default=42,
+        metavar="N",
+        help="每行最多字符数，必须为正整数，默认 42",
+    )
+    subtitle_wrap.set_defaults(run=_subtitle_wrap)
 
     subtitle_convert_batch = commands.add_parser(
         "subtitle-convert-batch",

@@ -66,6 +66,7 @@ from ..subtitles import (
     write_vtt,
 )
 from ..subtitles.excerpt import excerpt_cues, parse_excerpt_time
+from ..subtitles.readability import split_long_srt_lines
 from ..subtitles.split import split_cues_by_count
 from ..transcript_montage import MontageError, export_montage
 from ..two_point_retiming import TwoPointMapping, apply_two_point_retiming
@@ -1085,6 +1086,18 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         "url": f"/download/{quote(output.name)}",
                         "srt": srt,
                     })
+                    return
+
+                if parsed.path == "/api/subtitles/readability":
+                    data = self._body_json()
+                    content = data.get("content")
+                    if not isinstance(content, str):
+                        raise ValueError("SRT 内容必须是文本")
+                    max_chars = data.get("max_chars")
+                    if isinstance(max_chars, bool) or not isinstance(max_chars, int) or max_chars <= 0:
+                        raise ValueError("每行最大字符数必须是正整数")
+                    srt, changed_lines = split_long_srt_lines(content, max_chars)
+                    self._json({"srt": srt, "changed_lines": changed_lines})
                     return
 
                 if parsed.path == "/api/subtitles/merge":
