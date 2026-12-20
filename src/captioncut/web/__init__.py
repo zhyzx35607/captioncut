@@ -27,7 +27,7 @@ from ..audio_ducking import (
 from ..audio_export import AudioExportError, audio_duration, export_audio
 from ..audio_fade import AudioFadeError, render_audio_preview
 from ..batch_caption_replace import apply_replacements, preview_replacements
-from ..bilingual_tracks import BilingualTrack
+from ..bilingual_tracks import BilingualTrack, project_overlapping_cues
 from ..caption_search import search_captions
 from ..caption_style_presets import PresetStore
 from ..caption_styles import available_fonts, list_styles
@@ -1036,6 +1036,29 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                         "format": selected_format,
                         "segments": [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
                         "quality": {"issue_count": len(quality_issues), "issues": quality_issues},
+                    })
+                    return
+
+                if parsed.path == "/api/subtitles/bilingual-overlap":
+                    data = self._body_json()
+                    primary = _segments(data.get("segments", []))
+                    secondary = _segments(data.get("secondary_segments", []))
+                    if not primary:
+                        raise ValueError("主字幕中没有可用的非空字幕内容")
+                    if not secondary:
+                        raise ValueError("辅助字幕中没有可用的非空字幕内容")
+                    source_name = data.get("source_name", "字幕")
+                    if not isinstance(source_name, str):
+                        raise TypeError("主字幕文件名格式无效")
+                    source_stem = Path(source_name.replace("\\", "/")).stem
+                    projected, unmatched_count = project_overlapping_cues(primary, secondary)
+                    output = _unique_path(projects, f"{source_stem}_双语重叠", ".srt")
+                    output.write_text(serialize_srt(projected), encoding="utf-8")
+                    self._json({
+                        "name": output.name,
+                        "url": f"/download/{quote(output.name)}",
+                        "unmatched_count": unmatched_count,
+                        "count": len(projected),
                     })
                     return
 

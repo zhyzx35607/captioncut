@@ -76,6 +76,7 @@
     .srt-excerpt-preview-label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
     .srt-excerpt-preview-label textarea { width:100%; min-height:200px; resize:vertical; border:1px solid var(--line); border-radius:7px; padding:9px; background:#f7faf8; color:var(--ink); font:13px/1.5 ui-monospace,monospace; }
     .srt-excerpt-download { justify-self:start; color:var(--accent); font-size:13px; font-weight:650; }
+    .bilingual-overlap-download { justify-self:start; color:var(--accent); font-size:13px; font-weight:650; }
     .work { display:grid; grid-template-columns:minmax(300px,.9fr) minmax(440px,1.1fr); gap:16px; align-items:start; }
     .panel { min-width:0; overflow:hidden; background:white; border:1px solid var(--line); border-radius:12px; }
     .panel h2 { margin:0; padding:14px 16px; font-size:16px; border-bottom:1px solid var(--line); }
@@ -378,6 +379,19 @@
         </div>
         <p id="srtSplitStatus" class="srt-split-status" role="status" aria-live="polite">请选择 SRT 文件。</p>
         <ul id="srtSplitResults" class="srt-split-results" aria-label="拆分文件下载" aria-live="polite"></ul>
+      </div>
+    </section>
+    <section class="srt-split-workspace panel" aria-labelledby="bilingual-overlap-heading">
+      <h2 id="bilingual-overlap-heading">按时间重叠制作双语 SRT</h2>
+      <div class="srt-split-content">
+        <p>无需导入视频。分别选择主字幕和辅助字幕，按时间重叠将辅助语言合并到主字幕条目。</p>
+        <div class="srt-split-controls">
+          <label for="bilingual-overlap-primary">主字幕 SRT<input id="bilingual-overlap-primary" type="file" accept=".srt,application/x-subrip"></label>
+          <label for="bilingual-overlap-secondary">辅助字幕 SRT<input id="bilingual-overlap-secondary" type="file" accept=".srt,application/x-subrip"></label>
+          <button id="bilingual-overlap-run" class="primary" type="button" disabled>生成双语 SRT</button>
+        </div>
+        <p id="bilingual-overlap-status" class="srt-split-status" role="status" aria-live="polite">请选择主字幕和辅助字幕 SRT。</p>
+        <a id="bilingual-overlap-download" class="bilingual-overlap-download" hidden>下载双语 SRT</a>
       </div>
     </section>
     <section class="srt-split-workspace panel" aria-labelledby="srt-readability-heading">
@@ -831,6 +845,11 @@
     const srtSplitButton = document.querySelector('#srtSplitButton');
     const srtSplitStatus = document.querySelector('#srtSplitStatus');
     const srtSplitResults = document.querySelector('#srtSplitResults');
+    const bilingualOverlapPrimaryInput = document.querySelector('#bilingual-overlap-primary');
+    const bilingualOverlapSecondaryInput = document.querySelector('#bilingual-overlap-secondary');
+    const bilingualOverlapRunButton = document.querySelector('#bilingual-overlap-run');
+    const bilingualOverlapStatus = document.querySelector('#bilingual-overlap-status');
+    const bilingualOverlapDownload = document.querySelector('#bilingual-overlap-download');
     const srtMergeInput = document.querySelector('#srt-merge-input');
     const srtMergeSubmit = document.querySelector('#srt-merge-submit');
     const srtMergeStatus = document.querySelector('#srt-merge-status');
@@ -991,6 +1010,7 @@
     let srtSplitSourceName = '';
     let srtSplitGeneration = 0;
     let srtSplitBusy = false;
+    let bilingualOverlapBusy = false;
     let srtMergeParts = [];
     let srtMergeImporting = false;
     let srtMergeBusy = false;
@@ -1088,6 +1108,17 @@
       const cuesPerFile = srtSplitCountInput.valueAsNumber;
       srtSplitButton.disabled = srtSplitBusy || !srtSplitSegments.length
         || !Number.isInteger(cuesPerFile) || cuesPerFile <= 0;
+    }
+
+    function updateBilingualOverlapControls() {
+      bilingualOverlapRunButton.disabled = bilingualOverlapBusy
+        || !bilingualOverlapPrimaryInput.files[0]
+        || !bilingualOverlapSecondaryInput.files[0];
+    }
+
+    function reportBilingualOverlap(message, error = false) {
+      bilingualOverlapStatus.textContent = message;
+      bilingualOverlapStatus.classList.toggle('error', error);
     }
 
     function reportSrtMerge(message, error = false) {
@@ -1410,6 +1441,69 @@
           srtSplitBusy = false;
           updateSrtSplitControls();
         }
+      }
+    });
+
+    [bilingualOverlapPrimaryInput, bilingualOverlapSecondaryInput].forEach(input => {
+      input.addEventListener('change', () => {
+        bilingualOverlapDownload.hidden = true;
+        const primaryFile = bilingualOverlapPrimaryInput.files[0];
+        const secondaryFile = bilingualOverlapSecondaryInput.files[0];
+        reportBilingualOverlap(primaryFile && secondaryFile
+          ? `已选择主字幕「${primaryFile.name}」和辅助字幕「${secondaryFile.name}」，可生成双语 SRT。`
+          : '请选择主字幕和辅助字幕 SRT。');
+        updateBilingualOverlapControls();
+      });
+    });
+
+    bilingualOverlapRunButton.addEventListener('click', async () => {
+      const primaryFile = bilingualOverlapPrimaryInput.files[0];
+      const secondaryFile = bilingualOverlapSecondaryInput.files[0];
+      if (!primaryFile || !secondaryFile || bilingualOverlapBusy) return;
+
+      bilingualOverlapBusy = true;
+      bilingualOverlapPrimaryInput.disabled = true;
+      bilingualOverlapSecondaryInput.disabled = true;
+      bilingualOverlapDownload.hidden = true;
+      reportBilingualOverlap('正在读取并按时间重叠配对字幕…');
+      updateBilingualOverlapControls();
+      try {
+        const primaryForm = new FormData();
+        primaryForm.append('file', primaryFile);
+        const secondaryForm = new FormData();
+        secondaryForm.append('file', secondaryFile);
+        const [primaryResult, secondaryResult] = await Promise.all([
+          request('/api/subtitles/import', { method: 'POST', body: primaryForm }),
+          request('/api/subtitles/import', { method: 'POST', body: secondaryForm }),
+        ]);
+        if (!Array.isArray(primaryResult.segments) || !Array.isArray(secondaryResult.segments)) {
+          throw new Error('字幕导入结果格式无效。');
+        }
+        const result = await request('/api/subtitles/bilingual-overlap', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            segments: primaryResult.segments,
+            secondary_segments: secondaryResult.segments,
+            source_name: primaryFile.name,
+          }),
+        });
+        if (typeof result.name !== 'string' || !result.name || typeof result.url !== 'string' || !result.url
+          || !Number.isInteger(result.count) || !Number.isInteger(result.unmatched_count)) {
+          throw new Error('双语字幕导出结果格式无效。');
+        }
+        bilingualOverlapDownload.href = result.url;
+        bilingualOverlapDownload.download = result.name;
+        bilingualOverlapDownload.textContent = `下载双语 SRT（${result.name}）`;
+        bilingualOverlapDownload.hidden = false;
+        reportBilingualOverlap(`生成完成：${result.count} 条输出字幕，${result.unmatched_count} 条主字幕未匹配辅助字幕。`);
+      } catch (error) {
+        reportBilingualOverlap(error.message, true);
+      } finally {
+        bilingualOverlapBusy = false;
+        bilingualOverlapPrimaryInput.disabled = false;
+        bilingualOverlapSecondaryInput.disabled = false;
+        updateBilingualOverlapControls();
       }
     });
 

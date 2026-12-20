@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from captioncut.bilingual_tracks import AlignmentConflict, BilingualTrack
+from captioncut.bilingual_tracks import (
+    AlignmentConflict,
+    BilingualTrack,
+    project_overlapping_cues,
+)
 from captioncut.subtitles import SubtitleCue, parse_srt
 from captioncut.video.render import render_video
 
@@ -36,6 +40,52 @@ def _frame(path: Path, second: float) -> bytes:
             "pipe:1",
         ]
     )
+
+
+def test_project_overlapping_cues_uses_primary_timeline_and_sorted_matches() -> None:
+    primary = [SubtitleCue(1, 4, "主字幕", source_line=80)]
+    secondary = [
+        SubtitleCue(3, 4.1, "后段。", source_line=1),
+        SubtitleCue(1.2, 2, "前段\n保留换行！", source_line=30),
+        SubtitleCue(1.2, 2.5, "同起点后段", source_line=2),
+    ]
+
+    projected, unmatched_count = project_overlapping_cues(primary, secondary)
+
+    assert unmatched_count == 0
+    assert len(projected) == 1
+    assert (projected[0].start, projected[0].end) == (1, 4)
+    assert projected[0].text == "主字幕\n前段\n保留换行！\n同起点后段\n后段。"
+    assert primary[0].text == "主字幕"
+
+
+def test_project_overlapping_cues_reuses_secondary_for_multiple_primary_cues() -> None:
+    primary = [SubtitleCue(0, 2, "第一条"), SubtitleCue(2, 4, "第二条")]
+    secondary = [SubtitleCue(1.5, 2.5, "跨界译文")]
+
+    projected, unmatched_count = project_overlapping_cues(primary, secondary)
+
+    assert unmatched_count == 0
+    assert projected == [
+        SubtitleCue(0, 2, "第一条\n跨界译文"),
+        SubtitleCue(2, 4, "第二条\n跨界译文"),
+    ]
+
+
+def test_project_overlapping_cues_keeps_unmatched_primary_and_ignores_isolated_secondary() -> None:
+    primary = [SubtitleCue(0, 1, "主字幕一"), SubtitleCue(3, 4, "主字幕二")]
+    secondary = [
+        SubtitleCue(1, 2, "仅接触边界"),
+        SubtitleCue(4, 5, "孤立辅助字幕"),
+    ]
+
+    blank = SubtitleCue(0.2, 0.8, "placeholder")
+    blank.text = "  \t  "
+    secondary.append(blank)
+    projected, unmatched_count = project_overlapping_cues(primary, secondary)
+
+    assert projected == primary
+    assert unmatched_count == 2
 
 
 def test_equal_count_and_identical_timeline_align_by_segment_index() -> None:

@@ -16,7 +16,7 @@ from .aspect_crop import export_crop
 from .audio_ducking import probe_audio_streams, render_audio_ducking_preview
 from .audio_export import AudioExportError, audio_duration, export_audio
 from .batch_caption_replace import apply_replacements, preview_replacements
-from .bilingual_tracks import BilingualTrack
+from .bilingual_tracks import BilingualTrack, project_overlapping_cues
 from .caption_style_presets import PresetStore
 from .caption_styles import list_styles
 from .highlight_reel import MontageError, export_montage
@@ -607,12 +607,24 @@ def _bilingual_align(args: argparse.Namespace) -> int:
     primary = Path(args.subtitles).expanduser()
     track = _bilingual_track(primary, args)
     _print_alignment(track)
+    if args.overlap_output:
+        output = Path(args.overlap_output).expanduser()
+        sources = (primary, Path(args.secondary_subtitles).expanduser())
+        if any(_paths_identify_same_file(output, source) for source in sources):
+            raise ValueError("重叠投影输出路径不能覆盖导入的原字幕文件。")
+        projected_cues, unmatched_count = project_overlapping_cues(
+            track.primary, track.secondary
+        )
+        _write_subtitles(projected_cues, output)
+        paired_count = len(projected_cues) - unmatched_count
+        print(f"重叠配对主字幕：{paired_count} 条；未匹配主字幕：{unmatched_count} 条。")
+        print(f"重叠投影字幕已导出：{output}")
     if args.srt_output:
         if _has_unresolved_alignment_conflicts(track):
             raise ValueError("存在时间对齐冲突，已取消合并字幕导出；请先修正冲突后重试。")
         output = Path(args.srt_output).expanduser()
-        protected = {primary.resolve(), Path(args.secondary_subtitles).expanduser().resolve()}
-        if output.resolve() in protected:
+        sources = (primary, Path(args.secondary_subtitles).expanduser())
+        if any(_paths_identify_same_file(output, source) for source in sources):
             raise ValueError("合并字幕输出路径不能覆盖导入的原字幕文件。")
         _write_subtitles(track.visible_cues(args.subtitle_mode), output)
         print(f"合并字幕已导出：{output}")
@@ -2082,7 +2094,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     bilingual_align.add_argument("subtitles", metavar="主字幕", help="主字幕 SRT 或 VTT 文件")
     _add_bilingual_options(bilingual_align, required=True)
-    bilingual_align.add_argument("--subtitle-output", "--srt-output", dest="srt_output", metavar="合并字幕", help="可选，导出当前显示模式的 SRT 或 VTT；根据扩展名选择格式")
+    bilingual_outputs = bilingual_align.add_mutually_exclusive_group()
+    bilingual_outputs.add_argument("--subtitle-output", "--srt-output", dest="srt_output", metavar="合并字幕", help="可选，导出当前显示模式的 SRT 或 VTT；根据扩展名选择格式")
+    bilingual_outputs.add_argument("--overlap-output", metavar="投影字幕", help="可选，按正时长重叠投影辅助字幕，并导出 SRT 或 VTT")
     bilingual_align.set_defaults(run=_bilingual_align)
 
     chapters = commands.add_parser("chapters", help="按字幕章节或时间点切分视频并批量导出")
