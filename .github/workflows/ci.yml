@@ -143,6 +143,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
       - name: 创建干净环境并安装软件包
         run: uv sync --locked --group dev
+      - name: 运行字幕精华合集回归测试
+        run: uv run pytest -q tests/test_transcript_montage.py tests/test_highlight_reel.py tests/test_highlight_reel_cli.py
       - name: 使用原创样例运行 README 裁切与模糊背景命令
         run: |
           uv run python examples/vertical_reframe/generate_sample.py --output "$RUNNER_TEMP/captioncut-reframe-demo.mp4"

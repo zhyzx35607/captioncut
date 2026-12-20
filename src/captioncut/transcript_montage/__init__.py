@@ -153,6 +153,15 @@ def _binary(name: str) -> str:
     return binary
 
 
+def _paths_identify_same_file(left: Path, right: Path) -> bool:
+    if left.resolve() == right.resolve():
+        return True
+    try:
+        return left.samefile(right)
+    except OSError:
+        return False
+
+
 def _has_audio(video: Path) -> bool:
     result = subprocess.run(
         [
@@ -219,9 +228,11 @@ def export_montage(
     subtitle_target = Path(output_srt).expanduser()
     if not source.is_file():
         raise ValueError(f"视频文件不存在：{source}")
-    if target.resolve() == source.resolve():
+    if _paths_identify_same_file(target, source):
         raise ValueError("导出文件不能覆盖源视频。")
-    if target.resolve() == subtitle_target.resolve():
+    if _paths_identify_same_file(subtitle_target, source):
+        raise ValueError("字幕导出文件不能覆盖源视频。")
+    if _paths_identify_same_file(target, subtitle_target):
         raise ValueError("视频和字幕必须使用不同的导出路径。")
     duration = ffprobe_duration(source)
     plan = create_plan(cues, selected_indices, duration, pre_roll, post_roll)

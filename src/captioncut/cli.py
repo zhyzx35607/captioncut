@@ -733,10 +733,10 @@ def _highlight_reel(args: argparse.Namespace) -> int:
     subtitles = Path(args.subtitles).expanduser()
     output = Path(args.output).expanduser()
     subtitle_output = Path(args.srt_output).expanduser()
-    protected_sources = {video.resolve(), subtitles.resolve()}
-    if output.resolve() in protected_sources:
+    protected_sources = (video, subtitles)
+    if any(_paths_identify_same_file(output, source) for source in protected_sources):
         raise ValueError("合集视频输出路径不能覆盖输入视频或字幕文件。")
-    if subtitle_output.resolve() in protected_sources | {output.resolve()}:
+    if any(_paths_identify_same_file(subtitle_output, source) for source in (*protected_sources, output)):
         raise ValueError("合集字幕输出路径不能覆盖输入文件或合集视频。")
 
     selected = [index for group in args.select for index in group]
@@ -2087,11 +2087,16 @@ def build_parser() -> argparse.ArgumentParser:
     highlight_reel = commands.add_parser(
         "highlight-reel",
         help="勾选字幕片段并按原顺序导出精彩合集",
-        description="按字幕序号选择片段，设置统一的前后留白，自动合并重叠区间并重排 SRT 或 VTT 时间轴。",
+        description=(
+            "按字幕序号选择一个或多个片段，设置统一的前后留白，"
+            "自动合并重叠区间并重排 SRT 或 VTT 时间轴。"
+        ),
         epilog=(
             "示例：\n"
             "  captioncut highlight-reel input.mp4 -s captions.srt --select 1,3 --padding 0.15 "
-            "-o highlights.mp4 --subtitle-output highlights.vtt"
+            "-o highlights.mp4 --subtitle-output highlights.vtt\n"
+            "  captioncut highlight-reel input.mp4 -s captions.srt --select 1 --select 3 "
+            "-o highlights.mp4 --subtitle-output highlights.srt"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -2103,7 +2108,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=_selected_indexes,
         required=True,
         metavar="序号列表",
-        help="要保留的字幕序号，从 1 开始，逗号分隔，例如 1,3；可重复指定",
+        help="要保留的字幕序号，从 1 开始；可选单个序号或逗号分隔列表，例如 1 或 1,3；可重复指定",
     )
     highlight_reel.add_argument("--padding", type=_non_negative_duration, default=0.0, metavar="秒", help="每个片段前后统一增加的留白，默认 0 秒")
     highlight_reel.add_argument("-o", "--output", required=True, metavar="视频文件", help="精彩合集视频输出路径")

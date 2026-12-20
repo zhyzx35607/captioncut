@@ -434,28 +434,39 @@ captioncut render (Join-Path $workDir "demo.mp4") `
 
 ## 勾选字幕导出精彩合集
 
-导入视频和 SRT 后，在字幕列表中勾选需要保留的句子。网页会按原视频时间顺序排列已选内容，显示合并后的区间和预计合集时长。可以统一设置“片段前保留”和“片段后保留”秒数，再点击选中字幕旁的预览按钮检查每段画面。前后留白造成的重叠区间只会拼接一次。
-
-点击“导出精华视频和字幕”后，CaptionCut 会调用真实 FFmpeg 裁切并拼接视频和音轨，并生成一份从 0 秒开始重新计时的 SRT。导出的字幕文件可以继续用于现有的“导出带字幕视频”入口。原视频和原字幕不会被修改。
-
-仓库提供了三段画面和声音各不相同的原创样例，适合验证第一段与第三段的选择、顺序、时长和字幕重排：
+网页入口的标题是“勾选字幕，拼接精华片段”。仓库提供了三段画面和声音各不相同的原创样例，适合验证多段选择、原视频顺序、时长和字幕重排：
 
 ```bash
 python3 examples/highlight_reel/generate_sample.py \
   --output /tmp/captioncut-highlight-reel.mp4
-captioncut serve
+captioncut serve --workspace /tmp/captioncut-highlight-reel-workspace
 ```
 
-在网页中导入 `/tmp/captioncut-highlight-reel.mp4` 与 `examples/highlight_reel/sample.srt`，勾选第一条和第三条字幕后导出。完整复现步骤见[字幕精华样例说明](examples/highlight_reel/README.md)。
+启动服务后，按下面的步骤操作：
 
-也可以在命令行中按 SRT 序号导出，`--padding` 设置每段统一的前后留白秒数：
+1. 在终端输出的本地地址打开浏览器。
+2. 导入 `/tmp/captioncut-highlight-reel.mp4` 和 `examples/highlight_reel/sample.srt`。
+3. 在字幕列表中勾选需要保留的多条字幕（例如第一条和第三条）。无论勾选顺序如何，网页都会按它们在原视频中的时间顺序排列。
+4. 设置“片段前保留（秒）”和“片段后保留（秒）”，检查预计合集时长；点击每个选中片段的预览按钮，逐段试听并核对画面。前后留白造成的重叠区间会自动合并，只拼接一次。
+5. 点击“导出精华视频和字幕”，完成后分别通过“下载精华视频”和“下载对应 SRT”保存 MP4 与 SRT。
+
+导出的合集保留原视频音轨，字幕时间轴从 0 秒重新计时；原视频和原字幕不会被修改。完整复现步骤见[字幕精华样例说明](examples/highlight_reel/README.md)。
+
+也可以在命令行中按字幕序号导出。序号从 1 开始，`--select` 支持单个序号、逗号分隔列表，也可以重复指定；`--padding` 设置每段统一的前后留白秒数：
 
 ```bash
 captioncut highlight-reel /tmp/captioncut-highlight-reel.mp4 \
   --subtitles examples/highlight_reel/sample.srt --select 1,3 --padding 0.25 \
-  --output /tmp/captioncut-highlight-reel-highlights.mp4 \
-  --srt-output /tmp/captioncut-highlight-reel-highlights.srt
+  --output /tmp/captioncut-highlight-reel-highlights-list.mp4 \
+  --subtitle-output /tmp/captioncut-highlight-reel-highlights-list.vtt
+
+captioncut highlight-reel /tmp/captioncut-highlight-reel.mp4 \
+  --subtitles examples/highlight_reel/sample.srt --select 1 --select 3 --padding 0.25 \
+  --output /tmp/captioncut-highlight-reel-highlights-repeat.mp4 \
+  --srt-output /tmp/captioncut-highlight-reel-highlights-repeat.srt
 ```
+
+`--subtitle-output` 的兼容别名是 `--srt-output`；输出路径以 `.srt` 或 `.vtt` 结尾时，分别导出对应格式。网页入口目前提供下载对应 SRT。
 
 想先试用局部打码，可生成一段带固定文字和移动色块的原创短片，再启动同一个网页编辑器：
 
