@@ -4210,9 +4210,11 @@
         montageSummary.textContent = finalMessage;
         report(error.message, true);
       } finally {
-        montageExportBusy = false;
-        updateMontageControls();
-        if (finalMessage) montageSummary.textContent = finalMessage;
+        if (requestRevision === montageExportRevision && requestedVideo === videoName) {
+          montageExportBusy = false;
+          updateMontageControls();
+          if (finalMessage) montageSummary.textContent = finalMessage;
+        }
       }
     }
 
@@ -4223,6 +4225,7 @@
     }));
 
     function resetMontageSelection() {
+      montageExportBusy = false;
       montageSelectedIndices.clear();
       montagePreviewStart = 0;
       montagePreviewEnd = 0;

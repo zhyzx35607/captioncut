@@ -156,6 +156,22 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
         with request(video["url"], headers={"Range": "bytes=-16"}) as response:
             assert response.status == 206
             assert response.read() == source_bytes[-16:]
+        with request(video["url"], headers={"Range": "items=0-15"}) as response:
+            assert response.status == 200
+            assert response.read() == source_bytes
+        with request(video["url"], headers={"Range": "bytes=0-3,8-11"}) as response:
+            assert response.status == 200
+            assert response.read() == source_bytes
+        with request(video["url"], headers={"Range": "bytes=0-15"}, method="HEAD") as response:
+            assert response.status == 206
+            assert response.headers["Content-Length"] == "16"
+            assert response.headers["Content-Range"] == f"bytes 0-15/{len(source_bytes)}"
+            assert response.read() == b""
+        with pytest.raises(urllib.error.HTTPError) as range_error:
+            request(video["url"], headers={"Range": f"bytes={'9' * 5000}-"})
+        assert range_error.value.code == 416
+        assert range_error.value.headers["Content-Range"] == f"bytes */{len(source_bytes)}"
+        assert range_error.value.read() == b""
 
         subtitles = upload(
             "/api/subtitles/import",
@@ -219,6 +235,10 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
         srt_export_path = tmp_path / default_srt_export["name"]
         with request(default_srt_export["url"]) as response:
             srt_export_path.write_bytes(response.read())
+        srt_bytes = srt_export_path.read_bytes()
+        with request(default_srt_export["url"], headers={"Range": "bytes=0-4"}) as response:
+            assert response.status == 206
+            assert response.read() == srt_bytes[:5]
         assert parse_srt(srt_export_path.read_text(encoding="utf-8")) == parse_srt(
             "1\n00:00:00,250 --> 00:00:01,750\nHTTP WebVTT subtitle\n"
         )
@@ -238,6 +258,7 @@ def test_local_editor_uploads_imports_and_exports_video(tmp_path):
             "/api/subtitles/export",
             {
                 **subtitle_export_data,
+                "end": 2.75,
                 "segments": [
                     {"start": 0.25, "end": 1.75, "text": "Keep this cue"},
                     {"start": 2.0, "end": 2.25, "text": "Shift this cue"},
