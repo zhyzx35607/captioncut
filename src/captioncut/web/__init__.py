@@ -80,6 +80,7 @@ from ..video.render import VideoError, ffprobe_duration, render_video
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 _AUDIO_SUFFIXES = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus", ".wma"}
+_MAX_FILENAME_BYTES = 180
 _SUBTITLE_FORMATS = {
     "srt": (".srt", read_srt, write_srt, "SRT"),
     "vtt": (".vtt", read_vtt, write_vtt, "WebVTT"),
@@ -90,12 +91,17 @@ def _safe_filename(value: str, fallback: str = "文件") -> str:
     """只保留用户可见的文件名部分，去掉路径和不安全字符。"""
     name = Path(value.replace("\\", "/")).name
     name = re.sub(r"[^\w.()\-\u4e00-\u9fff]+", "_", name, flags=re.UNICODE).strip("._")
-    name = name.encode("utf-8")[:180].decode("utf-8", errors="ignore").strip("._")
+    name = name.encode("utf-8")[:_MAX_FILENAME_BYTES].decode("utf-8", errors="ignore").strip("._")
     return name or fallback
 
 
 def _unique_path(directory: Path, stem: str, suffix: str) -> Path:
-    return directory / f"{_safe_filename(stem)}_{secrets.token_hex(4)}{suffix}"
+    token = secrets.token_hex(4)
+    suffix_bytes = len(f"_{token}{suffix}".encode("utf-8"))
+    stem_limit = max(_MAX_FILENAME_BYTES - suffix_bytes, 1)
+    safe_stem = _safe_filename(stem)
+    safe_stem = safe_stem.encode("utf-8")[:stem_limit].decode("utf-8", errors="ignore").strip("._")
+    return directory / f"{safe_stem or '文件'}_{token}{suffix}"
 
 
 def _seconds(value: object, label: str, default: float | None = None) -> float | None:
@@ -542,15 +548,75 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 raise ValueError("请选择要导入的文件")
             return _safe_filename(part.get_filename()), part.get_payload(decode=True) or b""
 
-        def _send_file(self, path: Path) -> None:
-            body = path.read_bytes()
-            content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-            self.send_response(200)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(path.name)}")
-            self.send_header("Content-Length", str(len(body)))
+        def _range_not_satisfiable(self, path: Path, size: int, *, attachment: bool) -> None:
+            self.send_response(416)
+            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+            if attachment:
+                self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(path.name)}")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Content-Length", "0")
             self.end_headers()
-            self.wfile.write(body)
+
+        def _send_file(self, path: Path, *, attachment: bool = False, head_only: bool = False) -> None:
+            size = path.stat().st_size
+            start, end, status = 0, size - 1, 200
+            range_header = self.headers.get("Range")
+            if (
+                range_header is not None
+                and range_header.startswith("bytes=")
+                and "," not in range_header
+            ):
+                bounds = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header.strip())
+                if (
+                    not bounds
+                    or (not bounds[1] and not bounds[2])
+                    or size == 0
+                ):
+                    self._range_not_satisfiable(path, size, attachment=attachment)
+                    return
+                try:
+                    if bounds[1]:
+                        start = int(bounds[1])
+                        end = int(bounds[2]) if bounds[2] else size - 1
+                        if start > end or start >= size:
+                            self._range_not_satisfiable(path, size, attachment=attachment)
+                            return
+                        end = min(end, size - 1)
+                    else:
+                        suffix_length = int(bounds[2])
+                        if suffix_length == 0:
+                            self._range_not_satisfiable(path, size, attachment=attachment)
+                            return
+                        start = max(size - suffix_length, 0)
+                        end = size - 1
+                except ValueError:
+                    self._range_not_satisfiable(path, size, attachment=attachment)
+                    return
+                status = 206
+
+            content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            content_length = max(end - start + 1, 0)
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            if attachment:
+                self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(path.name)}")
+            self.send_header("Content-Length", str(content_length))
+            self.send_header("Accept-Ranges", "bytes")
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            if head_only or content_length == 0:
+                return
+            with path.open("rb") as source:
+                source.seek(start)
+                remaining = content_length
+                while remaining:
+                    chunk = source.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
@@ -647,46 +713,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     return
                 if parsed.path.startswith("/media/"):
                     path = self._video(unquote(parsed.path.removeprefix("/media/")))
-                    size = path.stat().st_size
-                    range_header = self.headers.get("Range")
-                    start, end, status = 0, size - 1, 200
-                    if range_header and range_header.startswith("bytes=") and "," not in range_header:
-                        bounds = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header.strip())
-                        if not bounds or (not bounds[1] and not bounds[2]) or size == 0:
-                            self.send_response(416)
-                            self.send_header("Content-Range", f"bytes */{size}")
-                            self.end_headers()
-                            return
-                        if bounds[1]:
-                            start = int(bounds[1])
-                            end = int(bounds[2]) if bounds[2] else size - 1
-                            if start > end or start >= size:
-                                self.send_response(416)
-                                self.send_header("Content-Range", f"bytes */{size}")
-                                self.end_headers()
-                                return
-                            end = min(end, size - 1)
-                        else:
-                            suffix_length = int(bounds[2])
-                            if suffix_length == 0:
-                                self.send_response(416)
-                                self.send_header("Content-Range", f"bytes */{size}")
-                                self.end_headers()
-                                return
-                            start = max(size - suffix_length, 0)
-                            end = size - 1
-                        status = 206
-                    with path.open("rb") as media:
-                        media.seek(start)
-                        body = media.read(end - start + 1)
-                    self.send_response(status)
-                    self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
-                    self.send_header("Content-Length", str(len(body)))
-                    self.send_header("Accept-Ranges", "bytes")
-                    if status == 206:
-                        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-                    self.end_headers()
-                    self.wfile.write(body)
+                    self._send_file(path)
                     return
                 if parsed.path.startswith("/download/"):
                     parts = [unquote(part) for part in parsed.path.removeprefix("/download/").split("/")]
@@ -702,7 +729,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     if len(relative.parts) != len(parts) or not path.is_file():
                         self._json({"error": "导出文件不存在"}, 404)
                         return
-                    self._send_file(path)
+                    self._send_file(path, attachment=True)
                     return
                 if parsed.path.startswith("/audio-preview/"):
                     name = _safe_filename(unquote(parsed.path.removeprefix("/audio-preview/")))
@@ -751,6 +778,43 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 self._json({"error": str(error)}, 400)
             except (ValueError, OSError) as error:
                 self._json({"error": str(error)}, 404)
+
+        def do_HEAD(self) -> None:
+            parsed = urlparse(self.path)
+            try:
+                if parsed.path.startswith("/media/"):
+                    path = self._video(unquote(parsed.path.removeprefix("/media/")))
+                    self._send_file(path, head_only=True)
+                    return
+                if parsed.path.startswith("/download/"):
+                    parts = [unquote(part) for part in parsed.path.removeprefix("/download/").split("/")]
+                    if not 1 <= len(parts) <= 2 or any(not part or part in {".", ".."} for part in parts):
+                        self.send_response(404)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    path = projects.joinpath(*(_safe_filename(part) for part in parts)).resolve()
+                    try:
+                        relative = path.relative_to(projects.resolve())
+                    except ValueError:
+                        self.send_response(404)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    if len(relative.parts) != len(parts) or not path.is_file():
+                        self.send_response(404)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    self._send_file(path, attachment=True, head_only=True)
+                    return
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            except (ValueError, OSError):
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
@@ -1763,7 +1827,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                 self._json({"error": "未找到接口"}, 404)
             except (VideoError, AudioExportError, AudioFadeError, AudioDuckingError, MontageError) as error:
                 self._json({"error": str(error)}, 400)
-            except (TypeError, ValueError, KeyError, json.JSONDecodeError, UnicodeDecodeError) as error:
+            except (TypeError, ValueError, KeyError, IndexError, json.JSONDecodeError, UnicodeDecodeError) as error:
                 self._json({"error": str(error)}, 400)
             except Exception as error:  # noqa: BLE001
                 self._json({"error": str(error)}, 500)

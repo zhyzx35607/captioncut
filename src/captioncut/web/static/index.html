@@ -752,8 +752,8 @@
             <p>勾选要保留的对白，片段会按原视频顺序排列；可以调整字幕前后的画面和声音保留时长。</p>
           </div>
           <div class="montage-controls">
-            <label for="montagePreRoll">片段前保留（秒）<input id="montagePreRoll" type="number" min="0" max="300" step="0.1" value="0"></label>
-            <label for="montagePostRoll">片段后保留（秒）<input id="montagePostRoll" type="number" min="0" max="300" step="0.1" value="0"></label>
+            <label for="montagePreRoll">片段前保留（秒）<input id="montagePreRoll" type="number" min="0" max="300" step="0.1" value="0" disabled></label>
+            <label for="montagePostRoll">片段后保留（秒）<input id="montagePostRoll" type="number" min="0" max="300" step="0.1" value="0" disabled></label>
             <button id="montageExport" class="primary" type="button" disabled>导出精华视频和字幕</button>
           </div>
           <p id="montageSummary" class="montage-summary" role="status" aria-live="polite">先导入视频和字幕，再勾选想保留的句子。</p>
@@ -4210,9 +4210,11 @@
         montageSummary.textContent = finalMessage;
         report(error.message, true);
       } finally {
-        montageExportBusy = false;
-        updateMontageControls();
-        if (finalMessage) montageSummary.textContent = finalMessage;
+        if (requestRevision === montageExportRevision && requestedVideo === videoName) {
+          montageExportBusy = false;
+          updateMontageControls();
+          if (finalMessage) montageSummary.textContent = finalMessage;
+        }
       }
     }
 
@@ -4223,6 +4225,7 @@
     }));
 
     function resetMontageSelection() {
+      montageExportBusy = false;
       montageSelectedIndices.clear();
       montagePreviewStart = 0;
       montagePreviewEnd = 0;

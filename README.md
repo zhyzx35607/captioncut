@@ -2,6 +2,41 @@
 
 CaptionCut 是在本机运行的字幕格式转换与视频字幕编辑工具。它可以在 SRT 与 WebVTT（VTT）之间双向转换，也可以载入视频和 SRT 或 WebVTT，调整字幕时间与样式，在预览中检查效果，并导出 SRT、WebVTT 或烧录中文字幕的视频。视频剪辑、字幕编辑和导出在本机完成。字幕翻译是可选的联网功能，用户确认后才会将字幕文本发送给 MyMemory。CaptionCut 不包含语音识别。
 
+## 快速开始：生成并导出精华合集
+
+下面是 Linux 和 macOS 的复制即跑路径。需要 Python 3.10 或更高版本，以及可用的 `ffmpeg` 和 `ffprobe`；烧录中文字幕时还需要中文字体。普通使用只需要 Python 自带的 `venv`、`pip` 和 CaptionCut，不需要 `uv`、开发依赖或 Playwright。FFmpeg 和字体的安装方式见[系统要求与安装](#系统要求与安装)。
+
+在仓库根目录执行以下命令安装 CaptionCut，并生成一段可重复使用的原创样片：
+
+```bash
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+python3 -m venv "$TMPDIR/captioncut-venv"
+source "$TMPDIR/captioncut-venv/bin/activate"
+python -m pip install --upgrade pip
+python -m pip install .
+python3 examples/highlight_reel/generate_sample.py \
+  --output "$TMPDIR/captioncut-highlight-reel.mp4"
+```
+
+启动本地网页：
+
+```bash
+captioncut serve
+```
+
+打开 `http://127.0.0.1:8765`，导入 `$TMPDIR/captioncut-highlight-reel.mp4` 和 `examples/highlight_reel/sample.srt`，勾选第一条、第三条字幕，并将“片段前保留”和“片段后保留”都设为 `0`。预览摘要应显示两段、预计时长约 4 秒；确认后点击“导出精华视频和字幕”。
+
+也可以跳过网页，直接用 CLI 验证同一结果；这条命令不需要 Playwright：
+
+```bash
+captioncut highlight-reel "$TMPDIR/captioncut-highlight-reel.mp4" \
+  --subtitles examples/highlight_reel/sample.srt \
+  --select 1,3 --padding 0 \
+  --output "$TMPDIR/captioncut-highlight-reel-highlights.mp4" \
+  --srt-output "$TMPDIR/captioncut-highlight-reel-highlights.srt"
+```
+
 ## 主要功能
 
 - 在本地网页中导入 SRT 或 WebVTT，编辑字幕、搜索台词、校准字幕时间，并选择格式导出字幕。
@@ -452,10 +487,12 @@ captioncut serve
 
 ```bash
 captioncut highlight-reel /tmp/captioncut-highlight-reel.mp4 \
-  --subtitles examples/highlight_reel/sample.srt --select 1,3 --padding 0.25 \
+  --subtitles examples/highlight_reel/sample.srt --select 1,3 --padding 0 \
   --output /tmp/captioncut-highlight-reel-highlights.mp4 \
   --srt-output /tmp/captioncut-highlight-reel-highlights.srt
 ```
+
+对仓库样例，建议先将网页中的“片段前保留”和“片段后保留”都设为 `0`。选中第一条和第三条字幕后，预览摘要应显示两段、预计时长约 4 秒；增加留白后，预计合集时长会相应增加，并可能合并重叠区间。
 
 想先试用局部打码，可生成一段带固定文字和移动色块的原创短片，再启动同一个网页编辑器：
 
@@ -1138,7 +1175,9 @@ python -m captioncut.gif_export --help
 
 ## 开发检查
 
-需要 `uv`、FFmpeg 和中文字幕字体。这里的开发环境位于 `$TMPDIR/venv`，与普通安装使用的 `$TMPDIR/captioncut-venv` 独立；以下 `uv run` 命令自动使用开发环境，无需激活普通安装环境。先按 CI 工作流安装依赖，并将环境和缓存放在临时目录：
+本节仅供开发者和 CI 检查使用。普通用户不需要 `uv`、开发依赖或 Playwright；普通安装和网页使用请参阅前面的“快速开始”和“系统要求与安装”。
+
+开发检查需要 `uv`、FFmpeg 和中文字幕字体。这里的开发环境位于 `$TMPDIR/venv`，与普通安装使用的 `$TMPDIR/captioncut-venv` 独立；以下 `uv run` 命令自动使用开发环境，无需激活普通安装环境。先按 CI 工作流安装依赖，并将环境和缓存放在临时目录：
 
 ```bash
 export TMPDIR="${TMPDIR:-$(mktemp -d)}"

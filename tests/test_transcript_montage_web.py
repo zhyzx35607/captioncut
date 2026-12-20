@@ -56,8 +56,9 @@ def test_web_montage_exports_video_and_remapped_subtitles(tmp_path):
                 time.sleep(0.05)
 
         boundary = "CaptionCutMontageTest"
+        source_name = "片" * 55 + ".mp4"
         body = (
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"样片.mp4\"\r\n"
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{source_name}\"\r\n"
             "Content-Type: video/mp4\r\n\r\n"
         ).encode() + source.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
         upload = urllib.request.Request(
