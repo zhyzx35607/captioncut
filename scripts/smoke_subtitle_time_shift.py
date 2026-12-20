@@ -394,18 +394,16 @@ def set_video_time(page: Any, timestamp: float, expected_text: str) -> None:
 
 def click_second_cue_preview(page: Any, timestamp: float) -> dict[str, Any]:
     page.get_by_role("button", name="预览第 2 条字幕对应片段", exact=True).click()
-    page.wait_for_function(
+    observed_time = page.wait_for_function(
         "({time, text}) => { const video = document.querySelector('#video'); "
         "const caption = document.querySelector('#captionPreview'); "
-        "return video && caption && !video.paused && !video.seeking && "
-        "video.currentTime >= time && video.currentTime < time + 0.5 && "
-        "caption.textContent === text; }",
+        "if (!video || !caption || video.paused || video.seeking || "
+        "video.currentTime < time || video.currentTime >= time + 0.5 || "
+        "caption.textContent !== text) return false; "
+        "const observedTime = video.currentTime; video.pause(); return observedTime; }",
         arg={"time": timestamp, "text": "第二条字幕\n第二条第二行"},
         timeout=10_000,
-    )
-    observed_time = page.locator("#video").evaluate(
-        "video => { const time = video.currentTime; video.pause(); return time; }"
-    )
+    ).json_value()
     require(
         timestamp <= observed_time < timestamp + 0.5,
         f"Second-cue playback left its subtitle interval at {observed_time:.3f}s",
