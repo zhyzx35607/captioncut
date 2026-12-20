@@ -1,0 +1,191 @@
+CaptionCut CI 恢复命令与日志清单
+================================
+
+工作流来源：.github/workflows/ci.yml
+本地复跑目录：/tmp/captioncut-round3-full-ci-XRPdNi
+本地复跑 head_sha：31e155108c833e598f2b9f555fb35af8e600faea
+本地复跑时间：2026-12-20（UTC）
+说明：以下命令按工作流原顺序记录；同一日志文件包含该步骤的 stdout/stderr 和退出结果。
+
+[static-and-cli] GREEN
+
+日志根目录：/tmp/captioncut-round3-full-ci-XRPdNi/static-and-cli
+
+1. uv sync --locked --group dev
+   日志：01-uv-sync.log
+2. uv run ruff check .
+   日志：02-ruff.log
+3. CLI 入口检查（同一工作流多行 run 块）
+   uv run python -m compileall -q src/captioncut
+   uv run captioncut --help
+   uv run captioncut serve --help
+   uv run captioncut render --help
+   uv run captioncut burn --help
+   uv run captioncut preview --help
+   uv run captioncut lint --help
+   uv run captioncut bilingual-align --help
+   uv run captioncut translate --help
+   uv run captioncut translation-review --help
+   uv run captioncut chapters --help
+   uv run captioncut crop --help
+   uv run captioncut audio-export --help
+   uv run captioncut audio-duck --help
+   uv run captioncut silence-cut --help
+   uv run captioncut retime --help
+   uv run captioncut subtitle-convert --help
+   uv run captioncut srt-split --help
+   uv run captioncut merge-srt --help
+   uv run captioncut subtitle-excerpt --help
+   uv run captioncut subtitle-convert-batch --help
+   uv run captioncut export-ass --help
+   uv run captioncut shift-subtitles --help
+   uv run captioncut replace --help
+   uv run captioncut highlight-reel --help
+   uv run captioncut region-blur --help
+   uv run python -m captioncut.gif_export --help
+   日志：03-cli-checks.log
+
+[browser-webvtt-and-retiming] GREEN
+
+日志根目录：/tmp/captioncut-round3-full-ci-XRPdNi/browser-webvtt-and-retiming
+
+1. sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+   日志：01-apt-dependencies.log
+2. uv sync --locked --group dev
+   日志：02-uv-sync.log
+3. uv run python -m playwright install --with-deps --only-shell chromium
+   日志：03-playwright-install.log
+4. Playwright 启动检查（原始 inline Python run 块）
+   uv run python - <<'PY'
+   from playwright.sync_api import sync_playwright
+   with sync_playwright() as playwright:
+       browser = playwright.chromium.launch()
+       print(f"Playwright Chromium {browser.version} 已启动")
+       browser.close()
+   PY
+   日志：04-playwright-launch.log
+5. uv run python scripts/smoke_webvtt_export.py
+   日志：05-webvtt-smoke.log
+6. 回归与校准脚本（原始多行 run 块）
+   uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
+   uv run bash scripts/smoke_calibration_recovery.sh
+   日志：06-two-point-regression.log
+7. uv run python scripts/smoke_subtitle_two_anchor_sync.py
+   日志：07-two-anchor-smoke.log
+8. 时间偏移验证（原始多行 run 块）
+   uv run pytest -q tests/test_batch_time_shift_cli.py tests/test_batch_time_shift_web.py
+   uv run python scripts/smoke_batch_time_shift.py
+   uv run python scripts/smoke_subtitle_offset.py
+   uv run python scripts/smoke_subtitle_time_shift.py
+   日志：08-time-shift.log
+9. 字幕片段验证（原始多行 run 块）
+   uv run pytest -q tests/test_subtitle_excerpt*.py
+   uv run python scripts/smoke_subtitle_excerpt_rebase.py
+   日志：09-excerpt.log
+
+[media-exports] GREEN
+
+日志根目录：/tmp/captioncut-round3-full-ci-XRPdNi/media-exports
+
+1. sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+   日志：01-apt-dependencies.log
+2. uv sync --locked --group dev
+   日志：02-uv-sync.log
+3. 竖屏裁切与模糊背景（原始多行 run 块）
+   uv run python examples/vertical_reframe/generate_sample.py --output "$RUNNER_TEMP/captioncut-reframe-demo.mp4"
+   for mode in crop blur; do
+     uv run captioncut crop "$RUNNER_TEMP/captioncut-reframe-demo.mp4" \
+       --ratio 9:16 --mode "$mode" --horizontal 50 --vertical 50 \
+       --subtitles examples/vertical_reframe/sample.srt \
+       --output "$RUNNER_TEMP/captioncut-reframe-$mode.mp4" \
+       --start 1 --end 7 --font-size 32 --position 8
+   done
+   uv run python - "$RUNNER_TEMP/captioncut-reframe-crop.mp4" "$RUNNER_TEMP/captioncut-reframe-blur.mp4" <<'PY'
+   # 工作流中的 ffprobe/ffmpeg 断言原样执行，详见 .github/workflows/ci.yml。
+   PY
+   日志：03-reframe.log
+4. 音频导出与 MP3 回读（原始多行 run 块）
+   uv run python examples/audio_export/generate_sample.py --output "$RUNNER_TEMP/captioncut-audio-demo.mp4"
+   uv run captioncut audio-export "$RUNNER_TEMP/captioncut-audio-demo.mp4" --output "$RUNNER_TEMP/captioncut-audio-demo.mp3" --format mp3
+   uv run python - "$RUNNER_TEMP/captioncut-audio-demo.mp3" <<'PY'
+   # 工作流中的 ffprobe/ffmpeg 断言原样执行，详见 .github/workflows/ci.yml。
+   PY
+   日志：04-audio-export.log
+5. uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 --output "$RUNNER_TEMP/captioncut-sample.gif" --start 1 --end 5 --width 320 --fps 10
+   日志：05-gif-export.log
+6. bash scripts/smoke_ci_export_recovery.sh
+   日志：06-ci-export-recovery.log
+7. uv run pytest -q tests/test_vertical_reframe_smoke.py
+   日志：07-vertical-reframe-test.log
+8. uv run pytest -q tests/test_video_preview.py
+   日志：08-video-preview-test.log
+9. uv run python scripts/smoke_subtitle_burn_preview.py
+   日志：09-subtitle-burn-preview.log
+10. uv run pytest -q tests/test_burn_subtitles_cli.py
+    日志：10-burn-cli-test.log
+11. uv run python scripts/smoke_burn_subtitles.py
+    日志：11-burn-smoke.log
+
+[subtitles-and-bilingual] GREEN
+
+日志根目录：/tmp/captioncut-round3-full-ci-XRPdNi/subtitles-and-bilingual
+
+1. sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+   日志：01-apt-dependencies.log
+2. uv sync --locked --group dev
+   日志：02-uv-sync.log
+3. uv run python -m playwright install --with-deps --only-shell chromium
+   日志：03-playwright-install.log
+4. uv run pytest -q tests/test_ass_export.py
+   日志：04-ass-regression.log
+5. uv run python scripts/smoke_ass_style_export.py
+   日志：05-ass-smoke.log
+6. uv run pytest -q tests/test_subtitles.py tests/test_subtitles_vtt.py tests/test_subtitle_conversion.py tests/test_subtitle_convert_cli.py tests/test_subtitle_translation*.py tests/test_subtitle_lint.py tests/test_subtitle_quality.py tests/test_subtitle_timeline_cli.py
+   日志：06-subtitle-regressions.log
+7. uv run pytest -q tests/test_srt_split.py tests/test_srt_split_cli.py tests/test_srt_split_web.py
+   日志：07-srt-split-regressions.log
+8. uv run pytest -q tests/test_srt_merge.py tests/test_srt_merge_cli.py
+   日志：08-srt-merge-regressions.log
+9. uv run python scripts/smoke_captioncut_current_ci_recovery.py
+   日志：09-srt-merge-smoke.log
+10. uv run pytest -q tests/test_bilingual_tracks.py tests/test_bilingual_align_cli.py
+    日志：10-bilingual-track-regressions.log
+11. uv run pytest -q tests/test_bilingual_web.py
+    日志：11-bilingual-web-regression.log
+12. uv run pytest -q tests/test_subtitle_quality_browser.py
+    日志：12-quality-browser-regression.log
+13. uv run python scripts/smoke_bilingual_subtitle.py
+    日志：13-bilingual-smoke.log
+14. uv run python scripts/smoke_subtitle_format_convert.py
+    日志：14-format-convert-smoke.log
+15. uv run python scripts/smoke_srt_split.py
+    日志：15-srt-split-smoke.log
+16. uv run python scripts/smoke_captioncut_current_ci_recovery.py
+    日志：16-srt-merge-smoke.log
+17. uv run python scripts/smoke_batch_subtitle_convert.py
+    日志：17-batch-convert-smoke.log
+18. uv run python scripts/smoke_shift_subtitles.py
+    日志：18-shift-smoke.log
+19. uv run bash scripts/smoke_subtitle_lint.sh
+    日志：19-lint-smoke.log
+20. uv run python scripts/smoke_subtitle_quality_report.py
+    日志：20-quality-report-smoke.log
+21. uv run python scripts/smoke_subtitle_timeline_report.py
+    日志：21-timeline-report-smoke.log
+
+[caption-replace] GREEN
+
+日志根目录：/tmp/captioncut-round3-full-ci-XRPdNi/caption-replace
+
+1. sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+   日志：01-apt-dependencies.log
+2. uv sync --locked --group dev
+   日志：02-uv-sync.log
+3. uv run python -m playwright install --with-deps --only-shell chromium
+   日志：03-playwright-install.log
+4. uv run pytest -q tests/test_batch_caption_replace.py tests/test_caption_replace_cli.py tests/test_batch_caption_replace_smoke.py tests/test_subtitle_text_replace_smoke.py
+   日志：04-caption-replace-regressions.log
+5. uv run python scripts/smoke_subtitle_find_replace.py
+   日志：05-find-replace-smoke.log
+
+结果总览：五个 job 均为 GREEN；首次并行尝试的字幕 job 仅因 apt 锁冲突中止，串行按原工作流完整重跑后通过，不属于业务失败。

@@ -1,0 +1,42 @@
+工作目录：仓库根目录
+正式命令：
+uv run captioncut merge-srt verification/ci_recovery/round3/formal-cli/part-one.srt verification/ci_recovery/round3/formal-cli/part-two.srt --offsets 0,1.5 --output verification/ci_recovery/round3/formal-cli/merged.srt --preview
+
+逐段偏移：
+- part-one.srt：0.0 秒；00:00:00,250–00:00:00,750 和 00:00:01,000–00:00:01,500 保持不变。
+- part-two.srt：+1.5 秒；00:00:00,500–00:00:01,000 变为 00:00:02,000–00:00:02,500。
+- part-two.srt：+1.5 秒；00:00:02,000–00:00:02,250 变为 00:00:03,500–00:00:03,750。
+
+退出码：0
+
+实际 stderr：
+Using CPython 3.12.16
+Creating virtual environment at: /tmp/captioncut-round3-formal-cli-venv
+Installed 9 packages in 41ms
+
+实际 stdout：
+SRT 字幕合并完成：4 条字幕。
+已导出：verification/ci_recovery/round3/formal-cli/merged.srt
+1
+00:00:00,250 --> 00:00:00,750
+第一部分 A
+
+2
+00:00:01,000 --> 00:00:01,500
+第一部分 B
+
+3
+00:00:02,000 --> 00:00:02,500
+第二部分 A
+
+4
+00:00:03,500 --> 00:00:03,750
+第二部分 B
+
+输出文件实际内容：见同目录 `merged.srt`，与预期 SRT 完全一致。
+
+校验结果：
+- 时间轴：4/4 通过，四个时间码均出现在 `--preview` stdout。
+- 内容：4/4 通过，正文顺序为“第一部分 A、第一部分 B、第二部分 A、第二部分 B”。
+- 编号：1、2、3、4 连续。
+- 预览：四个时间码和四段正文全部出现在 stdout。

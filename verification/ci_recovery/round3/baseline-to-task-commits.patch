@@ -1,0 +1,65 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 5ca93fa..04a1495 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -232,6 +232,8 @@ jobs:
+         run: uv run pytest -q tests/test_srt_split.py tests/test_srt_split_cli.py tests/test_srt_split_web.py
+       - name: 运行 SRT 分段合并 API 与 CLI 回归测试
+         run: uv run pytest -q tests/test_srt_merge.py tests/test_srt_merge_cli.py
++      - name: 通过正式 CLI 实跑 SRT 分段合并与时间偏移
++        run: uv run python scripts/smoke_captioncut_current_ci_recovery.py
+       - name: 运行双语字幕轨道与命令行回归测试
+         run: uv run pytest -q tests/test_bilingual_tracks.py tests/test_bilingual_align_cli.py
+       - name: 运行双语字幕编辑器端到端回归测试
+@@ -245,7 +247,7 @@ jobs:
+       - name: 实跑 SRT 按条数拆分
+         run: uv run python scripts/smoke_srt_split.py
+       - name: 实跑 SRT 分段合并
+-        run: uv run python scripts/smoke_merge_srt_parts.py
++        run: uv run python scripts/smoke_captioncut_current_ci_recovery.py
+       - name: 实跑批量字幕格式转换与无效输入提示
+         run: uv run python scripts/smoke_batch_subtitle_convert.py
+       - name: 实跑字幕时间轴平移预览、导出与回读
+diff --git a/README.md b/README.md
+index d12ec7d..63bf63a 100644
+--- a/README.md
++++ b/README.md
+@@ -161,6 +161,8 @@ captioncut merge-srt part1.srt part2.srt --offsets 0,1.25 --output merged.srt --
+ 
+ 也可用 `python -m captioncut` 代替 `captioncut`。在网页中启动 `captioncut serve`，打开 SRT 分段合并入口，按希望的顺序添加各段，逐段填写秒偏移后查看合并预览；确认时间和字幕内容无误，再导出并下载合并后的 SRT。
+ 
++在仓库根目录运行 `python scripts/smoke_captioncut_current_ci_recovery.py`，可用本地 SRT 样例实跑 CLI，并校验偏移后的时间轴、字幕顺序、连续编号和预览内容。
++
+ ## 按时间区间截取字幕
+ 
+ `subtitle-excerpt` 从一份 SRT 中截取指定的开始、结束时间区间，生成适合该片段的新 SRT。它只处理字幕，不裁剪或生成视频，也不需要上传视频或安装 FFmpeg。
+diff --git a/scripts/smoke_merge_srt_parts.py b/scripts/smoke_captioncut_current_ci_recovery.py
+similarity index 92%
+rename from scripts/smoke_merge_srt_parts.py
+rename to scripts/smoke_captioncut_current_ci_recovery.py
+index bebaa1e..0ca939e 100644
+--- a/scripts/smoke_merge_srt_parts.py
++++ b/scripts/smoke_captioncut_current_ci_recovery.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""通过真实 CLI 冒烟验证多份 SRT 的偏移合并及预览。"""
++"""通过正式 CLI 冒烟验证多份 SRT 的偏移合并及预览。"""
+ 
+ from __future__ import annotations
+ 
+@@ -96,7 +96,7 @@ def main() -> int:
+                 f"stdout 预览缺少字幕时间或正文：{preview_text}",
+             )
+ 
+-    print("SRT 分段合并 CLI 冒烟通过：偏移、顺序、时间轴、连续编号和 stdout 预览正确。")
++    print("CaptionCut SRT 合并 CLI 实跑通过：偏移、顺序、时间轴、连续编号和预览正确。")
+     return 0
+ 
+ 
+@@ -104,5 +104,5 @@ if __name__ == "__main__":
+     try:
+         raise SystemExit(main())
+     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+-        print(f"SRT 分段合并冒烟失败：{error}", file=sys.stderr)
++        print(f"CaptionCut SRT 合并实跑失败：{error}", file=sys.stderr)
+         raise SystemExit(1) from error

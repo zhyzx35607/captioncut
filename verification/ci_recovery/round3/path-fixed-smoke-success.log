@@ -1,0 +1,8 @@
+路径修复提交：31e155108c833e598f2b9f555fb35af8e600faea
+当前脚本路径：scripts/smoke_captioncut_current_ci_recovery.py
+修复命令：uv run python scripts/smoke_captioncut_current_ci_recovery.py
+实际输出：
+CaptionCut SRT 合并 CLI 实跑通过：偏移、顺序、时间轴、连续编号和预览正确。
+退出码：0
+
+修复内容：`.github/workflows/ci.yml` 中残留的 `scripts/smoke_merge_srt_parts.py` 已改为当前脚本路径；原有 SRT 合并测试、断言和执行范围未删除或缩减。
