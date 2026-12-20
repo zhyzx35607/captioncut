@@ -468,70 +468,80 @@ captioncut serve
 
 ## 校准越播越偏的字幕
 
+以下 Bash 示例均从仓库根目录运行；请先按“系统要求与安装”安装 CaptionCut 并激活虚拟环境。操作示例使用独立的临时工作目录，生成的输入样例、导出文件和网页工作区均不写入仓库。
+
 字幕开头能对上、后半段逐渐落后或超前时，使用下面两个正式入口：
 
 - **CLI 正式入口：** `captioncut retime`。适合已知两处字幕原时间和视频实际时间的批处理。
 - **网页正式入口：** 先运行 `captioncut serve`，再打开网页中的“**双点校正字幕漂移**”面板。适合边看视频边取播放位置并检查整轨预览。
 
-两个锚点决定应用于整条字幕轨的线性映射，锚点之外也沿用同一映射外推。CLI 的四个锚点参数均以秒计；原字幕锚点和视频目标时间各自必须非负、有限且严格递增。
+两个锚点决定应用于整条字幕轨的线性映射，锚点之外也沿用同一映射外推。CLI 的四个锚点参数均以秒计；原字幕锚点和视频目标时间各自必须非负、有限且严格递增。重复锚点或顺序错误会显示中文错误信息，并且不会创建输出文件。
 
-**两个锚点偏移相等时，倍率为 1，结果等同于固定平移；偏移不同时则按比例校正逐渐累积的漂移。** 例如下方 CLI 样例的偏移从开头的 `+2` 秒增加到结尾的 `+12` 秒。若任何字幕校准后会变成负起点、非正时长或毫秒精度下的零时长，整次校正会被拒绝，不裁剪、延长或丢弃字幕。如果只是固定时差，应使用原有整体偏移行为：CLI 的 `shift-subtitles --offset` 和网页“整体偏移（秒）”都遵循“正数延后、负数提前”。例如：
+**两个锚点偏移相等时，倍率为 1，结果等同于固定平移；偏移不同时则按比例校正逐渐累积的漂移。** 起始时间和结束时间都会使用相同倍率映射，因此字幕时长也会随之按比例变化。字幕不会被自动裁剪、延长或丢弃；若校正后出现负起点、非正时长或毫秒精度下的零时长，整次校正会被拒绝，原字幕文件保持不变。如果只是固定时差，应使用原有整体偏移行为：CLI 的 `shift-subtitles --offset` 和网页“整体偏移（秒）”都遵循“正数延后、负数提前”。例如：
 
 ```bash
-captioncut shift-subtitles examples/sample.srt /tmp/整体延后半秒.srt --offset 0.5
-captioncut shift-subtitles examples/sample.srt /tmp/整体提前半秒.srt --offset -0.5
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+WORK_DIR="$(mktemp -d "$TMPDIR/captioncut-shift.XXXXXX")"
+captioncut shift-subtitles examples/sample.srt "$WORK_DIR/整体延后半秒.srt" --offset 0.5
+captioncut shift-subtitles examples/sample.srt "$WORK_DIR/整体提前半秒.srt" --offset -0.5
 ```
 
 ### CLI 操作示例
 
-下面是可直接运行的完整 SRT 样例。字幕原开始时间为第 10 秒、第 60 秒和第 110 秒；分别将第 10 秒和第 110 秒的对白对齐到视频第 12 秒和第 122 秒，线性倍率为 1.1，中间对白会从第 60 秒调整到第 67 秒。先创建输入文件，再预览，最后导出到新的文件：
+下面是可直接运行的完整 SRT 样例。字幕原开始时间为第 10 秒、第 40 秒和第 70 秒；将第 10 秒和第 70 秒的对白分别对齐到视频第 12 秒和第 78 秒，线性倍率为 1.1，因此三条字幕会从第 10、40、70 秒调整到第 12、45、78 秒。结束时间使用相同映射，原来各 1 秒的字幕会变为各 1.1 秒。先创建输入文件，再预览，最后导出到新的文件：
 
 ```bash
-: "${TMPDIR:?请先设置 TMPDIR}"
-mkdir -p "$TMPDIR/captioncut-retime"
-cat > "$TMPDIR/captioncut-retime/source.srt" <<'EOF'
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+WORK_DIR="$(mktemp -d "$TMPDIR/captioncut-retime.XXXXXX")"
+cat > "$WORK_DIR/source.srt" <<'EOF'
 1
 00:00:10,000 --> 00:00:11,000
 开头对白
 第一句保留多行。
 
 2
-00:01:00,000 --> 00:01:01,000
+00:00:40,000 --> 00:00:41,000
 中间对白
 时间会按同一比例调整。
 
 3
-00:01:50,000 --> 00:01:51,000
+00:01:10,000 --> 00:01:11,000
 结尾对白
 最后一句保持原文。
 EOF
 
-captioncut retime "$TMPDIR/captioncut-retime/source.srt" \
-  --source-a 10 --target-a 12 --source-b 110 --target-b 122 \
+captioncut retime "$WORK_DIR/source.srt" \
+  --source-a 10 --target-a 12 --source-b 70 --target-b 78 \
   --preview-only
-captioncut retime "$TMPDIR/captioncut-retime/source.srt" \
-  --source-a 10 --target-a 12 --source-b 110 --target-b 122 \
-  --output "$TMPDIR/captioncut-retime/calibrated.srt"
+captioncut retime "$WORK_DIR/source.srt" \
+  --source-a 10 --target-a 12 --source-b 70 --target-b 78 \
+  --output "$WORK_DIR/calibrated.srt"
 ```
 
-预览会显示两处锚点映射和整轨跨度变化，但不写文件。导出的新文件中三条字幕开始时间分别为第 12 秒、第 67 秒和第 122 秒，中文和多行正文保持不变；原始 `source.srt` 不会被覆盖。`retime` 也可读取 SRT 或 WebVTT，输出格式由输出文件扩展名决定；输入与输出路径必须不同。下面示范将 SRT 转成 WebVTT 后校准：
+预览会显示两处锚点映射和整轨跨度变化，但不写文件。导出的新文件中三条字幕开始时间分别为第 12 秒、第 45 秒和第 78 秒，结束时间分别为第 13.1 秒、第 46.1 秒和第 79.1 秒；中文和多行正文保持不变，原始 `source.srt` 不会被覆盖。`retime` 也可读取 SRT 或 WebVTT，输出格式由输出文件扩展名决定；输入与输出路径必须不同。重复或倒序锚点、负锚点时间等错误会用中文说明原因且不生成输出。下面示范将 SRT 转成 WebVTT 后校准：
 
 ```bash
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+WORK_DIR="$(mktemp -d "$TMPDIR/captioncut-retime-vtt.XXXXXX")"
 captioncut subtitle-convert examples/two_point_retiming/人为漂移字幕.srt \
-  --output "$TMPDIR/人为漂移字幕.vtt"
-captioncut retime "$TMPDIR/人为漂移字幕.vtt" \
+  --output "$WORK_DIR/人为漂移字幕.vtt"
+captioncut retime "$WORK_DIR/人为漂移字幕.vtt" \
   --source-a 2 --target-a 3 --source-b 12 --target-b 13 \
-  --output "$TMPDIR/校准后的字幕.vtt"
+  --output "$WORK_DIR/校准后的字幕.vtt"
 ```
 
 比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，两个偏移都为 `+1` 秒，因此双锚点结果就是整轨统一延后 1 秒。
 
 ### 网页逐步操作
 
-仓库提供一段 22 秒原创短片和一份人为漂移的 SRT，可放在临时目录中复现：
+安装 FFmpeg 后，可用下面的命令在临时目录中生成一段 22 秒原创短片和一份人为漂移的 SRT，再启动网页编辑器：
 
 ```bash
 export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
 WORK_DIR="$(mktemp -d "$TMPDIR/captioncut-two-point.XXXXXX")"
 python3 examples/two_point_retiming/generate_sample.py --output-dir "$WORK_DIR/sample"
 captioncut serve --workspace "$WORK_DIR/workspace"
@@ -548,14 +558,18 @@ captioncut serve --workspace "$WORK_DIR/workspace"
 7. 确认无误后点击“确认应用这条预览”，再检查播放器和字幕列表中的时间。
 8. 如需回退，点击“撤销校正并恢复原时间”，确认标记恢复到第 7 秒后再重新应用。
 9. 在导出区域选择 SRT 或 WebVTT，也可以导出视频；导入的原字幕文件不会被改写。
-10. 使用完毕后退出网页服务，并删除 `$WORK_DIR` 清理样片和工作区。
+10. 使用完毕后在终端按 `Ctrl+C` 退出网页服务，再运行 `rm -rf -- "$WORK_DIR"` 清理样片和工作区。CLI 示例的临时工作目录也可用同样方式清理。
 
-安装开发依赖、FFmpeg 和 Playwright Chromium 后，可运行下面的回归与实跑冒烟命令。冒烟脚本会调用正式 CLI、启动本地网页并通过真实浏览器完成预览和下载，再将网页下载的校准 SRT 与生成的视频交给 `captioncut render`。它会检查锚点、中间字幕比例、中文多行内容、重复和倒序锚点的错误提示、输入文件不变、成片流信息及完整 FFmpeg 解码。日志、结果文件、成片和浏览器截图保存在 `TMPDIR` 下的证据目录中：
+安装开发依赖并准备好 FFmpeg 后，可运行下面的回归与实跑冒烟命令。冒烟脚本会调用正式 CLI、启动本地网页并通过 Playwright Chromium 完成预览和下载，再将网页下载的校准 SRT 与生成的视频交给 `captioncut render`。它会检查锚点、中间字幕比例、中文多行内容、重复和倒序锚点的错误提示、输入文件不变、成片流信息及完整 FFmpeg 解码。日志、结果文件、成片和浏览器截图保存在 `TMPDIR` 下的证据目录中；命令会复用 Playwright 已有的浏览器缓存或当前 `PLAYWRIGHT_BROWSERS_PATH`，不会重复安装：
 
 ```bash
-uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
-PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" \
-  uv run python scripts/smoke_two_anchor_subtitle_sync.py
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+export UV_CACHE_DIR="$TMPDIR/uv-cache"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
+export PYTHONPYCACHEPREFIX="$TMPDIR/captioncut-pycache"
+uv run pytest -q -o "cache_dir=$TMPDIR/pytest-cache" tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py
+uv run python scripts/smoke_two_anchor_sync.py
 ```
 
 ## 翻译字幕并预览双语效果
@@ -1132,11 +1146,10 @@ mkdir -p "$TMPDIR"
 export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 export UV_CACHE_DIR="$TMPDIR/uv-cache"
 export PYTHONPYCACHEPREFIX="$TMPDIR/captioncut-pycache"
-export PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers"
 uv sync --locked --group dev
 ```
 
-浏览器冒烟测试需要可运行的 Playwright Chromium，上述 `PLAYWRIGHT_BROWSERS_PATH` 将浏览器缓存也放在 `TMPDIR`。若该目录已有与当前 Playwright 版本匹配的浏览器缓存，可复用并跳过安装；仅缺少浏览器或系统依赖时再运行：
+浏览器冒烟测试需要可运行的 Playwright Chromium。默认复用 Playwright 标准缓存中的浏览器；若已设置 `PLAYWRIGHT_BROWSERS_PATH`，也会沿用该路径。仅在全新环境确实缺少匹配版本的浏览器或系统依赖时才需安装；安装命令会使用当前路径设置，不会覆盖它：
 
 ```bash
 uv run python -m playwright install --with-deps --only-shell chromium
@@ -1165,6 +1178,7 @@ uv run ruff check .
 uv run pytest -q
 uv run pytest -q tests/test_burn_subtitles_cli.py
 uv run python scripts/smoke_burn_subtitles.py
+uv run python scripts/smoke_two_anchor_sync.py
 bash scripts/smoke_ci_export_recovery.sh
 ```
 

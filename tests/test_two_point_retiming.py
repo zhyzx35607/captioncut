@@ -106,13 +106,29 @@ def test_two_anchor_retiming_counts_negative_starts_and_drops_fully_pre_zero_cue
 @pytest.mark.parametrize(
     ("anchors", "message"),
     [
-        ((-1, 0, 2, 3), "原时间不能小于 0"),
-        ((1, 0, 1, 3), "字幕对齐点必须按时间递增"),
-        ((1, 0, 2, -1), "目标时间不能小于 0"),
-        ((1, 0, 2, 0), "视频对齐点必须按时间递增"),
+        ((-1, 0, 2, 3), "原字幕锚点时间不能小于 0"),
+        ((1, 0, -1, 3), "原字幕锚点时间不能小于 0"),
+        ((1, 0, 1, 3), "原字幕的两个对齐点不能相同"),
+        ((1, -1, 2, 3), "视频锚点时间不能小于 0"),
+        ((1, 0, 2, -1), "视频锚点时间不能小于 0"),
+        ((1, 0, 2, 0), "视频的两个目标时间不能相同"),
     ],
 )
 def test_two_anchor_retiming_rejects_invalid_points_with_clear_chinese_message(
+    anchors, message
+):
+    with pytest.raises(ValueError, match=message):
+        TwoPointMapping(*anchors)
+
+
+@pytest.mark.parametrize(
+    ("anchors", "message"),
+    [
+        ((2, 0, 1, 3), "第二个原字幕对齐点必须晚于第一个对齐点"),
+        ((1, 3, 2, 2), "视频目标时间顺序与原字幕相反，不能进行反向映射"),
+    ],
+)
+def test_two_anchor_retiming_rejects_reversed_points_with_clear_chinese_message(
     anchors, message
 ):
     with pytest.raises(ValueError, match=message):

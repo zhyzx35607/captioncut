@@ -16,8 +16,8 @@ from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOT = PROJECT_ROOT / "src"
-BASE_SMOKE = PROJECT_ROOT / "scripts" / "smoke_subtitle_two_anchor_sync.py"
-VIDEO_DURATION = 15.0
+BASE_SMOKE = PROJECT_ROOT / "scripts" / "smoke_two_anchor_sync.py"
+VIDEO_DURATION = 90.0
 FRAME_WIDTH = 160
 FRAME_HEIGHT = 90
 EVIDENCE: Path | None = None

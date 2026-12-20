@@ -4321,9 +4321,48 @@
       const sourceB = Number(cueB?.start);
       const targetA = Number(retimeTargetA.value);
       const targetB = Number(retimeTargetB.value);
-      if (!cueA || !cueB || indexA === indexB || ![sourceA, sourceB, targetA, targetB].every(Number.isFinite)
-          || sourceA < 0 || sourceB <= sourceA || targetA < 0 || targetB <= targetA) {
-        retimeStatus.textContent = '请选取时间递增的两句对白，并填写递增且不小于 0 的实际时间。';
+      if (!cueA || !cueB) {
+        retimeStatus.textContent = '请选择原字幕中的两句对白作为对齐点。';
+        retimeStatus.classList.add('error');
+        return;
+      }
+      if (indexA === indexB) {
+        retimeStatus.textContent = '原字幕的两个对齐点不能使用同一句对白。';
+        retimeStatus.classList.add('error');
+        return;
+      }
+      if (![sourceA, sourceB, targetA, targetB].every(Number.isFinite)) {
+        retimeStatus.textContent = '双点对齐时间必须是有限数值。';
+        retimeStatus.classList.add('error');
+        return;
+      }
+      if (sourceA < 0 || sourceB < 0) {
+        retimeStatus.textContent = '原字幕锚点时间不能小于 0。';
+        retimeStatus.classList.add('error');
+        return;
+      }
+      if (sourceA === sourceB) {
+        retimeStatus.textContent = '原字幕的两个对齐点不能相同。';
+        retimeStatus.classList.add('error');
+        return;
+      }
+      if (sourceB < sourceA) {
+        retimeStatus.textContent = '第二个原字幕对齐点必须晚于第一个对齐点。';
+        retimeStatus.classList.add('error');
+        return;
+      }
+      if (targetA < 0 || targetB < 0) {
+        retimeStatus.textContent = '视频锚点时间不能小于 0。';
+        retimeStatus.classList.add('error');
+        return;
+      }
+      if (targetA === targetB) {
+        retimeStatus.textContent = '视频的两个目标时间不能相同。';
+        retimeStatus.classList.add('error');
+        return;
+      }
+      if (targetB < targetA) {
+        retimeStatus.textContent = '视频目标时间顺序与原字幕相反，不能进行反向映射。';
         retimeStatus.classList.add('error');
         return;
       }
@@ -4383,7 +4422,7 @@
       const table = document.createElement('table');
       const head = document.createElement('thead');
       const heading = document.createElement('tr');
-      for (const label of ['字幕', '原时间', '校正后', '对白']) {
+      for (const label of ['字幕', '原时间', '校正后', '对白', '定位校正预览']) {
         const cell = document.createElement('th');
         cell.scope = 'col';
         cell.textContent = label;
@@ -4405,6 +4444,16 @@
           cell.textContent = value;
           row.append(cell);
         });
+        const seekCell = document.createElement('td');
+        const seekButton = document.createElement('button');
+        seekButton.type = 'button';
+        seekButton.textContent = '定位校正预览';
+        seekButton.setAttribute('aria-label', `定位校正预览第 ${index + 1} 条字幕`);
+        seekButton.addEventListener('click', () => {
+          video.currentTime = Math.max(0, Number(corrected.start) + offsetValue());
+        });
+        seekCell.append(seekButton);
+        row.append(seekCell);
         body.append(row);
       });
       table.append(head, body);
