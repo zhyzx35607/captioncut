@@ -1,0 +1,88 @@
+...........................................................              [100%]
+59 passed in 62.68s (0:01:02)
+Evidence directory: <ARTIFACT_DIR>
+CLI command: python -m captioncut retime <ARTIFACT_DIR>/人为漂移字幕.srt --output <ARTIFACT_DIR>/命令行双锚点校正.srt --source-a 2 --target-a 3 --source-b 12 --target-b 15
+CLI stdout:
+锚点 A（原字幕 → 视频）：2.000 秒 → 3.000 秒
+锚点 B（原字幕 → 视频）：12.000 秒 → 15.000 秒
+整轨跨度：0.500–17.000 秒（16.500 秒） → 1.200–21.000 秒（19.800 秒）
+调整后的字幕已导出：<ARTIFACT_DIR>/命令行双锚点校正.srt
+CLI stderr:
+
+CLI exit code: 0
+CLI output log: cli-retime.log
+Evidence directory: <ARTIFACT_DIR>
+Fixture video: 原创夜航短片.mp4
+Drifted subtitle fixture: 人为漂移字幕.srt
+Before screenshot: calibration-before.png
+After screenshot: calibration-after.png
+Preview/export verification: calibration-verification.json
+CLI two-anchor SRT: 命令行双锚点校正.srt
+Exported SRT: 4b61270c_原创夜航短片_字幕_b6878e4a.srt
+Downloaded and parsed WebVTT: 4b61270c_原创夜航短片_字幕_aa8bc759.vtt
+Server log: server.log
+Browser health: {"console_errors": [], "page_errors": [], "http_errors": []}
+Exported SRT timestamps and cue text:
+1
+00:00:01,200 --> 00:00:02,400
+夜航者离开蓝色星港。
+
+2
+00:00:03,000 --> 00:00:04,200
+远处的金色信标开始闪烁。
+
+3
+00:00:06,600 --> 00:00:07,800
+飞船穿过一片安静的星云。
+
+4
+00:00:09,000 --> 00:00:10,200
+航线尽头出现新的光点。
+
+5
+00:00:12,600 --> 00:00:13,800
+引擎声渐渐融进宇宙的寂静。
+
+6
+00:00:15,000 --> 00:00:16,200
+旅程在晨光抵达前继续。
+
+7
+00:00:19,800 --> 00:00:21,000
+星港已经成为身后的微光。
+Downloaded WebVTT timestamps and cue text:
+WEBVTT
+
+00:00:01.200 --> 00:00:02.400
+夜航者离开蓝色星港。
+
+00:00:03.000 --> 00:00:04.200
+远处的金色信标开始闪烁。
+
+00:00:06.600 --> 00:00:07.800
+飞船穿过一片安静的星云。
+
+00:00:09.000 --> 00:00:10.200
+航线尽头出现新的光点。
+
+00:00:12.600 --> 00:00:13.800
+引擎声渐渐融进宇宙的寂静。
+
+00:00:15.000 --> 00:00:16.200
+旅程在晨光抵达前继续。
+
+00:00:19.800 --> 00:00:21.000
+星港已经成为身后的微光。
+Preview/export time reconciliation:
+夜航者离开蓝色星港。: preview=1.20–2.40 秒, export=1.20–2.40s, expected=1.20–2.40s
+远处的金色信标开始闪烁。: preview=3.00–4.20 秒, export=3.00–4.20s, expected=3.00–4.20s
+飞船穿过一片安静的星云。: preview=6.60–7.80 秒, export=6.60–7.80s, expected=6.60–7.80s
+航线尽头出现新的光点。: preview=9.00–10.20 秒, export=9.00–10.20s, expected=9.00–10.20s
+引擎声渐渐融进宇宙的寂静。: preview=12.60–13.80 秒, export=12.60–13.80s, expected=12.60–13.80s
+旅程在晨光抵达前继续。: preview=15.00–16.20 秒, export=15.00–16.20s, expected=15.00–16.20s
+星港已经成为身后的微光。: preview=19.80–21.00 秒, export=19.80–21.00s, expected=19.80–21.00s
+Calibration smoke passed: CLI and browser two-anchor calibration, preview, playback, SRT/VTT export readback, and browser health match.
+Smoke script exit status: 0
+
+exit_code=0
+elapsed_seconds=91.963

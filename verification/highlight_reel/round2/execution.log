@@ -1,0 +1,261 @@
+字幕精华合集 Round 2 真实端到端冒烟
+证据目录：$OUTPUT_DIR
+$ ffmpeg -y -hide_banner -loglevel error -f lavfi -i color=c=0x1b3452:s=320x180:r=25:d=3 -f lavfi -i color=c=0x357a48:s=320x180:r=25:d=3 -f lavfi -i color=c=0xb75b24:s=320x180:r=25:d=3 -f lavfi -i color=c=0x643c91:s=320x180:r=25:d=3 -f lavfi -i sine=frequency=330:sample_rate=48000:duration=3 -f lavfi -i sine=frequency=440:sample_rate=48000:duration=3 -f lavfi -i sine=frequency=660:sample_rate=48000:duration=3 -f lavfi -i sine=frequency=880:sample_rate=48000:duration=3 -filter_complex [0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0[v];[4:a][5:a][6:a][7:a]concat=n=4:v=0:a=1[a] -map [v] -map [a] -c:v libx264 -preset ultrafast -crf 22 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart $OUTPUT_DIR/source-distinct-scenes.mp4
+exit=0
+$ ffprobe -v error -show_entries stream=codec_type,width,height:format=duration -of json $OUTPUT_DIR/source-distinct-scenes.mp4
+exit=0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 320,
+            "height": 180
+        },
+        {
+            "codec_type": "audio"
+        }
+    ],
+    "format": {
+        "duration": "12.000000"
+    }
+}
+$ ffmpeg -v error -i $OUTPUT_DIR/source-distinct-scenes.mp4 -f null -
+exit=0
+验证 source-distinct-scenes.mp4：时长 12.000 秒，含音视频且可完整解码。
+$ $PROJECT_ROOT/.venv/bin/python -m captioncut highlight-reel $OUTPUT_DIR/source-distinct-scenes.mp4 -s $OUTPUT_DIR/source-chinese.srt --select 4,2,1 --padding 0.3 -o $OUTPUT_DIR/cli-multi.mp4 --subtitle-output $OUTPUT_DIR/cli-multi.srt
+exit=0
+stdout:
+精彩合集已导出，预计时长 3.900 秒：$OUTPUT_DIR/cli-multi.mp4
+重新计时的字幕已导出：$OUTPUT_DIR/cli-multi.srt
+$ $PROJECT_ROOT/.venv/bin/python -m captioncut highlight-reel $OUTPUT_DIR/source-distinct-scenes.mp4 -s $OUTPUT_DIR/source-chinese.srt --select 3 --padding 0.3 -o $OUTPUT_DIR/cli-single.mp4 --subtitle-output $OUTPUT_DIR/cli-single.srt
+exit=0
+stdout:
+精彩合集已导出，预计时长 1.200 秒：$OUTPUT_DIR/cli-single.mp4
+重新计时的字幕已导出：$OUTPUT_DIR/cli-single.srt
+$ $PROJECT_ROOT/.venv/bin/python -m captioncut subtitle-range-clip $OUTPUT_DIR/source-distinct-scenes.mp4 -s $OUTPUT_DIR/source-chinese.srt --range 3:3 -o $OUTPUT_DIR/cli-legacy-single.mp4 --subtitle-output $OUTPUT_DIR/cli-legacy-single.srt
+exit=0
+stdout:
+已导出字幕范围 3:3（含首尾），源时间范围 4.000–4.600 秒。
+MP4 片段已导出：$OUTPUT_DIR/cli-legacy-single.mp4
+时间轴归零的 SRT 字幕已导出：$OUTPUT_DIR/cli-legacy-single.srt
+正式 CaptionCut 网页已启动：http://127.0.0.1:44241
+网页试听实测：播放器持续推进、显示第一段中文字幕，并在 1.800 秒自动暂停。
+网页导出请求：{"offset": 0, "post_roll": 0.3, "pre_roll": 0.3, "segments": [{"end": 1.5, "start": 0.5, "text": "第一段：选择蓝色画面与低音片段。"}, {"end": 2.4, "start": 1.4, "text": "第二段：与上一段重叠，应合并导出。"}, {"end": 4.6, "start": 4, "text": "第三段：这是未选择的间隔字幕。"}, {"end": 7.8, "start": 7, "text": "第四段：选择橙色画面与高音片段。"}], "selected_indices": [3, 1, 0], "video": "56c7a8f9_source-distinct-scenes.mp4"}
+网页导出响应：{"duration": 3.9, "segments": [{"end": 2.7, "output_start": 0.0, "start": 0.2}, {"end": 8.1, "output_start": 2.5, "start": 6.7}], "subtitle": {"name": "56c7a8f9_source-distinct-scenes_字幕精华_028b4106.srt", "url": "/download/56c7a8f9_source-distinct-scenes_%E5%AD%97%E5%B9%95%E7%B2%BE%E5%8D%8E_028b4106.srt"}, "subtitle_count": 3, "video": {"name": "56c7a8f9_source-distinct-scenes_字幕精华_028b4106.mp4", "url": "/download/56c7a8f9_source-distinct-scenes_%E5%AD%97%E5%B9%95%E7%B2%BE%E5%8D%8E_028b4106.mp4"}}
+网页导出请求：{"offset": 0, "post_roll": 0.3, "pre_roll": 0.3, "segments": [{"end": 1.5, "start": 0.5, "text": "第一段：选择蓝色画面与低音片段。"}, {"end": 2.4, "start": 1.4, "text": "第二段：与上一段重叠，应合并导出。"}, {"end": 4.6, "start": 4, "text": "第三段：这是未选择的间隔字幕。"}, {"end": 7.8, "start": 7, "text": "第四段：选择橙色画面与高音片段。"}], "selected_indices": [2], "video": "56c7a8f9_source-distinct-scenes.mp4"}
+网页导出响应：{"duration": 1.2, "segments": [{"end": 4.9, "output_start": 0.0, "start": 3.7}], "subtitle": {"name": "56c7a8f9_source-distinct-scenes_字幕精华_2e662ef0.srt", "url": "/download/56c7a8f9_source-distinct-scenes_%E5%AD%97%E5%B9%95%E7%B2%BE%E5%8D%8E_2e662ef0.srt"}, "subtitle_count": 1, "video": {"name": "56c7a8f9_source-distinct-scenes_字幕精华_2e662ef0.mp4", "url": "/download/56c7a8f9_source-distinct-scenes_%E5%AD%97%E5%B9%95%E7%B2%BE%E5%8D%8E_2e662ef0.mp4"}}
+原有网页裁剪入口实测：4.0–4.6 秒单段视频及同步 SRT 均已下载。
+$ ffprobe -v error -show_entries stream=codec_type,width,height:format=duration -of json $OUTPUT_DIR/cli-multi.mp4
+exit=0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 320,
+            "height": 180
+        },
+        {
+            "codec_type": "audio"
+        }
+    ],
+    "format": {
+        "duration": "3.920000"
+    }
+}
+$ ffmpeg -v error -i $OUTPUT_DIR/cli-multi.mp4 -f null -
+exit=0
+验证 cli-multi.mp4：时长 3.920 秒，含音视频且可完整解码。
+$ ffmpeg -v error -i $OUTPUT_DIR/cli-multi.mp4 -ss 0.800 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/source-distinct-scenes.mp4 -ss 1.000 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/cli-multi.mp4 -ss 3.000 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/source-distinct-scenes.mp4 -ss 7.000 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/source-distinct-scenes.mp4 -ss 4.000 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/cli-multi.mp4 -ss 0.800 -t 0.35 -vn -ac 1 -ar 8000 -f s16le -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/cli-multi.mp4 -ss 3.000 -t 0.35 -vn -ac 1 -ar 8000 -f s16le -
+exit=0
+验证画面/音频顺序：首段 RGB=(27, 52, 82), 330 Hz；后段 RGB=(182, 91, 35), 660 Hz；未选绿色间隔已剔除。
+独立解析并验证 cli-multi.srt：[(0.3, 1.3, '第一段：选择蓝色画面与低音片段。'), (1.2, 2.2, '第二段：与上一段重叠，应合并导出。'), (2.8, 3.6, '第四段：选择橙色画面与高音片段。')]
+$ ffprobe -v error -show_entries stream=codec_type,width,height:format=duration -of json $OUTPUT_DIR/cli-single.mp4
+exit=0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 320,
+            "height": 180
+        },
+        {
+            "codec_type": "audio"
+        }
+    ],
+    "format": {
+        "duration": "1.200000"
+    }
+}
+$ ffmpeg -v error -i $OUTPUT_DIR/cli-single.mp4 -f null -
+exit=0
+验证 cli-single.mp4：时长 1.200 秒，含音视频且可完整解码。
+独立解析并验证 cli-single.srt：[(0.3, 0.9, '第三段：这是未选择的间隔字幕。')]
+$ ffmpeg -v error -i $OUTPUT_DIR/cli-single.mp4 -ss 0.200 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/source-distinct-scenes.mp4 -ss 4.300 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/cli-single.mp4 -ss 0.200 -t 0.35 -vn -ac 1 -ar 8000 -f s16le -
+exit=0
+验证单段画面/音频：RGB=(52, 122, 71), 440 Hz。
+$ ffprobe -v error -show_entries stream=codec_type,width,height:format=duration -of json $OUTPUT_DIR/cli-legacy-single.mp4
+exit=0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 320,
+            "height": 180
+        },
+        {
+            "codec_type": "audio"
+        }
+    ],
+    "format": {
+        "duration": "0.600000"
+    }
+}
+$ ffmpeg -v error -i $OUTPUT_DIR/cli-legacy-single.mp4 -f null -
+exit=0
+验证 cli-legacy-single.mp4：时长 0.600 秒，含音视频且可完整解码。
+独立解析并验证 cli-legacy-single.srt：[(0.0, 0.6, '第三段：这是未选择的间隔字幕。')]
+$ ffmpeg -v error -i $OUTPUT_DIR/cli-legacy-single.mp4 -ss 0.200 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/source-distinct-scenes.mp4 -ss 4.300 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/cli-legacy-single.mp4 -ss 0.200 -t 0.35 -vn -ac 1 -ar 8000 -f s16le -
+exit=0
+验证单段画面/音频：RGB=(52, 122, 71), 440 Hz。
+$ ffprobe -v error -show_entries stream=codec_type,width,height:format=duration -of json $OUTPUT_DIR/web-multi.mp4
+exit=0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 320,
+            "height": 180
+        },
+        {
+            "codec_type": "audio"
+        }
+    ],
+    "format": {
+        "duration": "3.920000"
+    }
+}
+$ ffmpeg -v error -i $OUTPUT_DIR/web-multi.mp4 -f null -
+exit=0
+验证 web-multi.mp4：时长 3.920 秒，含音视频且可完整解码。
+$ ffmpeg -v error -i $OUTPUT_DIR/web-multi.mp4 -ss 0.800 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/source-distinct-scenes.mp4 -ss 1.000 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/web-multi.mp4 -ss 3.000 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/source-distinct-scenes.mp4 -ss 7.000 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/source-distinct-scenes.mp4 -ss 4.000 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/web-multi.mp4 -ss 0.800 -t 0.35 -vn -ac 1 -ar 8000 -f s16le -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/web-multi.mp4 -ss 3.000 -t 0.35 -vn -ac 1 -ar 8000 -f s16le -
+exit=0
+验证画面/音频顺序：首段 RGB=(27, 52, 82), 330 Hz；后段 RGB=(182, 91, 35), 660 Hz；未选绿色间隔已剔除。
+独立解析并验证 web-multi.srt：[(0.3, 1.3, '第一段：选择蓝色画面与低音片段。'), (1.2, 2.2, '第二段：与上一段重叠，应合并导出。'), (2.8, 3.6, '第四段：选择橙色画面与高音片段。')]
+$ ffprobe -v error -show_entries stream=codec_type,width,height:format=duration -of json $OUTPUT_DIR/web-single.mp4
+exit=0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 320,
+            "height": 180
+        },
+        {
+            "codec_type": "audio"
+        }
+    ],
+    "format": {
+        "duration": "1.200000"
+    }
+}
+$ ffmpeg -v error -i $OUTPUT_DIR/web-single.mp4 -f null -
+exit=0
+验证 web-single.mp4：时长 1.200 秒，含音视频且可完整解码。
+独立解析并验证 web-single.srt：[(0.3, 0.9, '第三段：这是未选择的间隔字幕。')]
+$ ffmpeg -v error -i $OUTPUT_DIR/web-single.mp4 -ss 0.200 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/source-distinct-scenes.mp4 -ss 4.300 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/web-single.mp4 -ss 0.200 -t 0.35 -vn -ac 1 -ar 8000 -f s16le -
+exit=0
+验证单段画面/音频：RGB=(52, 122, 71), 440 Hz。
+$ ffprobe -v error -show_entries stream=codec_type,width,height:format=duration -of json $OUTPUT_DIR/web-legacy-single.mp4
+exit=0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 320,
+            "height": 180
+        },
+        {
+            "codec_type": "audio"
+        }
+    ],
+    "format": {
+        "duration": "0.600000"
+    }
+}
+$ ffmpeg -v error -i $OUTPUT_DIR/web-legacy-single.mp4 -f null -
+exit=0
+验证 web-legacy-single.mp4：时长 0.600 秒，含音视频且可完整解码。
+独立解析并验证 web-legacy-single.srt：[(0.0, 0.6, '第三段：这是未选择的间隔字幕。')]
+$ ffmpeg -v error -i $OUTPUT_DIR/web-legacy-single.mp4 -ss 0.200 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/source-distinct-scenes.mp4 -ss 4.300 -frames:v 1 -vf crop=2:2:iw/2-1:ih/2-1,scale=1:1:flags=area,format=rgb24 -f rawvideo -
+exit=0
+$ ffmpeg -v error -i $OUTPUT_DIR/web-legacy-single.mp4 -ss 0.200 -t 0.35 -vn -ac 1 -ar 8000 -f s16le -
+exit=0
+验证单段画面/音频：RGB=(52, 122, 71), 440 Hz。
+源文件 SHA-256 未变：video=abb3a6606c508831f51039acdadb056c7152c5060f7fa21a764dfbd114630fe0 srt=f975447c4faada078af066717b69480b2aedc42756129e9f082cf66079552d1c
+全部断言通过：真实 CLI/网页、多段选择、试听、下载、重叠合并、空档剔除、字幕重计时、单段兼容、源文件保护。

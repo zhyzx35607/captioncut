@@ -1,0 +1,148 @@
+{
+  "workflow": ".github/workflows/ci.yml",
+  "workflow_sha256": "6ecca61bb769f22a5bfd954d60ed5f0e8d177859a7097a88bb34e3260e7c550f",
+  "date": "2026-12-20",
+  "scope": "All run steps, unmodified, in workflow order; hosted uses actions are not executed locally.",
+  "local_environment": {
+    "UV_OFFLINE": "1",
+    "uv_cache": "Prepopulated locked packages, shared by symlink with isolated per-job venvs",
+    "browsers": "Preinstalled Playwright Chromium cache, shared by symlink"
+  },
+  "steps": [
+    {
+      "job": "static-and-cli",
+      "step": 4,
+      "name": "将工具环境放入临时目录",
+      "command_file": "static-and-cli-04.command",
+      "log_file": "static-and-cli-04.log",
+      "exit_code": 0,
+      "elapsed_seconds": 0.01
+    },
+    {
+      "job": "static-and-cli",
+      "step": 5,
+      "name": "创建干净环境并安装软件包",
+      "command_file": "static-and-cli-05.command",
+      "log_file": "static-and-cli-05.log",
+      "exit_code": 0,
+      "elapsed_seconds": 0.309
+    },
+    {
+      "job": "static-and-cli",
+      "step": 6,
+      "name": "检查 Python 代码风格",
+      "command_file": "static-and-cli-06.command",
+      "log_file": "static-and-cli-06.log",
+      "exit_code": 0,
+      "elapsed_seconds": 0.788
+    },
+    {
+      "job": "static-and-cli",
+      "step": 7,
+      "name": "检查命令行入口",
+      "command_file": "static-and-cli-07.command",
+      "log_file": "static-and-cli-07.log",
+      "exit_code": 0,
+      "elapsed_seconds": 23.508
+    },
+    {
+      "job": "static-and-cli",
+      "step": 8,
+      "name": "运行字幕关键词查询回归测试",
+      "command_file": "static-and-cli-08.command",
+      "log_file": "static-and-cli-08.log",
+      "exit_code": 0,
+      "elapsed_seconds": 3.982
+    },
+    {
+      "job": "browser-webvtt-and-retiming",
+      "step": 4,
+      "name": "将工具环境放入临时目录",
+      "command_file": "browser-webvtt-and-retiming-04.command",
+      "log_file": "browser-webvtt-and-retiming-04.log",
+      "exit_code": 0,
+      "elapsed_seconds": 0.004
+    },
+    {
+      "job": "browser-webvtt-and-retiming",
+      "step": 5,
+      "name": "安装 FFmpeg、语音样例生成器与中文字幕字体",
+      "command_file": "browser-webvtt-and-retiming-05.command",
+      "log_file": "browser-webvtt-and-retiming-05.log",
+      "exit_code": 0,
+      "elapsed_seconds": 18.81
+    },
+    {
+      "job": "browser-webvtt-and-retiming",
+      "step": 6,
+      "name": "创建干净环境并安装软件包",
+      "command_file": "browser-webvtt-and-retiming-06.command",
+      "log_file": "browser-webvtt-and-retiming-06.log",
+      "exit_code": 0,
+      "elapsed_seconds": 0.298
+    },
+    {
+      "job": "browser-webvtt-and-retiming",
+      "step": 7,
+      "name": "安装浏览器冒烟测试依赖",
+      "command_file": "browser-webvtt-and-retiming-07.command",
+      "log_file": "browser-webvtt-and-retiming-07.log",
+      "exit_code": 0,
+      "elapsed_seconds": 31.933
+    },
+    {
+      "job": "browser-webvtt-and-retiming",
+      "step": 8,
+      "name": "验证 Playwright Chromium 可启动",
+      "command_file": "browser-webvtt-and-retiming-08.command",
+      "log_file": "browser-webvtt-and-retiming-08.log",
+      "exit_code": 0,
+      "elapsed_seconds": 10.359
+    },
+    {
+      "job": "browser-webvtt-and-retiming",
+      "step": 9,
+      "name": "验证字幕关键词搜索、跳转与原文保护",
+      "command_file": "browser-webvtt-and-retiming-09.command",
+      "log_file": "browser-webvtt-and-retiming-09.log",
+      "exit_code": 0,
+      "elapsed_seconds": 62.938
+    },
+    {
+      "job": "browser-webvtt-and-retiming",
+      "step": 10,
+      "name": "实跑 WebVTT 网页导入、预览与 FFmpeg 回读",
+      "command_file": "browser-webvtt-and-retiming-10.command",
+      "log_file": "browser-webvtt-and-retiming-10.log",
+      "exit_code": 0,
+      "elapsed_seconds": 23.886
+    },
+    {
+      "job": "browser-webvtt-and-retiming",
+      "step": 11,
+      "name": "实跑字幕精华合集 CLI、真实网页与可区分媒体验证",
+      "command_file": "browser-webvtt-and-retiming-11.command",
+      "log_file": "browser-webvtt-and-retiming-11.log",
+      "exit_code": 0,
+      "elapsed_seconds": 187.507
+    },
+    {
+      "job": "browser-webvtt-and-retiming",
+      "step": 13,
+      "name": "运行双锚点校正回归与 SRT/VTT 网页下载实跑",
+      "command_file": "browser-webvtt-and-retiming-13.command",
+      "log_file": "browser-webvtt-and-retiming-13.log",
+      "exit_code": 0,
+      "elapsed_seconds": 91.963
+    },
+    {
+      "job": "browser-webvtt-and-retiming",
+      "step": 14,
+      "name": "实跑双锚点校正、网页预览、字幕下载与视频渲染（含 smoke_two_anchor_sync.py）",
+      "command_file": "browser-webvtt-and-retiming-14.command",
+      "log_file": "browser-webvtt-and-retiming-14.log",
+      "exit_code": 0,
+      "elapsed_seconds": 51.111
+    }
+  ]
+}

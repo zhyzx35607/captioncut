@@ -1,0 +1,1 @@
+uv run python scripts/smoke_two_anchor_subtitle_sync.py

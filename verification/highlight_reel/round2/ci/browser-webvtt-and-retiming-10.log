@@ -1,0 +1,4 @@
+WebVTT browser smoke passed: Chinese bilingual cues preview and round-trip through export.
+
+exit_code=0
+elapsed_seconds=23.886

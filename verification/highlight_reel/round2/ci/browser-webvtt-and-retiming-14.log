@@ -1,0 +1,6 @@
+双锚点字幕同步视频渲染冒烟通过：CLI 成片通过 ffprobe 与完整解码。
+验证证据目录：$CI_RUNTIME/browser-webvtt-and-retiming/captioncut-two-anchor-render-evidence-v5c93lh3
+验收摘要：$CI_RUNTIME/browser-webvtt-and-retiming/captioncut-two-anchor-render-evidence-v5c93lh3/two-anchor-render-sync.json
+
+exit_code=0
+elapsed_seconds=51.111
