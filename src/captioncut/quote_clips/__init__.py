@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
 from collections.abc import Iterable, Mapping
+from contextlib import ExitStack
 from pathlib import Path
 
 from ..subtitle_chapters import Segment
-from ..subtitles import SubtitleCue, clip_cues, write_srt
+from ..subtitles import SubtitleCue, clip_cues, read_srt, read_vtt, write_srt
 from ..video.render import render_video
 
 
@@ -74,4 +77,100 @@ def export_quote_clips(
     return results
 
 
-__all__ = ["Segment", "clip_quote_cues", "export_quote_clips"]
+def _same_file(first: Path, second: Path) -> bool:
+    if first.resolve() == second.resolve():
+        return True
+    try:
+        return first.samefile(second)
+    except FileNotFoundError:
+        return False
+
+
+def _temporary_output(target: Path, suffix: str, cleanup: ExitStack) -> Path:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(
+        prefix=".captioncut-", suffix=target.suffix or suffix, dir=target.parent
+    )
+    temporary = Path(name)
+    cleanup.callback(temporary.unlink, missing_ok=True)
+    os.close(descriptor)
+    return temporary
+
+
+def _publish_output_pair(outputs: tuple[tuple[Path, Path], ...]) -> None:
+    installed: list[Path] = []
+    try:
+        for temporary, target in outputs:
+            os.link(temporary, target)
+            installed.append(target)
+    except BaseException:
+        for target in reversed(installed):
+            target.unlink(missing_ok=True)
+        raise
+
+
+def export_subtitle_range_clip(
+    video: str | Path,
+    subtitle_path: str | Path,
+    first_cue: int,
+    last_cue: int,
+    output_video: str | Path,
+    output_srt: str | Path,
+) -> dict[str, float | str]:
+    """按 SRT/VTT 中从 1 开始的闭区间位置，导出新视频和归零 SRT。"""
+
+    if (
+        isinstance(first_cue, bool)
+        or isinstance(last_cue, bool)
+        or not isinstance(first_cue, int)
+        or not isinstance(last_cue, int)
+    ):
+        raise TypeError("字幕序号必须是整数。")
+    if first_cue < 1 or last_cue < first_cue:
+        raise ValueError("字幕序号范围无效，须满足 1 ≤ 起始序号 ≤ 结束序号。")
+
+    source = Path(video)
+    subtitle_source = Path(subtitle_path)
+    cues = (
+        read_vtt(subtitle_source)
+        if subtitle_source.suffix.lower() == ".vtt"
+        else read_srt(subtitle_source)
+    )
+    if last_cue > len(cues):
+        raise ValueError("字幕序号超出可用字幕范围。")
+    selected = cues[first_cue - 1 : last_cue]
+    start, end = selected[0].start, selected[-1].end
+    clipped = clip_quote_cues(selected, start, end)
+    video_target = Path(output_video)
+    subtitle_target = Path(output_srt)
+    for target in (video_target, subtitle_target):
+        if any(_same_file(target, original) for original in (source, subtitle_source)):
+            raise ValueError("输出文件不能覆盖源视频或源字幕。")
+        if target.exists() or target.is_symlink():
+            raise ValueError("输出路径已存在，请使用新的文件路径。")
+    if _same_file(video_target, subtitle_target):
+        raise ValueError("视频与字幕输出路径不能指向同一文件。")
+
+    with ExitStack() as cleanup:
+        temporary_video = _temporary_output(video_target, ".mp4", cleanup)
+        temporary_srt = _temporary_output(subtitle_target, ".srt", cleanup)
+        render_video(source, selected, temporary_video, start=start, end=end)
+        write_srt(clipped, temporary_srt)
+        _publish_output_pair(
+            ((temporary_video, video_target), (temporary_srt, subtitle_target))
+        )
+
+    return {
+        "video": str(video_target),
+        "subtitle": str(subtitle_target),
+        "start": start,
+        "end": end,
+    }
+
+
+__all__ = [
+    "Segment",
+    "clip_quote_cues",
+    "export_quote_clips",
+    "export_subtitle_range_clip",
+]

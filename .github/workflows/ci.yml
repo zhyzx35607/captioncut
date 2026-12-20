@@ -56,6 +56,7 @@ jobs:
           uv run captioncut srt-split --help
           uv run captioncut merge-srt --help
           uv run captioncut subtitle-excerpt --help
+          uv run captioncut subtitle-range-clip --help
           uv run captioncut subtitle-wrap --help
           uv run captioncut subtitle-convert-batch --help
           uv run captioncut export-ass --help
@@ -114,6 +115,8 @@ jobs:
         run: |
           uv run pytest -q tests/test_subtitle_excerpt*.py
           uv run python scripts/smoke_subtitle_excerpt_rebase.py
+      - name: 验证连续字幕范围的网页上传、导出和下载
+        run: uv run pytest -q -s tests/test_subtitle_range_clip_browser.py
 
   media-exports:
     runs-on: ubuntu-latest
@@ -201,6 +204,11 @@ jobs:
         run: uv run pytest -q tests/test_burn_subtitles_cli.py
       - name: 实跑完整视频字幕烧录冒烟测试
         run: uv run python scripts/smoke_burn_subtitles.py
+      - name: 通过正式 CLI 截取真实视频和同步字幕
+        run: |
+          ffmpeg -version
+          ffprobe -version
+          uv run python scripts/smoke_subtitle_range_clip.py
 
   subtitles-and-bilingual:
     runs-on: ubuntu-latest

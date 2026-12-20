@@ -972,8 +972,12 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
 
                 if parsed.path == "/api/audio/info":
                     data = self._body_json()
-                    duration = audio_duration(self._video(data.get("video")))
-                    self._json({"duration": duration})
+                    video = self._video(data.get("video"))
+                    if not probe_audio_streams(video):
+                        self._json({"duration": None, "available": False})
+                        return
+                    duration = audio_duration(video)
+                    self._json({"duration": duration, "available": True})
                     return
 
                 if parsed.path == "/api/audio/export":
@@ -1412,12 +1416,35 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
                     video = self._video(data.get("video"))
                     duration = ffprobe_duration(video)
                     offset = _seconds(data.get("offset"), "字幕偏移", 0) or 0
-                    source_cues = _shifted(_segments(data.get("segments")), offset)
+                    raw_segments = data.get("segments")
                     raw_clips = data.get("clips")
                     if not isinstance(raw_clips, list) or not raw_clips:
                         raise ValueError("请先添加要导出的字幕片段")
                     if len(raw_clips) > 100:
                         raise ValueError("一次最多导出 100 个字幕片段")
+                    subtitle_range = data.get("subtitle_range")
+                    if subtitle_range is not None:
+                        if not isinstance(subtitle_range, dict) or not isinstance(raw_segments, list):
+                            raise TypeError("字幕序号范围格式无效")
+                        first = subtitle_range.get("start")
+                        last = subtitle_range.get("end")
+                        if (
+                            type(first) is not int or type(last) is not int
+                            or first < 1 or last < first or last > len(raw_segments)
+                        ):
+                            raise ValueError("字幕序号须为从 1 开始、包含首尾的有效连续范围")
+                        if len(raw_clips) != 1 or not isinstance(raw_clips[0], dict):
+                            raise ValueError("按字幕序号截取时只能导出一个连续片段")
+                        raw_segments = raw_segments[first - 1:last]
+                        selected_cues = _segments(raw_segments)
+                        if not selected_cues:
+                            raise ValueError("所选范围内没有有效字幕")
+                        raw_clips = [{
+                            **raw_clips[0],
+                            "start": raw_segments[0]["start"],
+                            "end": raw_segments[-1]["end"],
+                        }]
+                    source_cues = _shifted(_segments(raw_segments), offset)
                     clips = []
                     for index, value in enumerate(raw_clips, 1):
                         if not isinstance(value, dict):
@@ -1437,13 +1464,15 @@ def serve(host: str = "127.0.0.1", port: int = 8765, workspace: str | Path | Non
 
                     batch_id = secrets.token_hex(4)
                     output_dir = projects / batch_id
-                    exported = export_quote_clips(
-                        video,
-                        clips,
-                        source_cues,
-                        output_dir,
-                        style=normalize_style(data["style"]) if "style" in data else None,
-                    )
+                    with tempfile.TemporaryDirectory(prefix=".quote-clips-", dir=projects) as staging:
+                        exported = export_quote_clips(
+                            video,
+                            clips,
+                            source_cues,
+                            staging,
+                            style=normalize_style(data["style"]) if "style" in data else None,
+                        )
+                        Path(staging).rename(output_dir)
                     files = []
                     for item in exported:
                         video_path = Path(str(item["video"]))

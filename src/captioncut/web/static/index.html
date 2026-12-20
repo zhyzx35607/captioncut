@@ -299,6 +299,10 @@
     .caption-search-empty { padding:9px; color:var(--muted); font-size:13px; }
     .quote-clip-workspace { display:grid; gap:9px; padding-top:10px; border-top:1px solid var(--line); }
     .quote-clip-controls,.quote-clip-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    .subtitle-range-controls { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+    .subtitle-range-controls label { display:grid; gap:5px; color:var(--muted); font-size:13px; }
+    .subtitle-range-controls input { width:110px; }
+    .subtitle-range-summary { margin:0; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
     .quote-clip-status { flex:1 1 220px; margin:0; color:var(--muted); font-size:13px; }
     .quote-clip-list,.quote-clip-results { display:grid; gap:7px; }
     .quote-clip-empty { padding:8px; color:var(--muted); font-size:13px; }
@@ -818,6 +822,16 @@
             <div class="caption-search-empty">输入关键词后显示命中字幕。</div>
           </div>
           <div class="quote-clip-workspace">
+            <div class="subtitle-range-controls" aria-label="按起止字幕截取单个片段">
+              <label for="subtitleRangeStart">起始字幕序号
+                <input id="subtitleRangeStart" type="number" min="1" step="1" value="1" disabled>
+              </label>
+              <label for="subtitleRangeEnd">结束字幕序号
+                <input id="subtitleRangeEnd" type="number" min="1" step="1" value="1" disabled>
+              </label>
+              <button id="subtitleRangeCreate" type="button" disabled>选取连续范围</button>
+            </div>
+            <p id="subtitleRangeSummary" class="subtitle-range-summary" role="status" aria-live="polite">导入视频和字幕后，按从 1 开始的序号选择连续范围（包含首尾）。</p>
             <div class="quote-clip-controls">
               <button id="quoteClipCreate" type="button" disabled>将勾选字幕设为片段</button>
               <button id="quoteClipExport" class="primary" type="button" disabled>导出 MP4 和 SRT</button>
@@ -959,6 +973,10 @@
     const captionSearchNextButton = document.querySelector('#captionSearchNext');
     const captionSearchStatus = document.querySelector('#captionSearchStatus');
     const captionSearchResults = document.querySelector('#captionSearchResults');
+    const subtitleRangeStartInput = document.querySelector('#subtitleRangeStart');
+    const subtitleRangeEndInput = document.querySelector('#subtitleRangeEnd');
+    const subtitleRangeCreateButton = document.querySelector('#subtitleRangeCreate');
+    const subtitleRangeSummary = document.querySelector('#subtitleRangeSummary');
     const quoteClipCreateButton = document.querySelector('#quoteClipCreate');
     const quoteClipExportButton = document.querySelector('#quoteClipExport');
     const quoteClipStatus = document.querySelector('#quoteClipStatus');
@@ -1977,10 +1995,15 @@
           body: JSON.stringify({ video: videoKey })
         });
         if (token !== audioInfoToken || videoKey !== videoName) return;
-        audioDurationSeconds = Number(result.duration);
-        if (!Number.isFinite(audioDurationSeconds) || audioDurationSeconds <= 0) {
+        if (result.available === false) {
           audioDurationSeconds = null;
-          audioInfoError = '无法读取有效的音轨时长';
+          audioInfoError = '未检测到音轨，无法导出音频';
+        } else {
+          audioDurationSeconds = Number(result.duration);
+          if (!Number.isFinite(audioDurationSeconds) || audioDurationSeconds <= 0) {
+            audioDurationSeconds = null;
+            audioInfoError = '无法读取有效的音轨时长';
+          }
         }
       } catch (error) {
         if (token === audioInfoToken && videoKey === videoName) audioInfoError = `无法读取音轨：${error.message}`;
@@ -3221,8 +3244,8 @@
     }
 
     function quoteClipRange(clip) {
-      const rawStart = Number(clip.start);
-      const rawEnd = Number(clip.end);
+      const rawStart = Number(clip.subtitleRange ? segments[clip.subtitleRange.start - 1]?.start : clip.start);
+      const rawEnd = Number(clip.subtitleRange ? segments[clip.subtitleRange.end - 1]?.end : clip.end);
       const offset = offsetValue();
       const start = Math.max(0, rawStart + offset);
       const end = rawEnd + offset;
@@ -3236,6 +3259,22 @@
     }
 
     function updateQuoteClipControls() {
+      const first = subtitleRangeStartInput.valueAsNumber;
+      const last = subtitleRangeEndInput.valueAsNumber;
+      const available = Boolean(videoName && segments.length);
+      const validIndices = Number.isInteger(first) && Number.isInteger(last)
+        && first >= 1 && last >= first && last <= segments.length;
+      const range = validIndices ? quoteClipRange({ subtitleRange: { start: first, end: last } }) : null;
+      subtitleRangeStartInput.max = String(segments.length || 1);
+      subtitleRangeEndInput.max = String(segments.length || 1);
+      subtitleRangeStartInput.disabled = !available || quoteClipExportBusy;
+      subtitleRangeEndInput.disabled = !available || quoteClipExportBusy;
+      subtitleRangeCreateButton.disabled = !available || !range?.valid || quoteClipExportBusy;
+      subtitleRangeSummary.textContent = !available
+        ? '导入视频和字幕后，按从 1 开始的序号选择连续范围（包含首尾）。'
+        : range?.valid
+          ? `第 ${first}–${last} 条字幕 · 实际截取 ${range.start.toFixed(3)}–${range.end.toFixed(3)} 秒 · 时长 ${(range.end - range.start).toFixed(3)} 秒（已计入字幕偏移，保留中间空档）。`
+          : `请输入 1–${segments.length} 内的起止字幕序号，且时间范围须位于视频内。`;
       const selectedCount = [...quoteClipSelectedIndices].filter(index => segments[index]).length;
       const validClips = quoteClips.every(clip => quoteClipRange(clip).valid);
       quoteClipCreateButton.disabled = !videoName || !selectedCount || quoteClipExportBusy;
@@ -3244,7 +3283,7 @@
       if (!quoteClipExportBusy && !quoteClips.length) {
         quoteClipStatus.textContent = selectedCount
           ? `已勾选 ${selectedCount} 条字幕，可按连续字幕建立片段。`
-          : '勾选搜索结果后，可将字幕设为片段并试听、导出。';
+          : '选择起止字幕并点击“选取连续范围”，或使用已有搜索勾选功能。';
       } else if (!quoteClipExportBusy && !validClips) {
         quoteClipStatus.textContent = '请检查片段起止时间，终点须晚于起点且位于视频时长内。';
       }
@@ -3272,8 +3311,8 @@
         startInput.type = 'number';
         startInput.min = '0';
         startInput.step = '0.1';
-        startInput.value = clip.start;
-        startInput.disabled = quoteClipExportBusy;
+        startInput.value = clip.subtitleRange ? segments[clip.subtitleRange.start - 1]?.start : clip.start;
+        startInput.disabled = quoteClipExportBusy || Boolean(clip.subtitleRange);
         startInput.setAttribute('aria-label', `第 ${index + 1} 段片段起点`);
         startLabel.append(startInput);
         const endLabel = document.createElement('label');
@@ -3282,8 +3321,8 @@
         endInput.type = 'number';
         endInput.min = '0';
         endInput.step = '0.1';
-        endInput.value = clip.end;
-        endInput.disabled = quoteClipExportBusy;
+        endInput.value = clip.subtitleRange ? segments[clip.subtitleRange.end - 1]?.end : clip.end;
+        endInput.disabled = quoteClipExportBusy || Boolean(clip.subtitleRange);
         endInput.setAttribute('aria-label', `第 ${index + 1} 段片段终点`);
         endLabel.append(endInput);
 
@@ -3325,6 +3364,7 @@
         .filter(index => Number.isInteger(index) && segments[index] && String(segments[index].text).trim())
         .sort((left, right) => left - right);
       if (!selected.length) return;
+      quoteClips = quoteClips.filter(clip => !clip.subtitleRange);
 
       const groups = [];
       for (const index of selected) {
@@ -3346,6 +3386,23 @@
       renderCaptionSearchResults(captionSearchInput.value.trim());
       quoteClipResults.replaceChildren();
       renderQuoteClips();
+    }
+
+    function selectSubtitleRange() {
+      if (subtitleRangeCreateButton.disabled) return;
+      const first = subtitleRangeStartInput.valueAsNumber;
+      const last = subtitleRangeEndInput.valueAsNumber;
+      quoteClips = [{
+        title: `第 ${first}–${last} 条字幕`,
+        start: segments[first - 1].start,
+        end: segments[last - 1].end,
+        subtitleRange: { start: first, end: last }
+      }];
+      quoteClipSelectedIndices.clear();
+      quoteClipResults.replaceChildren();
+      renderCaptionSearchResults(captionSearchInput.value.trim());
+      renderQuoteClips();
+      quoteClipStatus.textContent = '已选取一个连续片段；导出视频和仅包含所选字幕、从片段起点重新计时的 SRT。';
     }
 
     function previewQuoteClip(index) {
@@ -3415,6 +3472,7 @@
             segments,
             offset: offsetValue(),
             clips,
+            subtitle_range: quoteClips.length === 1 ? quoteClips[0].subtitleRange : undefined,
             style: currentStyle()
           })
         });
@@ -3443,6 +3501,9 @@
     }
 
     quoteClipCreateButton.addEventListener('click', addSelectedQuoteClips);
+    subtitleRangeStartInput.addEventListener('input', updateQuoteClipControls);
+    subtitleRangeEndInput.addEventListener('input', updateQuoteClipControls);
+    subtitleRangeCreateButton.addEventListener('click', selectSubtitleRange);
     quoteClipExportButton.addEventListener('click', exportQuoteClips);
 
     function seekCaptionSearchResult(position) {
@@ -4489,6 +4550,7 @@
 
     function updateExportControls() {
       updateTranslationControls();
+      renderQuoteClips();
       const sourceCues = visibleSubtitleCues();
       const sourceHasSubtitles = sourceCues.length > 0;
       const cueState = shiftedSubtitleCues(sourceCues);
