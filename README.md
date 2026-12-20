@@ -697,7 +697,7 @@ captioncut render input.mp4 -s 主字幕-已校正.srt \
 
 ## 搜索字幕并定位金句
 
-导入视频和 SRT 后，在字幕区域的搜索框输入人名、关键词或一句台词。结果会列出命中字幕并显示命中数量。点击结果可选中对应字幕并将播放器跳到字幕开始时间，逐条试听和查看上下文；搜索不修改字幕内容。
+在本地网页载入视频，再导入 SRT 或 WebVTT（VTT）主字幕。在字幕区域的搜索框输入人名、关键词或一句台词，结果会列出命中字幕并显示命中数量。点击结果可选中对应字幕并将播放器跳到字幕开始时间，逐条试听和查看上下文；搜索不修改字幕内容。
 
 仓库附带的 `examples/subtitle_chapters/original.mp4` 是一段约 8 秒的原创几何动画短片，`examples/chapters.srt` 为它提供了五条已知时间点的简体中文字幕。其中“第1章：让画面开始”位于 0–1.5 秒，“一个想法，从这里延续到下一章。”位于 3.5–4.5 秒，“第2章：把故事剪成片段”位于 4–5.5 秒。搜索“章”会命中第 1 条、第 3 条和第 4 条字幕。
 
@@ -708,6 +708,31 @@ captioncut serve --workspace /tmp/captioncut-quote-clips
 ```
 
 在浏览器打开终端显示的本地地址，导入 `examples/subtitle_chapters/original.mp4` 和 `examples/chapters.srt`，然后搜索“章”。依次点击三个结果，播放器应分别定位到 0、3.5 和 4 秒，可试听确认字幕内容与画面。
+
+也可在命令行中直接查询 SRT 或 VTT 字幕，不需要载入视频或启动网页：
+
+```bash
+captioncut subtitle-search examples/chapters.srt "章"
+```
+
+结果按起始时间稳定排序；起始时间相同时保持字幕文件中的原顺序。每条结果显示字幕序号、起止秒数和文本；没有命中时会显示简体中文提示。该命令只读取字幕，不改写输入文件。
+
+找到目标台词后，如需连同上下文截成视频片段，记下它所在的连续字幕范围，并继续使用下一节介绍的“按连续字幕范围导出视频片段”流程；网页和命令行都沿用现有范围选择与导出功能。
+
+例如，搜索“章”后点击第 4 条“第2章：把故事剪成片段”，可在网页现有的连续字幕范围控件中选择第 3–4 条并导出。若使用命令行对同一组仓库样例完成查询和截取，可将产物放在临时目录：
+
+```bash
+export TMPDIR="${TMPDIR:-/tmp}"
+mkdir -p "$TMPDIR"
+OUTPUT_DIR="$(mktemp -d "$TMPDIR/captioncut-keyword-seek-XXXXXX")"
+captioncut subtitle-search examples/chapters.srt "章"
+captioncut subtitle-range-clip examples/subtitle_chapters/original.mp4 \
+  -s examples/chapters.srt --range 3:4 \
+  -o "$OUTPUT_DIR/chapter-context.mp4" \
+  --subtitle-output "$OUTPUT_DIR/chapter-context.srt"
+```
+
+这里的 `3:4` 表示包含第 3、4 条字幕，保留两句之间的画面间隔；网页导出也沿用相同的连续范围截取能力。
 
 ## 按连续字幕范围导出视频片段
 

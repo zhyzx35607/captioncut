@@ -53,6 +53,7 @@ jobs:
           uv run captioncut silence-cut --help
           uv run captioncut retime --help
           uv run captioncut subtitle-convert --help
+          uv run captioncut subtitle-search --help
           uv run captioncut srt-split --help
           uv run captioncut merge-srt --help
           uv run captioncut subtitle-excerpt --help
@@ -65,6 +66,8 @@ jobs:
           uv run captioncut highlight-reel --help
           uv run captioncut region-blur --help
           uv run python -m captioncut.gif_export --help
+      - name: 运行字幕关键词查询回归测试
+        run: uv run pytest -q tests/test_caption_search.py tests/test_caption_search_cli.py
 
   browser-webvtt-and-retiming:
     runs-on: ubuntu-latest
@@ -97,6 +100,10 @@ jobs:
               print(f"Playwright Chromium {browser.version} 已启动")
               browser.close()
           PY
+      - name: 验证字幕关键词搜索、跳转与原文保护
+        run: |
+          uv run pytest -q tests/test_caption_search_smoke.py
+          uv run python scripts/smoke_subtitle_keyword_seek.py
       - name: 实跑 WebVTT 网页导入、预览与 FFmpeg 回读
         run: uv run python scripts/smoke_webvtt_export.py
       - name: 运行双锚点校正回归与 SRT/VTT 网页下载实跑

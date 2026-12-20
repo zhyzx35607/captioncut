@@ -17,6 +17,7 @@ from .audio_ducking import probe_audio_streams, render_audio_ducking_preview
 from .audio_export import AudioExportError, audio_duration, export_audio
 from .batch_caption_replace import apply_replacements, preview_replacements
 from .bilingual_tracks import BilingualTrack, project_overlapping_cues
+from .caption_search import search_captions
 from .caption_style_presets import PresetStore
 from .caption_styles import list_styles
 from .highlight_reel import MontageError, export_montage
@@ -1210,6 +1211,30 @@ def _subtitle_convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _subtitle_search(args: argparse.Namespace) -> int:
+    source = Path(args.file).expanduser()
+    cues = _read_subtitles(source)
+    matches = search_captions(
+        [
+            {"start": cue.start, "end": cue.end, "text": cue.text}
+            for cue in cues
+        ],
+        args.keyword,
+    )
+    if not matches:
+        print(f"未找到包含“{args.keyword}”的字幕。")
+        return 0
+
+    print(f"找到 {len(matches)} 条字幕：")
+    for match in matches:
+        print(
+            f"{match['index'] + 1}. "
+            f"{match['start']:.3f}–{match['end']:.3f} 秒  "
+            f"{match['text']}"
+        )
+    return 0
+
+
 def _subtitle_convert_batch(args: argparse.Namespace) -> int:
     sources = [Path(value).expanduser() for value in args.inputs]
     output_directory = Path(args.output_dir).expanduser()
@@ -1737,6 +1762,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="输出 .srt 或 .vtt 字幕文件",
     )
     subtitle_convert.set_defaults(run=_subtitle_convert)
+
+    subtitle_search = commands.add_parser(
+        "subtitle-search",
+        help="按关键词搜索 SRT 或 WebVTT 字幕",
+        description="搜索字幕文本并按起始时间稳定输出原字幕序号、起止时间和命中文本。",
+        add_help=False,
+    )
+    subtitle_search._positionals.title = "位置参数"
+    subtitle_search._optionals.title = "选项"
+    subtitle_search.add_argument(
+        "-h", "--help", action="help", help="显示此帮助信息并退出"
+    )
+    subtitle_search.add_argument("file", metavar="字幕文件", help="要搜索的 SRT 或 VTT 字幕文件")
+    subtitle_search.add_argument("keyword", metavar="关键词", help="要查找的中文或英文文本")
+    subtitle_search.set_defaults(run=_subtitle_search)
 
     srt_split = commands.add_parser(
         "srt-split",

@@ -3232,7 +3232,7 @@
         result.setAttribute('aria-pressed', String(position === captionSearchCurrent));
         const time = document.createElement('span');
         time.className = 'caption-search-time';
-        time.textContent = `第 ${Number(match.index) + 1} 条 · ${Number(match.start).toFixed(2)} 秒`;
+        time.textContent = `第 ${Number(match.index) + 1} 条 · ${Number(match.start).toFixed(2)}–${Number(match.end).toFixed(2)} 秒`;
         const text = document.createElement('span');
         text.className = 'caption-search-text';
         appendCaptionSearchHighlight(text, match.text, query);

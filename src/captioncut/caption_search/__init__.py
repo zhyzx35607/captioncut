@@ -15,7 +15,7 @@ def search_captions(
     if not keyword:
         return []
 
-    return [
+    matches = [
         {
             "index": index,
             "start": segment["start"],
@@ -25,6 +25,7 @@ def search_captions(
         for index, segment in enumerate(segments)
         if keyword in str(segment.get("text", "")).casefold()
     ]
+    return sorted(matches, key=lambda match: match["start"])
 
 
 __all__ = ["search_captions"]
