@@ -304,10 +304,42 @@ def align_cues(
     return BilingualTrack(primary, secondary).rows
 
 
+def project_overlapping_cues(
+    primary: Iterable[SubtitleCue], secondary: Iterable[SubtitleCue]
+) -> tuple[list[SubtitleCue], int]:
+    """将有正时长交叠的第二语言字幕投影到主字幕时间轴。"""
+
+    primary_cues = list(primary)
+    secondary_cues = list(secondary)
+    projected: list[SubtitleCue] = []
+    unmatched_count = 0
+
+    for primary_cue in primary_cues:
+        matches = [
+            (index, secondary_cue)
+            for index, secondary_cue in enumerate(secondary_cues)
+            if secondary_cue.text.strip()
+            and min(primary_cue.end, secondary_cue.end)
+            - max(primary_cue.start, secondary_cue.start)
+            > 0
+        ]
+        matches.sort(key=lambda item: (item[1].start, item[1].end, item[0]))
+        if not matches:
+            unmatched_count += 1
+
+        text = "\n".join(
+            [primary_cue.text, *(secondary_cue.text for _, secondary_cue in matches)]
+        )
+        projected.append(SubtitleCue(primary_cue.start, primary_cue.end, text))
+
+    return projected, unmatched_count
+
+
 __all__ = [
     "AlignmentConflict",
     "BilingualRow",
     "BilingualTrack",
     "DisplayMode",
     "align_cues",
+    "project_overlapping_cues",
 ]
