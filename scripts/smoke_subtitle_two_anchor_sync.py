@@ -25,15 +25,15 @@ sys.path.insert(0, str(SOURCE_ROOT))
 from captioncut.subtitles import read_srt  # noqa: E402
 
 
-VIDEO_DURATION = 15.0
+VIDEO_DURATION = 90.0
 FRAME_WIDTH = 160
 FRAME_HEIGHT = 90
-SOURCE_ANCHORS = (1.0, 11.0)
-TARGET_ANCHORS = (2.0, 13.0)
+SOURCE_ANCHORS = (10.0, 70.0)
+TARGET_ANCHORS = (12.0, 78.0)
 EXPECTED_CUES = [
-    (2.0, 3.1, "开头对白\n先说第一句。"),
-    (7.635, 8.735, "中间对白\n保留中文换行。"),
-    (13.0, 14.1, "结尾对白\n再说最后一句。"),
+    (12.0, 13.1, "开头对白\n先说第一句。"),
+    (45.0, 46.1, "中间对白\n保留中文换行。"),
+    (78.0, 79.1, "结尾对白\n再说最后一句。"),
 ]
 COMMANDS: list[dict[str, Any]] = []
 EVIDENCE: Path | None = None
@@ -195,9 +195,9 @@ def create_test_video(output: Path) -> dict[str, Any]:
 
 def write_source_srt(output: Path) -> None:
     output.write_text(
-        "1\n00:00:01,000 --> 00:00:02,000\n开头对白\n先说第一句。\n\n"
-        "2\n00:00:06,123 --> 00:00:07,123\n中间对白\n保留中文换行。\n\n"
-        "3\n00:00:11,000 --> 00:00:12,000\n结尾对白\n再说最后一句。\n",
+        "1\n00:00:10,000 --> 00:00:11,000\n开头对白\n先说第一句。\n\n"
+        "2\n00:00:40,000 --> 00:00:41,000\n中间对白\n保留中文换行。\n\n"
+        "3\n00:01:10,000 --> 00:01:11,000\n结尾对白\n再说最后一句。\n",
         encoding="utf-8",
     )
 
@@ -250,8 +250,8 @@ def retime_command(
 def check_cli(source_srt: Path, output_srt: Path, work_dir: Path) -> dict[str, Any]:
     files_before_preview = {path.name for path in work_dir.iterdir()}
     preview = run(retime_command(source_srt, None, preview_only=True))
-    require("锚点 A（原字幕 → 视频）：1.000 秒 → 2.000 秒" in preview.stdout, "CLI 预览未显示锚点 A")
-    require("锚点 B（原字幕 → 视频）：11.000 秒 → 13.000 秒" in preview.stdout, "CLI 预览未显示锚点 B")
+    require("锚点 A（原字幕 → 视频）：10.000 秒 → 12.000 秒" in preview.stdout, "CLI 预览未显示锚点 A")
+    require("锚点 B（原字幕 → 视频）：70.000 秒 → 78.000 秒" in preview.stdout, "CLI 预览未显示锚点 B")
     require("仅预览，未写入输出文件。" in preview.stdout, "CLI 未确认预览模式未写入文件")
     require(
         {path.name for path in work_dir.iterdir()} == files_before_preview,
@@ -265,19 +265,25 @@ def check_cli(source_srt: Path, output_srt: Path, work_dir: Path) -> dict[str, A
     )
     assert_expected_srt(output_srt)
     rejected: dict[str, str] = {}
-    for name, source_anchors, target_anchors in (
-        ("duplicate_source", (1.0, 1.0), TARGET_ANCHORS),
-        ("reversed_source", (11.0, 1.0), TARGET_ANCHORS),
-        ("duplicate_target", SOURCE_ANCHORS, (2.0, 2.0)),
-        ("reversed_target", SOURCE_ANCHORS, (13.0, 2.0)),
-    ):
+    invalid_cases = (
+        ("duplicate_source", (10.0, 10.0), TARGET_ANCHORS, "原字幕的两个对齐点不能相同"),
+        ("reversed_source", (70.0, 10.0), TARGET_ANCHORS, "第二个原字幕对齐点必须晚于第一个对齐点"),
+        ("duplicate_target", SOURCE_ANCHORS, (12.0, 12.0), "视频的两个目标时间不能相同"),
+        (
+            "reversed_target",
+            SOURCE_ANCHORS,
+            (78.0, 12.0),
+            "视频目标时间顺序与原字幕相反，不能进行反向映射",
+        ),
+    )
+    for name, source_anchors, target_anchors, expected_error in invalid_cases:
         invalid_output = work_dir / f"{name}.srt"
         invalid_result = run(
             retime_command(source_srt, invalid_output, source_anchors, target_anchors),
             check=False,
         )
         require(invalid_result.returncode != 0, f"CLI 未拒绝 {name}")
-        require("时间递增" in invalid_result.stderr, f"CLI 缺少中文提示：{invalid_result.stderr}")
+        require(expected_error in invalid_result.stderr, f"CLI 缺少中文提示：{invalid_result.stderr}")
         require(not invalid_output.exists(), f"CLI 为无效输入生成了输出：{invalid_output}")
         rejected[name] = invalid_result.stderr.strip()
 
@@ -458,12 +464,12 @@ def check_web(video: Path, source_srt: Path, work_dir: Path, evidence: Path) -> 
                     "&& document.querySelectorAll('#retimeComparison tbody tr').length === 3"
                 )
                 comparison_text = comparison.inner_text()
-                for expected in ("2.00–3.10", "7.64–8.74", "13.00–14.10"):
+                for expected in ("12.00–13.10", "45.00–46.10", "78.00–79.10"):
                     require(expected in comparison_text, f"网页双锚点预览缺少 {expected}：{comparison_text}")
                 expected_comparison = [
-                    ("1.00–2.00 秒", "2.00–3.10 秒"),
-                    ("6.12–7.12 秒", "7.64–8.74 秒"),
-                    ("11.00–12.00 秒", "13.00–14.10 秒"),
+                    ("10.00–11.00 秒", "12.00–13.10 秒"),
+                    ("40.00–41.00 秒", "45.00–46.10 秒"),
+                    ("70.00–71.00 秒", "78.00–79.10 秒"),
                 ]
                 for row, expected_cue, expected_times in zip(
                     comparison.locator("tbody tr").all(),
@@ -483,7 +489,7 @@ def check_web(video: Path, source_srt: Path, work_dir: Path, evidence: Path) -> 
                 require(page.locator("#exportSrt").is_disabled(), "未确认校正预览前仍可导出")
                 assert_editor_cues(original_cues)
                 page.locator("#video").evaluate(
-                    "(video, position) => { video.pause(); video.currentTime = position; }", 7.65
+                    "(video, position) => { video.pause(); video.currentTime = position; }", 45.05
                 )
                 page.wait_for_function(
                     "(text) => document.querySelector('#captionPreview').textContent === text",
@@ -494,17 +500,45 @@ def check_web(video: Path, source_srt: Path, work_dir: Path, evidence: Path) -> 
                 page.screenshot(path=str(evidence / "web-page.png"), full_page=True)
 
                 rejected: dict[str, str] = {}
-                for name, cue_a, cue_b, target_a, target_b in (
-                    ("duplicate_source", "0", "0", "12", "122"),
-                    ("reversed_source", "2", "0", "12", "122"),
-                    ("duplicate_target", "0", "2", "12", "12"),
-                    ("reversed_target", "0", "2", "122", "12"),
+                for name, cue_a, cue_b, target_a, target_b, expected_error in (
+                    (
+                        "duplicate_source",
+                        "0",
+                        "0",
+                        "12",
+                        "78",
+                        "原字幕的两个对齐点不能使用同一句对白",
+                    ),
+                    (
+                        "reversed_source",
+                        "2",
+                        "0",
+                        "12",
+                        "78",
+                        "第二个原字幕对齐点必须晚于第一个对齐点",
+                    ),
+                    (
+                        "duplicate_target",
+                        "0",
+                        "2",
+                        "12",
+                        "12",
+                        "视频的两个目标时间不能相同",
+                    ),
+                    (
+                        "reversed_target",
+                        "0",
+                        "2",
+                        "78",
+                        "12",
+                        "不能进行反向映射",
+                    ),
                 ):
                     page.locator("#retimeCueA").select_option(cue_a)
                     page.locator("#retimeCueB").select_option(cue_b)
                     page.locator("#retimeTargetA").fill(target_a)
                     page.locator("#retimeTargetB").fill(target_b)
-                    expect(page.locator("#retimeStatus")).to_contain_text("时间递增")
+                    expect(page.locator("#retimeStatus")).to_contain_text(expected_error)
                     require(page.locator("#retimeApply").is_disabled(), f"网页未拒绝 {name}")
                     require(comparison.is_hidden(), f"无效输入 {name} 留下了可应用的预览")
                     rejected[name] = page.locator("#retimeStatus").inner_text()

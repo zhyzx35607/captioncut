@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -33,6 +34,32 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
     source_srt = tmp_path / "人为漂移字幕.srt"
     original_source_srt = source_srt.read_bytes()
     source_cues = read_srt(source_srt)
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None
+    long_video = tmp_path / "校时定位测试视频.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(tmp_path / "原创夜航短片.mp4"),
+            "-t",
+            "60",
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+            str(long_video),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -66,7 +93,7 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
             try:
                 page = browser.new_page(accept_downloads=True)
                 page.goto(base, wait_until="domcontentloaded")
-                page.locator("#videoFile").set_input_files(str(tmp_path / "原创夜航短片.mp4"))
+                page.locator("#videoFile").set_input_files(str(long_video))
                 page.wait_for_function("() => document.querySelector('#video').readyState >= 2")
                 page.locator("#subtitleFile").set_input_files(str(source_srt))
                 page.wait_for_function("() => document.querySelectorAll('#segments .segment').length === 7")
@@ -109,6 +136,79 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                 assert page.locator("#retimeExport").is_enabled()
                 assert page.locator("#exportSrt").is_disabled()
                 assert page.locator("#exportVideo").is_disabled()
+                seek_buttons = comparison.locator("tbody tr button")
+                assert seek_buttons.count() == 7
+                assert seek_buttons.all_text_contents() == ["定位校正预览"] * 7
+                page.locator("#offset").fill("26")
+                seek_buttons.last.click()
+                page.wait_for_function(
+                    "() => Math.abs(document.querySelector('#video').currentTime - 45.8) < 0.25"
+                )
+                assert abs(page.locator("#video").evaluate("video => video.currentTime") - 45.8) < 0.25
+                page.locator("#offset").fill("0")
+
+                page.evaluate("() => { segments[1].start = -1; updateRetimingPreview(); }")
+                assert "原字幕锚点时间不能小于 0" in page.locator("#retimeStatus").inner_text()
+                assert page.locator("#retimeApply").is_disabled()
+                assert page.locator("#retimeComparison").is_hidden()
+                page.evaluate(
+                    "value => { segments[1].start = value; updateRetimingPreview(); }",
+                    source_cues[1].start,
+                )
+
+                page.evaluate(
+                    "value => { segments[5].start = value; updateRetimingPreview(); }",
+                    source_cues[1].start,
+                )
+                assert "原字幕的两个对齐点不能相同" in page.locator("#retimeStatus").inner_text()
+                assert page.locator("#retimeApply").is_disabled()
+                assert page.locator("#retimeComparison").is_hidden()
+                page.evaluate(
+                    "value => { segments[5].start = value; updateRetimingPreview(); }",
+                    source_cues[5].start,
+                )
+
+                page.locator("#retimeCueB").select_option(page.locator("#retimeCueA").input_value())
+                assert "原字幕的两个对齐点不能使用同一句对白" in page.locator("#retimeStatus").inner_text()
+                assert page.locator("#retimeApply").is_disabled()
+                assert page.locator("#retimeComparison").is_hidden()
+                page.locator("#retimeCueB").select_option(
+                    page.locator("#retimeCueB option").filter(has_text="旅程在晨光抵达前继续。").first.get_attribute("value")
+                )
+
+                page.locator("#retimeCueA").select_option(
+                    page.locator("#retimeCueA option").filter(has_text="旅程在晨光抵达前继续。").first.get_attribute("value")
+                )
+                page.locator("#retimeCueB").select_option(
+                    page.locator("#retimeCueB option").filter(has_text="远处的金色信标开始闪烁。").first.get_attribute("value")
+                )
+                page.locator("#retimeTargetA").fill("15")
+                page.locator("#retimeTargetB").fill("3")
+                assert "第二个原字幕对齐点必须晚于第一个对齐点" in page.locator("#retimeStatus").inner_text()
+                assert page.locator("#retimeApply").is_disabled()
+                assert page.locator("#retimeComparison").is_hidden()
+
+                page.locator("#retimeCueA").select_option(
+                    page.locator("#retimeCueA option").filter(has_text="远处的金色信标开始闪烁。").first.get_attribute("value")
+                )
+                page.locator("#retimeCueB").select_option(
+                    page.locator("#retimeCueB option").filter(has_text="旅程在晨光抵达前继续。").first.get_attribute("value")
+                )
+                page.locator("#retimeTargetA").fill("3")
+                page.locator("#retimeTargetB").fill("3")
+                assert "视频的两个目标时间不能相同" in page.locator("#retimeStatus").inner_text()
+                assert page.locator("#retimeApply").is_disabled()
+                page.locator("#retimeTargetB").fill("2")
+                assert "视频目标时间顺序与原字幕相反" in page.locator("#retimeStatus").inner_text()
+                assert page.locator("#retimeComparison").is_hidden()
+                page.locator("#retimeTargetB").fill("-1")
+                assert "视频锚点时间不能小于 0" in page.locator("#retimeStatus").inner_text()
+                assert page.locator("#retimeApply").is_disabled()
+                page.locator("#retimeTargetB").fill("15")
+                page.wait_for_function(
+                    "() => !document.querySelector('#retimeComparison').hidden "
+                    "&& !document.querySelector('#retimeApply').disabled"
+                )
 
                 with page.expect_download() as calibrated_download:
                     page.locator("#retimeExport").click()
@@ -124,7 +224,7 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                 assert source_srt.read_bytes() == original_source_srt
 
                 page.locator("#retimeTargetB").fill("3")
-                assert "时间递增" in page.locator("#retimeStatus").inner_text()
+                assert "视频的两个目标时间不能相同" in page.locator("#retimeStatus").inner_text()
                 assert page.locator("#retimeApply").is_disabled()
                 assert page.locator("#retimeExport").is_disabled()
                 assert page.locator("#retimeComparison").is_hidden()

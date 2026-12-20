@@ -25,10 +25,18 @@ class TwoPointMapping:
         if not all(math.isfinite(value) for value in values):
             raise ValueError("双点对齐时间必须是有限数值。")
         source_a, target_a, source_b, target_b = values
-        if source_a < 0 or source_b <= source_a:
-            raise ValueError("字幕对齐点必须按时间递增，且原时间不能小于 0。")
-        if target_a < 0 or target_b <= target_a:
-            raise ValueError("视频对齐点必须按时间递增，且目标时间不能小于 0。")
+        if source_a < 0 or source_b < 0:
+            raise ValueError("原字幕锚点时间不能小于 0。")
+        if source_a == source_b:
+            raise ValueError("原字幕的两个对齐点不能相同。")
+        if source_b < source_a:
+            raise ValueError("第二个原字幕对齐点必须晚于第一个对齐点。")
+        if target_a < 0 or target_b < 0:
+            raise ValueError("视频锚点时间不能小于 0。")
+        if target_a == target_b:
+            raise ValueError("视频的两个目标时间不能相同。")
+        if target_b < target_a:
+            raise ValueError("视频目标时间顺序与原字幕相反，不能进行反向映射。")
         object.__setattr__(self, "source_a", source_a)
         object.__setattr__(self, "target_a", target_a)
         object.__setattr__(self, "source_b", source_b)
