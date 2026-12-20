@@ -20,6 +20,7 @@ from .bilingual_tracks import BilingualTrack, project_overlapping_cues
 from .caption_style_presets import PresetStore
 from .caption_styles import list_styles
 from .highlight_reel import MontageError, export_montage
+from .quote_clips import export_subtitle_range_clip
 from .region_blur import export_video as export_region_blur
 from .region_blur import preview_frame as preview_region_blur
 from .silence_cut import detect_silence, export_kept_segments, select_keep_segments
@@ -763,6 +764,32 @@ def _highlight_reel(args: argparse.Namespace) -> int:
         )
     print(f"精彩合集已导出，预计时长 {plan.duration:.3f} 秒：{output}")
     print(f"重新计时的字幕已导出：{subtitle_output}")
+    return 0
+
+
+def _subtitle_range_clip(args: argparse.Namespace) -> int:
+    video = Path(args.video).expanduser()
+    subtitles = Path(args.subtitles).expanduser()
+    output = Path(args.output).expanduser()
+    srt_output = Path(args.srt_output).expanduser() if args.srt_output else output.with_suffix(".srt")
+    if any(_paths_identify_same_file(output, source) for source in (video, subtitles)):
+        raise ValueError("片段视频输出路径不能覆盖输入视频或字幕文件。")
+    if any(_paths_identify_same_file(srt_output, source) for source in (video, subtitles, output)):
+        raise ValueError("片段字幕输出路径不能覆盖输入文件或片段视频。")
+    if output.suffix.lower() != ".mp4":
+        raise ValueError("片段视频输出文件必须使用 .mp4 扩展名。")
+    if srt_output.suffix.lower() != ".srt":
+        raise ValueError("片段字幕输出文件必须使用 .srt 扩展名。")
+    for target in (output, srt_output):
+        if target.exists() or target.is_symlink():
+            raise ValueError(f"输出文件已存在，不能覆盖：{target}")
+
+    first_cue, last_cue = args.cue_range
+    result = export_subtitle_range_clip(video, subtitles, first_cue, last_cue, output, srt_output)
+    start, end = float(result["start"]), float(result["end"])
+    print(f"已导出字幕范围 {first_cue}:{last_cue}（含首尾），源时间范围 {start:.3f}–{end:.3f} 秒。")
+    print(f"MP4 片段已导出：{output}")
+    print(f"时间轴归零的 SRT 字幕已导出：{srt_output}")
     return 0
 
 
@@ -1647,6 +1674,7 @@ def build_parser() -> argparse.ArgumentParser:
             "captioncut bilingual-align 主字幕.srt --secondary-subtitles 译文.srt；"
             "captioncut translate 主字幕.srt --source-language zh-CN --target-language en --review-output 翻译校对.json；"
             "captioncut highlight-reel input.mp4 -s captions.vtt --select 1,3 --padding 0.15 -o highlights.mp4 --subtitle-output highlights.vtt；"
+            "captioncut subtitle-range-clip input.mp4 -s captions.srt --range 2:5 -o clip.mp4；"
             "captioncut preview input.mp4 -s captions.srt --start 3 --duration 4 -o preview.mp4；"
             "captioncut render input.mp4 -s 主字幕.srt --secondary-subtitles 译文.srt -o 双语.mp4；"
             "captioncut burn input.mp4 -s captions.vtt -o output.mp4；"
@@ -2041,6 +2069,46 @@ def build_parser() -> argparse.ArgumentParser:
     highlight_reel.add_argument("-o", "--output", required=True, metavar="视频文件", help="精彩合集视频输出路径")
     highlight_reel.add_argument("--subtitle-output", "--srt-output", dest="srt_output", required=True, metavar="字幕文件", help="按合集新时间轴重排的 SRT 或 VTT 输出路径；根据扩展名选择格式")
     highlight_reel.set_defaults(run=_highlight_reel)
+
+    subtitle_range_clip = commands.add_parser(
+        "subtitle-range-clip",
+        add_help=False,
+        help="按连续字幕序号范围导出 MP4 片段和归零的 SRT",
+        description=(
+            "按输入字幕顺序从 1 开始选择连续范围，包含起止两条字幕；"
+            "导出对应源时间范围的 MP4 和时间轴归零的 SRT，不覆盖输入或已有输出文件。"
+        ),
+        epilog=(
+            "示例：captioncut subtitle-range-clip input.mp4 -s captions.srt "
+            "--range 2:5 -o clip.mp4 --srt-output clip.srt"
+        ),
+    )
+    subtitle_range_clip._positionals.title = "位置参数"
+    subtitle_range_clip._optionals.title = "选项"
+    subtitle_range_clip.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+    subtitle_range_clip.add_argument("video", metavar="输入视频", help="输入视频文件，不会修改原视频")
+    subtitle_range_clip.add_argument(
+        "-s", "--subtitles", required=True, metavar="字幕文件", help="输入 SRT 或 VTT 字幕文件"
+    )
+    subtitle_range_clip.add_argument(
+        "--range",
+        dest="cue_range",
+        type=_cue_range,
+        required=True,
+        metavar="START:END",
+        help="从 1 开始的连续字幕序号范围，包含首尾，例如 2:5；不是字幕文件中的编号",
+    )
+    subtitle_range_clip.add_argument(
+        "-o", "--output", required=True, metavar="MP4文件", help="新 MP4 片段的输出路径"
+    )
+    subtitle_range_clip.add_argument(
+        "--srt-output",
+        "--subtitle-output",
+        dest="srt_output",
+        metavar="SRT文件",
+        help="归零字幕的输出路径；默认与 MP4 同目录、同名的 .srt 文件",
+    )
+    subtitle_range_clip.set_defaults(run=_subtitle_range_clip)
 
     preview = commands.add_parser(
         "preview",

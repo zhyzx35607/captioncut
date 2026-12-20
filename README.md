@@ -11,6 +11,7 @@ CaptionCut 是在本机运行的字幕格式转换与视频字幕编辑工具。
 - 按指定字符数拆分 SRT 中过长的字幕行，保留原时间码和文本；命令行为 `subtitle-wrap`。
 - 按指定顺序合并多份 SRT，可逐段调整时间并预览、导出合并结果。
 - 按时间区间截取 SRT，将跨界字幕裁切并从片段起点重新计时；命令行为 `subtitle-excerpt`，网页入口为“按片段截取字幕”，无需视频。
+- 按连续字幕的起止序号裁剪视频，导出 MP4 和相对片段起点重新计时的 SRT；可使用网页或命令行 `subtitle-range-clip`。
 - 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT。
 - 调整字幕字体、位置和样式，处理竖屏构图、音频及固定区域打码。
 - 使用命令行预览、渲染视频、检查字幕，或调用其他导出工具。
@@ -708,11 +709,42 @@ captioncut serve --workspace /tmp/captioncut-quote-clips
 
 在浏览器打开终端显示的本地地址，导入 `examples/subtitle_chapters/original.mp4` 和 `examples/chapters.srt`，然后搜索“章”。依次点击三个结果，播放器应分别定位到 0、3.5 和 4 秒，可试听确认字幕内容与画面。
 
+## 按连续字幕范围导出视频片段
+
+`subtitle-range-clip` 根据输入字幕中的连续条目选择一段视频，同时导出 MP4 和对应 SRT。`--range START:END` 的序号按输入顺序从 1 开始，包含起止两条字幕，不是 SRT 文件中写出的编号。片段从起始字幕的开始时间截到结束字幕的结束时间，保留中间的间隔，不将每句单独拼接；导出 SRT 从每条时间减去片段起点，并从 1 重新编号，保留多行正文。
+
+与只处理字幕的 `subtitle-excerpt` 不同，此功能需要源视频以及可运行的 `ffmpeg` 和 `ffprobe`。视频通过 FFmpeg 重新编码裁剪，不是仅按关键帧复制视频流；烧录中文字幕还需要已安装的中文字体。
+
+在仓库根目录、虚拟环境已激活的终端中运行以下 Linux 或 macOS 示例。`examples/sample.srt` 已随仓库提供；先用仓库脚本在 `TMPDIR` 下的新目录中生成约 8 秒的原创几何动画，输入视频和导出结果都不会写入仓库：
+
+```bash
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+RANGE_DIR="$(mktemp -d "$TMPDIR/captioncut-subtitle-range-XXXXXX")"
+python examples/generate_sample.py --output "$RANGE_DIR/original.mp4"
+captioncut subtitle-range-clip "$RANGE_DIR/original.mp4" \
+  -s examples/sample.srt --range 2:3 \
+  -o "$RANGE_DIR/subtitle-range-2-3.mp4" \
+  --subtitle-output "$RANGE_DIR/subtitle-range-2-3.srt"
+ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 "$RANGE_DIR/subtitle-range-2-3.mp4"
+cat "$RANGE_DIR/subtitle-range-2-3.srt"
+```
+
+样例第 2 条字幕从 2.5 秒开始，第 3 条在 7.5 秒结束，因此预期源时间范围为 2.5–7.5 秒，导出视频约 5 秒。新 SRT 应有两条：第一条为 `00:00:00,000 --> 00:00:02,500`，第二条为 `00:00:02,500 --> 00:00:05,000`。命令会显示所选序号、实际源时间范围和两个输出路径。
+
+`--subtitle-output` 也可写为 `--srt-output`。输出视频使用 `.mp4`，字幕使用 `.srt`；输出不能覆盖输入文件或任何已有文件，再次运行时请更换输出路径。起止序号必须满足 `1 ≤ START ≤ END ≤ 字幕条数`；如只需一条，可使用 `--range 2:2`。完整参数见 `captioncut subtitle-range-clip --help`。
+
+### 网页选择与导出
+
+运行 `captioncut serve --workspace "$RANGE_DIR/workspace"`，在浏览器打开终端显示的本地地址，导入同一份 `$RANGE_DIR/original.mp4` 和 `examples/sample.srt`。在字幕片段区域填写起始字幕序号 `2`、结束字幕序号 `3`，先核对页面显示的实际源时间范围应为 2.5–7.5 秒，再点击“选取连续范围”并试听预览。确认后点击“导出 MP4 和 SRT”，从结果列表分别下载 MP4 与 SRT，并按上方预期时间检查字幕；源视频和原 SRT 不会被覆盖。
+
+也可继续使用下方的搜索与勾选操作选择连续字幕或多个独立片段，再逐段调整时间与导出，无需使用命令行。
+
 ## 从搜索结果导出字幕片段
 
 在搜索结果或字幕列表勾选要导出的句子。连续字幕会组成同一个片段，未选中的字幕会让片段分开。每段都可以单独调整起点和终点，并在播放器中预览该段；确认画面和字幕范围后，分别导出该段 MP4 与对应 SRT。导出沿用现有 FFmpeg 流程，不会自动把多个独立片段混剪成一条视频。
 
-继续使用这两个样例文件。搜索“章”后，勾选第一个结果，再勾选后两个连续字幕结果，点击“将勾选字幕设为片段”：应得到一个独立片段和一个由连续字幕组成的片段。将两段边界分别设为 0.2–1.3 秒和 3.8–5.7 秒，逐段点击“试听此段”检查预览，再点击“导出 MP4 和 SRT”，从结果列表分别下载两段 MP4 与对应 SRT。
+导入前文搜索示例中的 `examples/subtitle_chapters/original.mp4` 和 `examples/chapters.srt`。搜索“章”后，勾选第一个结果，再勾选后两个连续字幕结果，点击“将勾选字幕设为片段”：应得到一个独立片段和一个由连续字幕组成的片段。将两段边界分别设为 0.2–1.3 秒和 3.8–5.7 秒，逐段点击“试听此段”检查预览，再点击“导出 MP4 和 SRT”，从结果列表分别下载两段 MP4 与对应 SRT。
 
 预期两段 MP4 时长约为 1.1 秒和 1.9 秒。第一份 SRT 的字幕从片段内 0 秒开始，结束于约 1.1 秒；第二份 SRT 中 3.5–4.5 秒的字幕裁切并换算为 0–0.7 秒，4–5.5 秒的字幕换算为 0.2–1.7 秒。所有导出字幕均相对各自片段起点重新计时，且不超出对应视频时长。源视频和原 SRT 保持不变。完成后按 `Ctrl-C` 停止服务。
 
