@@ -8,6 +8,7 @@ CaptionCut 是在本机运行的字幕格式转换与视频字幕编辑工具。
 - 通过命令行在 SRT 与 WebVTT（VTT）之间双向转换，也可在字幕处理命令中使用 VTT 文件。
 - 并排编辑和预览两种语言的字幕，检查配对与时间差，手动校正后导出双语 SRT 或视频，也可在线生成译文。
 - 按指定的字幕条数拆分 SRT，保留原时间码和文本，并可逐份下载。
+- 按指定字符数拆分 SRT 中过长的字幕行，保留原时间码和文本；命令行为 `subtitle-wrap`。
 - 按指定顺序合并多份 SRT，可逐段调整时间并预览、导出合并结果。
 - 按时间区间截取 SRT，将跨界字幕裁切并从片段起点重新计时；命令行为 `subtitle-excerpt`，网页入口为“按片段截取字幕”，无需视频。
 - 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT。
@@ -148,6 +149,22 @@ Get-ChildItem $splitDir
 ```
 
 也可在 CaptionCut 网页中打开 SRT 拆分入口，选择字幕文件并设置每份条数；拆分完成后，网页会显示每份包含的字幕条数，并提供各份文件的下载。
+
+## 拆分过长的 SRT 字幕行
+
+`subtitle-wrap` 会将 SRT 正文中超过指定字符数的行拆成多行，默认每行最多 42 个字符。已有换行、字幕序号、时间码和文本都会保留；处理结果写入新的 `.srt` 文件，不覆盖输入文件或已有输出文件。
+
+```bash
+captioncut subtitle-wrap examples/sample.srt --output wrapped.srt
+```
+
+使用 `--max-chars` 可更改每行上限，例如设为 30 个字符：
+
+```bash
+captioncut subtitle-wrap examples/sample.srt --output wrapped-30.srt --max-chars 30
+```
+
+也可在本地网页首页的“改善 SRT 字幕可读性”区域粘贴字幕文本或选择 SRT 文件，设置每行字符上限并点击“拆分过长字幕行”。网页会显示处理前后的字幕和拆分行数；可复制处理结果另存为 SRT。
 
 ## 合并 SRT 分段
 
