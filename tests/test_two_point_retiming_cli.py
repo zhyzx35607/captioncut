@@ -281,6 +281,7 @@ def test_retime_cli_rejects_negative_mapped_start_without_trimming_or_dropping(
 
     assert result.returncode == 1
     assert "错误：" in result.stderr
+    assert "第 1 条字幕校正后开始时间不能小于 0" in result.stderr
     assert "Traceback" not in result.stderr
     assert result.stdout == ""
     assert source.read_bytes() == original

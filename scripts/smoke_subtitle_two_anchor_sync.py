@@ -25,15 +25,15 @@ sys.path.insert(0, str(SOURCE_ROOT))
 from captioncut.subtitles import read_srt  # noqa: E402
 
 
-VIDEO_DURATION = 130.0
+VIDEO_DURATION = 15.0
 FRAME_WIDTH = 160
 FRAME_HEIGHT = 90
-SOURCE_ANCHORS = (10.0, 110.0)
-TARGET_ANCHORS = (12.0, 122.0)
+SOURCE_ANCHORS = (1.0, 11.0)
+TARGET_ANCHORS = (2.0, 13.0)
 EXPECTED_CUES = [
-    (12.0, 13.1, "开头对白\n先说第一句。"),
-    (67.0, 68.1, "中间对白\n保留中文换行。"),
-    (122.0, 123.1, "结尾对白\n再说最后一句。"),
+    (2.0, 3.1, "开头对白\n先说第一句。"),
+    (7.635, 8.735, "中间对白\n保留中文换行。"),
+    (13.0, 14.1, "结尾对白\n再说最后一句。"),
 ]
 COMMANDS: list[dict[str, Any]] = []
 EVIDENCE: Path | None = None
@@ -195,9 +195,9 @@ def create_test_video(output: Path) -> dict[str, Any]:
 
 def write_source_srt(output: Path) -> None:
     output.write_text(
-        "1\n00:00:10,000 --> 00:00:11,000\n开头对白\n先说第一句。\n\n"
-        "2\n00:01:00,000 --> 00:01:01,000\n中间对白\n保留中文换行。\n\n"
-        "3\n00:01:50,000 --> 00:01:51,000\n结尾对白\n再说最后一句。\n",
+        "1\n00:00:01,000 --> 00:00:02,000\n开头对白\n先说第一句。\n\n"
+        "2\n00:00:06,123 --> 00:00:07,123\n中间对白\n保留中文换行。\n\n"
+        "3\n00:00:11,000 --> 00:00:12,000\n结尾对白\n再说最后一句。\n",
         encoding="utf-8",
     )
 
@@ -208,8 +208,8 @@ def assert_expected_srt(path: Path) -> None:
     require(len(actual) == len(EXPECTED_CUES), f"{path} 字幕条数不符：{actual}")
     for actual_cue, expected_cue in zip(actual, EXPECTED_CUES, strict=True):
         require(
-            abs(actual_cue[0] - expected_cue[0]) < 0.001
-            and abs(actual_cue[1] - expected_cue[1]) < 0.001
+            round(actual_cue[0] * 1000) == round(expected_cue[0] * 1000)
+            and round(actual_cue[1] * 1000) == round(expected_cue[1] * 1000)
             and actual_cue[2] == expected_cue[2],
             f"{path} 字幕时间或文本不符，预期={EXPECTED_CUES}，实际={actual}",
         )
@@ -250,8 +250,8 @@ def retime_command(
 def check_cli(source_srt: Path, output_srt: Path, work_dir: Path) -> dict[str, Any]:
     files_before_preview = {path.name for path in work_dir.iterdir()}
     preview = run(retime_command(source_srt, None, preview_only=True))
-    require("锚点 A（原字幕 → 视频）：10.000 秒 → 12.000 秒" in preview.stdout, "CLI 预览未显示锚点 A")
-    require("锚点 B（原字幕 → 视频）：110.000 秒 → 122.000 秒" in preview.stdout, "CLI 预览未显示锚点 B")
+    require("锚点 A（原字幕 → 视频）：1.000 秒 → 2.000 秒" in preview.stdout, "CLI 预览未显示锚点 A")
+    require("锚点 B（原字幕 → 视频）：11.000 秒 → 13.000 秒" in preview.stdout, "CLI 预览未显示锚点 B")
     require("仅预览，未写入输出文件。" in preview.stdout, "CLI 未确认预览模式未写入文件")
     require(
         {path.name for path in work_dir.iterdir()} == files_before_preview,
@@ -266,10 +266,10 @@ def check_cli(source_srt: Path, output_srt: Path, work_dir: Path) -> dict[str, A
     assert_expected_srt(output_srt)
     rejected: dict[str, str] = {}
     for name, source_anchors, target_anchors in (
-        ("duplicate_source", (10.0, 10.0), TARGET_ANCHORS),
-        ("reversed_source", (110.0, 10.0), TARGET_ANCHORS),
-        ("duplicate_target", SOURCE_ANCHORS, (12.0, 12.0)),
-        ("reversed_target", SOURCE_ANCHORS, (122.0, 12.0)),
+        ("duplicate_source", (1.0, 1.0), TARGET_ANCHORS),
+        ("reversed_source", (11.0, 1.0), TARGET_ANCHORS),
+        ("duplicate_target", SOURCE_ANCHORS, (2.0, 2.0)),
+        ("reversed_target", SOURCE_ANCHORS, (13.0, 2.0)),
     ):
         invalid_output = work_dir / f"{name}.srt"
         invalid_result = run(
@@ -280,6 +280,32 @@ def check_cli(source_srt: Path, output_srt: Path, work_dir: Path) -> dict[str, A
         require("时间递增" in invalid_result.stderr, f"CLI 缺少中文提示：{invalid_result.stderr}")
         require(not invalid_output.exists(), f"CLI 为无效输入生成了输出：{invalid_output}")
         rejected[name] = invalid_result.stderr.strip()
+
+    negative_source = work_dir / "negative-mapped-start.srt"
+    negative_source_bytes = (
+        "1\n00:00:00,000 --> 00:00:00,500\n负起点字幕不能裁切。\n"
+    ).encode("utf-8")
+    negative_source.write_bytes(negative_source_bytes)
+    negative_output = work_dir / "negative-mapped-start-output.srt"
+    negative_result = run(
+        retime_command(
+            negative_source,
+            negative_output,
+            source_anchors=(2.0, 12.0),
+            target_anchors=(0.0, 10.0),
+        ),
+        check=False,
+    )
+    require(negative_result.returncode != 0, "CLI 未拒绝校正后出现负起点的字幕")
+    require(
+        "第 1 条字幕校正后开始时间不能小于 0" in negative_result.stderr,
+        f"CLI 缺少负起点中文提示：{negative_result.stderr}",
+    )
+    require(not negative_result.stdout.strip(), "负起点 CLI 校正意外产生标准输出")
+    require("Traceback" not in negative_result.stderr, "负起点 CLI 校正显示了 Python 回溯")
+    require(negative_source.read_bytes() == negative_source_bytes, "负起点 CLI 校正修改了源字幕")
+    require(not negative_output.exists(), "CLI 为负起点字幕生成了输出")
+    rejected["negative_mapped_start"] = negative_result.stderr.strip()
     return {
         "preview_stdout": preview.stdout.strip(),
         "srt": str(output_srt),
@@ -408,8 +434,8 @@ def check_web(video: Path, source_srt: Path, work_dir: Path, evidence: Path) -> 
                             row.locator("textarea").input_value(),
                         )
                         require(
-                            abs(actual_cue[0] - expected_cue[0]) < 0.001
-                            and abs(actual_cue[1] - expected_cue[1]) < 0.001
+                            round(actual_cue[0] * 1000) == round(expected_cue[0] * 1000)
+                            and round(actual_cue[1] * 1000) == round(expected_cue[1] * 1000)
                             and actual_cue[2] == expected_cue[2],
                             f"网页字幕时间或多行文本不符：预期={expected_cue}，实际={actual_cue}",
                         )
@@ -432,17 +458,24 @@ def check_web(video: Path, source_srt: Path, work_dir: Path, evidence: Path) -> 
                     "&& document.querySelectorAll('#retimeComparison tbody tr').length === 3"
                 )
                 comparison_text = comparison.inner_text()
-                for expected in ("12.00–13.10", "67.00–68.10", "122.00–123.10"):
+                for expected in ("2.00–3.10", "7.64–8.74", "13.00–14.10"):
                     require(expected in comparison_text, f"网页双锚点预览缺少 {expected}：{comparison_text}")
-                for row, original_cue, expected_cue in zip(
-                    comparison.locator("tbody tr").all(), original_cues, EXPECTED_CUES, strict=True
+                expected_comparison = [
+                    ("1.00–2.00 秒", "2.00–3.10 秒"),
+                    ("6.12–7.12 秒", "7.64–8.74 秒"),
+                    ("11.00–12.00 秒", "13.00–14.10 秒"),
+                ]
+                for row, expected_cue, expected_times in zip(
+                    comparison.locator("tbody tr").all(),
+                    EXPECTED_CUES,
+                    expected_comparison,
+                    strict=True,
                 ):
                     cells = row.locator("td")
                     require(
                         cells.nth(1).inner_text()
-                        == f"{original_cue[0]:.2f}–{original_cue[1]:.2f} 秒"
-                        and cells.nth(2).inner_text()
-                        == f"{expected_cue[0]:.2f}–{expected_cue[1]:.2f} 秒"
+                        == expected_times[0]
+                        and cells.nth(2).inner_text() == expected_times[1]
                         and cells.nth(3).text_content() == expected_cue[2],
                         "网页校正对照表未完整保留源时间、目标时间和中文多行文本",
                     )
@@ -450,7 +483,7 @@ def check_web(video: Path, source_srt: Path, work_dir: Path, evidence: Path) -> 
                 require(page.locator("#exportSrt").is_disabled(), "未确认校正预览前仍可导出")
                 assert_editor_cues(original_cues)
                 page.locator("#video").evaluate(
-                    "(video, position) => { video.pause(); video.currentTime = position; }", 67.05
+                    "(video, position) => { video.pause(); video.currentTime = position; }", 7.65
                 )
                 page.wait_for_function(
                     "(text) => document.querySelector('#captionPreview').textContent === text",

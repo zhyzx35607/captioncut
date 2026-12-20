@@ -740,6 +740,7 @@
           <div id="retimeSummary" class="retime-summary" hidden aria-label="双点命中与全轨时长变化"></div>
           <div id="retimeComparison" class="retime-comparison" hidden aria-label="双点校正前后对照"></div>
           <div class="retime-actions">
+            <button id="retimeExport" type="button" disabled>下载校正后 SRT</button>
             <button id="retimeApply" class="primary" type="button" disabled>确认应用这条预览</button>
             <button id="retimeUndo" type="button" hidden>撤销校正并恢复原时间</button>
           </div>
@@ -849,6 +850,7 @@
     const retimeStatus = document.querySelector('#retimeStatus');
     const retimeSummary = document.querySelector('#retimeSummary');
     const retimeComparison = document.querySelector('#retimeComparison');
+    const retimeExportButton = document.querySelector('#retimeExport');
     const retimeApplyButton = document.querySelector('#retimeApply');
     const retimeUndoButton = document.querySelector('#retimeUndo');
     const montageExportButton = document.querySelector('#montageExport');
@@ -971,6 +973,7 @@
     let retimePreview = null;
     let retimeRequestToken = 0;
     let retimePending = false;
+    let retimeExportBusy = false;
     let retimeUndoSegments = null;
     let secondarySegments = [];
     let subtitlePairs = {};
@@ -3952,6 +3955,7 @@
       retimeStatus.textContent = message;
       retimeStatus.classList.remove('error');
       retimeApplyButton.disabled = true;
+      retimeExportButton.disabled = true;
       retimeUndoButton.hidden = true;
       updateExportControls();
     }
@@ -4008,6 +4012,7 @@
       retimeSummary.hidden = true;
       retimeStatus.classList.remove('error');
       retimeApplyButton.disabled = true;
+      retimeExportButton.disabled = true;
       retimeUndoButton.hidden = !retimeUndoSegments;
       updateExportControls();
       updatePreview();
@@ -4132,6 +4137,38 @@
       retimeTargetB.value = video.currentTime.toFixed(2);
       updateRetimingPreview();
     });
+    retimeExportButton.addEventListener('click', async () => {
+      const preview = retimePreview;
+      if (!preview || retimePending || retimeExportBusy) return;
+      if (preview.sourceSnapshot !== JSON.stringify(segments)) {
+        updateRetimingPreview();
+        return;
+      }
+      retimeExportBusy = true;
+      updateExportControls();
+      try {
+        const result = await request('/api/subtitles/export', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            video: videoName,
+            segments: preview.segments,
+            offset: 0,
+            start: null,
+            end: null,
+            format: 'srt'
+          })
+        });
+        download(result.url, result.name);
+        retimeStatus.textContent = `校正后 SRT 已下载：${result.name}；原字幕尚未应用修改。`;
+        retimeStatus.classList.remove('error');
+      } catch (error) {
+        retimeStatus.textContent = `校正后 SRT 导出失败：${error.message} 原字幕保持不变。`;
+        retimeStatus.classList.add('error');
+      } finally {
+        retimeExportBusy = false;
+        updateExportControls();
+      }
+    });
     retimeApplyButton.addEventListener('click', () => {
       if (!retimePreview) return;
       if (retimePreview.sourceSnapshot !== JSON.stringify(segments)) {
@@ -4230,6 +4267,7 @@
       renderOffsetComparison(sourceCues, cueState);
       const previewPending = Boolean(retimePreview) || retimePending;
       const bilingualBlocked = bilingualExportBlocked();
+      retimeExportButton.disabled = !videoName || !retimePreview || retimePending || retimeExportBusy;
       exportSrtButton.disabled = !videoName || !hasSubtitles || previewPending || bilingualBlocked;
       replaceExportButton.disabled = exportSrtButton.disabled;
       exportVideoButton.disabled = !videoName || videoExportBusy || previewPending || bilingualBlocked || (sourceHasSubtitles && !hasSubtitles);

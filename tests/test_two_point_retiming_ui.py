@@ -30,7 +30,9 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
         capture_output=True,
         text=True,
     )
-    source_cues = read_srt(tmp_path / "人为漂移字幕.srt")
+    source_srt = tmp_path / "人为漂移字幕.srt"
+    original_source_srt = source_srt.read_bytes()
+    source_cues = read_srt(source_srt)
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -66,7 +68,7 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                 page.goto(base, wait_until="domcontentloaded")
                 page.locator("#videoFile").set_input_files(str(tmp_path / "原创夜航短片.mp4"))
                 page.wait_for_function("() => document.querySelector('#video').readyState >= 2")
-                page.locator("#subtitleFile").set_input_files(str(tmp_path / "人为漂移字幕.srt"))
+                page.locator("#subtitleFile").set_input_files(str(source_srt))
                 page.wait_for_function("() => document.querySelectorAll('#segments .segment').length === 7")
 
                 for selector, dialogue in (
@@ -104,12 +106,27 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                 assert "全轨范围：0.500–17.000 秒 → 1.200–21.000 秒；整体时长：16.500 秒 → 19.800 秒。" in summary_text
                 assert editor_cues() == [(cue.start, cue.end, cue.text) for cue in source_cues]
                 assert page.locator("#retimeApply").is_enabled()
+                assert page.locator("#retimeExport").is_enabled()
                 assert page.locator("#exportSrt").is_disabled()
                 assert page.locator("#exportVideo").is_disabled()
+
+                with page.expect_download() as calibrated_download:
+                    page.locator("#retimeExport").click()
+                calibrated_srt = tmp_path / "预览校正字幕.srt"
+                calibrated_download.value.save_as(calibrated_srt)
+                calibrated_cues = read_srt(calibrated_srt)
+                assert calibrated_cues[1].start == 3
+                assert calibrated_cues[3].start == 9
+                assert calibrated_cues[5].start == 15
+                assert calibrated_cues[6].start == 19.8
+                assert "原字幕尚未应用修改" in page.locator("#retimeStatus").inner_text()
+                assert editor_cues() == [(cue.start, cue.end, cue.text) for cue in source_cues]
+                assert source_srt.read_bytes() == original_source_srt
 
                 page.locator("#retimeTargetB").fill("3")
                 assert "时间递增" in page.locator("#retimeStatus").inner_text()
                 assert page.locator("#retimeApply").is_disabled()
+                assert page.locator("#retimeExport").is_disabled()
                 assert page.locator("#retimeComparison").is_hidden()
 
                 page.locator("#retimeTargetB").fill("15")
@@ -125,7 +142,9 @@ def test_two_point_retiming_preview_apply_export_and_undo_in_editor(tmp_path: Pa
                 assert page.locator("#retimeComparison").is_hidden()
                 assert summary.is_hidden()
                 assert page.locator("#retimeApply").is_disabled()
+                assert page.locator("#retimeExport").is_disabled()
                 assert editor_cues() == [(cue.start, cue.end, cue.text) for cue in source_cues]
+                assert source_srt.read_bytes() == original_source_srt
 
                 page.locator("#retimeTargetA").fill("3")
                 page.wait_for_function(
