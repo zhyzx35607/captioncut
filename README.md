@@ -126,6 +126,32 @@ python -m pip install .
 
 之后运行 `captioncut` 命令前，先激活上述虚拟环境。请记录安装时 `TMPDIR` 的实际路径；重新打开终端时，先将 `TMPDIR` 设为同一路径，重新执行上方对应系统的 `PIP_CACHE_DIR` 和 `PYTHONPYCACHEPREFIX` 设置行，再在 Linux 或 macOS 运行 `source "$TMPDIR/captioncut-venv/bin/activate"`，Windows PowerShell 运行 `& (Join-Path $env:TMPDIR "captioncut-venv\Scripts\Activate.ps1")`。临时目录被清理后需重新安装。
 
+### 从已安装 CLI 烧录并验证视频
+
+激活安装环境后，给正式 CLI 传入实际视频、SRT 或 VTT 字幕和明确的输出路径。导出位置由 `--output` 决定，不依赖 CaptionCut 源码目录或默认工作区：
+
+```bash
+captioncut burn "$TMPDIR/source.mp4" \
+  --subtitles "$TMPDIR/captions.srt" \
+  --style-preset classic \
+  --output "$TMPDIR/captioncut-burned.mp4"
+ffprobe -v error \
+  -show_entries stream=codec_type,codec_name,width,height \
+  -show_entries format=duration -of json \
+  "$TMPDIR/captioncut-burned.mp4"
+ffmpeg -v error -xerror -i "$TMPDIR/captioncut-burned.mp4" -f null -
+```
+
+`burn` 会将字幕直接烧录进视频画面，因此 ffprobe 应报告视频流，但不应报告独立字幕流。首次安装或排查“命令找不到”时，可从仓库根目录运行以下真实安装验收：
+
+```bash
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+python scripts/smoke_captioncut_installed_export_recovery.py
+```
+
+该脚本需要 `uv`、`ffmpeg` 和 `ffprobe`。它在 `TMPDIR` 中构建 wheel、创建隔离虚拟环境并安装 wheel，清除 `PYTHONPATH` 后从源码目录外调用安装环境里的 `captioncut burn`；随后检查视频流、画幅、时长、无软字幕流、完整解码，并比较字幕出现与结束时段的抽帧结果。若构建阶段提示无法下载 `hatchling`，先检查 PyPI 网络连通性；若 FFmpeg 报字体缺失或中文字幕不可见，在 Ubuntu 或 Debian 安装 `fonts-noto-cjk` 后重跑。`apt-get update` 失败时应先处理系统软件源或网络错误，不要据退出码推断为 CaptionCut 导出故障。
+
 ## SRT 与 WebVTT 格式转换
 
 安装 CaptionCut 后，可用同一个命令双向转换。输入和输出格式根据文件扩展名识别，支持 `.srt` 与 `.vtt`；输出文件需使用另一种格式，并且不能覆盖输入文件。转换保留字幕时间和文本，包括多行文本；WebVTT 的 cue 标识、显示设置和 NOTE、STYLE、REGION 元数据不会写入转换结果。
