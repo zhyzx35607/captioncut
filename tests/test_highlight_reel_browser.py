@@ -14,10 +14,42 @@ from pathlib import Path
 import pytest
 
 from captioncut.subtitles import read_srt
-from captioncut.video.render import ffprobe_duration
+from captioncut.video.render import ffprobe_duration, render_video
 
 ROOT = Path(__file__).resolve().parents[1]
 VIDEO = ROOT / "tests" / "fixtures" / "sample.mp4"
+
+
+def _green_subtitle_pixels(video: Path, second: float) -> int:
+    result = subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-ss",
+            str(second),
+            "-i",
+            str(video),
+            "-vf",
+            "crop=iw:ih/3:0:ih*2/3",
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return sum(
+        green > 140 and green > red * 1.5 and green > blue * 1.5
+        for red, green, blue in zip(
+            result.stdout[0::3], result.stdout[1::3], result.stdout[2::3], strict=True
+        )
+    )
 
 
 def test_browser_exports_selected_highlights_and_keeps_subtitle_burn_in(tmp_path: Path) -> None:
@@ -135,12 +167,27 @@ def test_browser_exports_selected_highlights_and_keeps_subtitle_burn_in(tmp_path
                 assert [cue.end for cue in cues] == pytest.approx([0.8, 1.6])
 
                 # The existing full-video subtitle burn-in action remains usable.
+                page.locator("#styleColor").evaluate(
+                    "input => { input.value = '#00ff00'; input.dispatchEvent(new Event('input', {bubbles: true})); }"
+                )
                 with page.expect_download(timeout=60000) as burn_in_download:
                     page.locator("#exportVideo").click()
                 burn_in_video = tmp_path / burn_in_download.value.suggested_filename
                 burn_in_download.value.save_as(burn_in_video)
                 expect(page.locator("#status")).to_contain_text("带字幕视频已导出")
                 assert ffprobe_duration(burn_in_video) == pytest.approx(3.0, abs=0.12)
+
+                no_cue_video = tmp_path / "without-subtitles.mp4"
+                render_video(
+                    VIDEO,
+                    [],
+                    no_cue_video,
+                    style=page.evaluate("() => window.captionCutCropState.style"),
+                )
+                plain_green_pixels = _green_subtitle_pixels(no_cue_video, 0.75)
+                burned_green_pixels = _green_subtitle_pixels(burn_in_video, 0.75)
+                assert plain_green_pixels < 20
+                assert burned_green_pixels > plain_green_pixels + 100
             finally:
                 browser.close()
     finally:

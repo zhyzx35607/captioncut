@@ -106,6 +106,8 @@ jobs:
           uv run python scripts/smoke_subtitle_keyword_seek.py
       - name: 实跑 WebVTT 网页导入、预览与 FFmpeg 回读
         run: uv run python scripts/smoke_webvtt_export.py
+      - name: 实跑浏览器字幕烧录下载与成片回读
+        run: uv run python scripts/smoke_burned_subtitle_export.py
       - name: 运行双锚点校正回归与 SRT/VTT 网页下载实跑
         run: |
           uv run pytest -q tests/test_two_point_retiming.py tests/test_two_point_retiming_cli.py tests/test_two_point_retiming_sample.py tests/test_two_point_retiming_ui.py

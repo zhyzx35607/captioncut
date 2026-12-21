@@ -1217,9 +1217,12 @@ uv run ruff check .
 uv run pytest -q
 uv run pytest -q tests/test_burn_subtitles_cli.py
 uv run python scripts/smoke_burn_subtitles.py
+uv run python scripts/smoke_burned_subtitle_export.py
 uv run python scripts/smoke_two_anchor_sync.py
 bash scripts/smoke_ci_export_recovery.sh
 ```
+
+`smoke_burned_subtitle_export.py` 会启动本地网页服务和 Playwright Chromium，导入生成的短视频与 SRT，通过网页按钮下载字幕成片，再用 FFprobe/FFmpeg 检查视频流、时长、完整解码和 cue 期间的可见字幕像素，并确认输入未改变。脚本不会安装浏览器；请先按上文安装匹配的 Playwright Chromium。每次运行的源视频、SRT、下载视频、浏览器截图、服务/浏览器日志和 `summary.json` 都保留在 `$TMPDIR/captioncut-burned-browser-*` 下，失败时也会保留诊断证据。
 
 `smoke_ci_export_recovery.sh` 可单独用于冷启动检查隔离环境中的真实字幕视频导出：它要求先设置可写的 `TMPDIR`，并要求 `uv`、`ffmpeg`、`ffprobe` 和 `python` 都能从 `PATH` 找到。脚本会在临时目录创建独立虚拟环境，生成样片、导出并验证 SRT 与视频流、完整解码视频，然后清理本次工作目录；若失败，先检查上述命令是否可用，以及临时目录是否可写且有足够空间。此脚本不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
 
