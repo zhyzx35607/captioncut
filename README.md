@@ -1290,7 +1290,7 @@ uv run python scripts/smoke_two_anchor_sync.py
 bash scripts/smoke_ci_export_recovery.sh
 ```
 
-`smoke_ci_export_recovery.sh` 可单独用于冷启动检查隔离环境中的真实字幕视频导出：它要求先设置可写的 `TMPDIR`，并要求 `uv`、`ffmpeg`、`ffprobe` 和 `python` 都能从 `PATH` 找到。脚本会在临时目录创建独立虚拟环境，生成样片、导出并验证 SRT 与视频流、完整解码视频，然后清理本次工作目录；若失败，先检查上述命令是否可用，以及临时目录是否可写且有足够空间。此脚本不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
+`smoke_ci_export_recovery.sh` 可单独检查独立安装 wheel 后的真实字幕视频导出：它要求先设置位于仓库外的可写 `TMPDIR`，并要求 `uv`、`ffmpeg`、`ffprobe` 和 `python` 都能从 `PATH` 找到。脚本会在临时目录构建并安装 wheel，从仓库外的工作目录调用正式 CLI，再生成样片、核对导出 SRT 的正文与时间轴、检查视频流并完整解码视频。完整命令、stdout、stderr、退出码和产物核验结果会保留在输出的证据目录及 `report.json` 中；若失败，可按报告定位首个失败命令。也可直接运行 `python scripts/smoke_captioncut_install_export_recovery.py`。此脚本不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
 
 只需验证字幕时间平移时，可运行：
 
