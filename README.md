@@ -59,6 +59,7 @@ captioncut preview "$TMPDIR/captioncut-highlight-reel.mp4" \
 - 按指定字符数拆分 SRT 中过长的字幕行，保留原时间码和文本；命令行为 `subtitle-wrap`。
 - 按指定顺序合并多份 SRT，可逐段调整时间并预览、导出合并结果。
 - 按时间区间截取 SRT，将跨界字幕裁切并从片段起点重新计时；命令行为 `subtitle-excerpt`，网页入口为“按片段截取字幕”，无需视频。
+- 用 `dialogue-clip` 搜索台词，选择一条命中并保留前后画面，导出 MP4 和 SRT。
 - 按连续字幕的起止序号裁剪视频，导出 MP4 和相对片段起点重新计时的 SRT；可使用网页或命令行 `subtitle-range-clip`。
 - 按字幕选择、裁剪、合并或拆分片段，并导出对应 SRT。
 - 调整字幕字体、位置和样式，处理竖屏构图、音频及固定区域打码。
@@ -784,22 +785,33 @@ captioncut subtitle-search examples/chapters.srt "章"
 
 结果按起始时间稳定排序；起始时间相同时保持字幕文件中的原顺序。每条结果显示字幕序号、起止秒数和文本；没有命中时会显示简体中文提示。该命令只读取字幕，不改写输入文件。
 
-找到目标台词后，如需连同上下文截成视频片段，记下它所在的连续字幕范围，并继续使用下一节介绍的“按连续字幕范围导出视频片段”流程；网页和命令行都沿用现有范围选择与导出功能。
+### 按关键词导出台词片段
 
-例如，搜索“章”后点击第 4 条“第2章：把故事剪成片段”，可在网页现有的连续字幕范围控件中选择第 3–4 条并导出。若使用命令行对同一组仓库样例完成查询和截取，可将产物放在临时目录：
+`dialogue-clip` 读取视频和 SRT 或 WebVTT 字幕，按关键词搜索并导出一条命中所在的片段。`--before` 和 `--after` 指定台词前后各保留多少秒，默认均为 0，片段范围会裁切到视频边界。导出同时生成烧录字幕的 MP4 和按片段起点重新计时的 SRT。导出需要 `ffmpeg` 和 `ffprobe`，烧录中文字幕需要系统安装中文字库。安装方式见[系统要求与安装](#系统要求与安装)。
+
+在仓库根目录运行以下命令，生成样片并导出第二个“灯塔”命中。
 
 ```bash
-export TMPDIR="${TMPDIR:-/tmp}"
-mkdir -p "$TMPDIR"
-OUTPUT_DIR="$(mktemp -d "$TMPDIR/captioncut-keyword-seek-XXXXXX")"
-captioncut subtitle-search examples/chapters.srt "章"
-captioncut subtitle-range-clip examples/subtitle_chapters/original.mp4 \
-  -s examples/chapters.srt --range 3:4 \
-  -o "$OUTPUT_DIR/chapter-context.mp4" \
-  --subtitle-output "$OUTPUT_DIR/chapter-context.srt"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/captioncut-dialogue-search-XXXXXX")"
+
+python3 examples/dialogue_search/generate_sample.py \
+  --output "$WORK_DIR/dialogue.mp4"
+
+captioncut subtitle-search examples/dialogue_search/sample.srt "灯塔"
+
+captioncut dialogue-clip "$WORK_DIR/dialogue.mp4" \
+  -s examples/dialogue_search/sample.srt \
+  "灯塔" \
+  --match 2 \
+  --before 0.25 \
+  --after 0.25 \
+  -o "$WORK_DIR/dialogue-clip.mp4" \
+  --subtitle-output "$WORK_DIR/dialogue-clip.srt"
 ```
 
-这里的 `3:4` 表示包含第 3、4 条字幕，保留两句之间的画面间隔；网页导出也沿用相同的连续范围截取能力。
+`--match` 是按起始时间稳定排序后的匹配项序号，从 1 开始。示例中的第 2 个匹配项是原字幕第 3 条，源时间为 3.75–5.25 秒。前后各保留 0.25 秒后，导出视频取自源视频的 3.50–5.50 秒，SRT 中的台词时间为 `00:00:00,250 --> 00:00:01,750`。省略 `--match` 时，命令会列出匹配项并提示输入序号。省略 `--subtitle-output` 时，SRT 会与 MP4 同目录且使用相同的文件名主体。两个输出路径都需指向新文件。
+
+网页中可勾选搜索结果，点击“将勾选字幕设为片段”，再调整起止时间、试听并导出。PowerShell 命令、导出结果检查和完整网页步骤见[台词搜索示例](examples/dialogue_search/README.md)。
 
 ## 按连续字幕范围导出视频片段
 
@@ -825,6 +837,17 @@ cat "$RANGE_DIR/subtitle-range-2-3.srt"
 样例第 2 条字幕从 2.5 秒开始，第 3 条在 7.5 秒结束，因此预期源时间范围为 2.5–7.5 秒，导出视频约 5 秒。新 SRT 应有两条：第一条为 `00:00:00,000 --> 00:00:02,500`，第二条为 `00:00:02,500 --> 00:00:05,000`。命令会显示所选序号、实际源时间范围和两个输出路径。
 
 `--subtitle-output` 也可写为 `--srt-output`。输出视频使用 `.mp4`，字幕使用 `.srt`；输出不能覆盖输入文件或任何已有文件，再次运行时请更换输出路径。起止序号必须满足 `1 ≤ START ≤ END ≤ 字幕条数`；如只需一条，可使用 `--range 2:2`。完整参数见 `captioncut subtitle-range-clip --help`。
+
+在前面的章节样例中，搜索“章”后选中字幕第 4 条“第2章：把故事剪成片段”，可将第 3–4 条字幕一起截出，保留两句之间的画面。网页中可填写起止字幕序号 `3` 和 `4`。在命令行中可按同一组序号导出到临时目录。
+
+```bash
+OUTPUT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/captioncut-keyword-seek-XXXXXX")"
+captioncut subtitle-search examples/chapters.srt "章"
+captioncut subtitle-range-clip examples/subtitle_chapters/original.mp4 \
+  -s examples/chapters.srt --range 3:4 \
+  -o "$OUTPUT_DIR/chapter-context.mp4" \
+  --subtitle-output "$OUTPUT_DIR/chapter-context.srt"
+```
 
 ### 网页选择与导出
 
