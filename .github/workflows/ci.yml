@@ -269,7 +269,7 @@ jobs:
       - name: 实跑时间重叠双语配对 CLI 与网页下载
         run: uv run python scripts/smoke_bilingual_subtitles.py
       - name: 实跑字幕格式转换
-        run: uv run python scripts/smoke_subtitle_format_convert.py
+        run: uv run python scripts/smoke_captioncut_subtitle_format_export.py
       - name: 实跑 SRT 按条数拆分
         run: uv run python scripts/smoke_srt_split.py
       - name: 实跑 SRT 分段合并
