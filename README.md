@@ -37,6 +37,19 @@ captioncut highlight-reel "$TMPDIR/captioncut-highlight-reel.mp4" \
   --srt-output "$TMPDIR/captioncut-highlight-reel-highlights.srt"
 ```
 
+也可用正式 CLI `preview` 命令截取原视频第 1 至第 4 秒，生成 3 秒烧录字幕预览，输出到 `$TMPDIR/captioncut-preview.mp4`：
+
+```bash
+captioncut preview "$TMPDIR/captioncut-highlight-reel.mp4" \
+  --subtitles examples/highlight_reel/sample.srt \
+  --start 1 --duration 3 \
+  --output "$TMPDIR/captioncut-preview.mp4"
+```
+
+`--start` 是原视频中的起点，`--duration` 是预览时长，单位均为秒；字幕会同步裁切并从片段起点重新计时。命令成功后会打印预览输出位置，原视频与字幕文件保持不变。
+
+视频预览需要 `ffmpeg` 和 `ffprobe`；烧录中文字幕还需要系统安装中文字库。Python 和 CaptionCut 的安装方式见[系统要求与安装](#系统要求与安装)。可运行 `python scripts/smoke_captioncut_burned_preview.py`，通过随仓样例验证指定区间的字幕时机、视频解码与输入文件保护。
+
 ## 主要功能
 
 - 在本地网页中导入 SRT 或 WebVTT，编辑字幕、搜索台词、校准字幕时间，并选择格式导出字幕。
