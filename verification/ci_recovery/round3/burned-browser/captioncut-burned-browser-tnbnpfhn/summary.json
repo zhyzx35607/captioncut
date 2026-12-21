@@ -1,0 +1,256 @@
+{
+  "status": "passed",
+  "evidence_directory": "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn",
+  "checks": {
+    "generated_source_valid": true,
+    "source_frame_has_no_bright_subtitles": true,
+    "server_started": true,
+    "ui_imported_source_and_subtitles": true,
+    "ui_export_downloaded_video": true,
+    "download_nonempty": true,
+    "download_has_video_stream_and_expected_duration": true,
+    "download_fully_decodes": true,
+    "visible_subtitle_pixels_during_cue": true,
+    "subtitle_pixel_counts": {
+      "source": 0,
+      "download": 3358,
+      "cue_text": "中文字幕烧录验收：下载成片",
+      "cue_interval_seconds": [
+        0.75,
+        2.25
+      ],
+      "sample_second": 1.5
+    },
+    "downloaded_chinese_caption_frame_saved": true,
+    "source_comparison_frame_saved": true,
+    "subtitle_text_absent_from_source_frame": true,
+    "subtitle_text_visible_in_download_frame": true,
+    "caption_ocr": {
+      "language": "chi_sim+eng",
+      "source_frame_text": "",
+      "download_frame_text": "中文字幕烧录验收: 下载成片"
+    },
+    "caption_assertion": {
+      "text": "中文字幕烧录验收：下载成片",
+      "interval_seconds": [
+        0.75,
+        2.25
+      ],
+      "sample_second": 1.5,
+      "source_bright_pixels_below": 20,
+      "download_bright_pixels_above": 20,
+      "source_bright_pixels": 0,
+      "download_bright_pixels": 3358
+    },
+    "server_ffmpeg_transcode_succeeded": true,
+    "source_video_unchanged": true,
+    "source_subtitles_unchanged": true,
+    "browser_screenshot_saved": true
+  },
+  "commands": [
+    {
+      "command": [
+        "tesseract",
+        "--list-langs"
+      ],
+      "returncode": 0,
+      "stdout": "List of available languages in \"/usr/share/tesseract-ocr/5/tessdata/\" (3):\nchi_sim\neng\nosd",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0x263746:s=640x360:r=24:d=3",
+        "-an",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/source.mp4"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type,width,height:format=duration",
+        "-of",
+        "json",
+        "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/source.mp4"
+      ],
+      "returncode": 0,
+      "stdout": "{\n    \"programs\": [\n\n    ],\n    \"streams\": [\n        {\n            \"codec_type\": \"video\",\n            \"width\": 640,\n            \"height\": 360\n        }\n    ],\n    \"format\": {\n        \"duration\": \"3.000000\"\n    }\n}",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type,width,height:format=duration",
+        "-of",
+        "json",
+        "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/browser-export.mp4"
+      ],
+      "returncode": 0,
+      "stdout": "{\n    \"programs\": [\n\n    ],\n    \"streams\": [\n        {\n            \"codec_type\": \"video\",\n            \"width\": 640,\n            \"height\": 360\n        }\n    ],\n    \"format\": {\n        \"duration\": \"3.000000\"\n    }\n}",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-xerror",
+        "-i",
+        "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/browser-export.mp4",
+        "-f",
+        "null",
+        "-"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        "1.500",
+        "-i",
+        "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/browser-export.mp4",
+        "-frames:v",
+        "1",
+        "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/downloaded-frame-1.500s.png"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        "1.500",
+        "-i",
+        "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/source.mp4",
+        "-frames:v",
+        "1",
+        "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/source-frame-1.500s.png"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "tesseract",
+        "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/source-frame-1.500s.png",
+        "stdout",
+        "-l",
+        "chi_sim+eng",
+        "--psm",
+        "6"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "tesseract",
+        "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/downloaded-frame-1.500s.png",
+        "stdout",
+        "-l",
+        "chi_sim+eng",
+        "--psm",
+        "6"
+      ],
+      "returncode": 0,
+      "stdout": "中文字幕烧录验收: 下载成片",
+      "stderr": ""
+    }
+  ],
+  "browser_events_path": "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/browser-events.json",
+  "server_log_path": "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/server.log",
+  "screenshot_path": "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/browser.png",
+  "source_frame_path": "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/source-frame-1.500s.png",
+  "sampled_frame_path": "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/downloaded-frame-1.500s.png",
+  "transcode_log_path": "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/ffmpeg-transcode.jsonl",
+  "inputs": {
+    "video": {
+      "path": "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/source.mp4",
+      "sha256_before": "814634479df7d8fc73fef8e021fab24661ad53e39d4c7023cf2de330054d8964",
+      "sha256_after": "814634479df7d8fc73fef8e021fab24661ad53e39d4c7023cf2de330054d8964"
+    },
+    "subtitles": {
+      "path": "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/captions.srt",
+      "sha256_before": "a54ebfba9dfcd0f5bdcfe8860bdab302a362c921385b9e95e1211a69ed17ba9d",
+      "sha256_after": "a54ebfba9dfcd0f5bdcfe8860bdab302a362c921385b9e95e1211a69ed17ba9d"
+    }
+  },
+  "transcode_count": 1,
+  "output": {
+    "path": "/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/browser-export.mp4",
+    "bytes": 11053,
+    "probe": {
+      "metadata": {
+        "programs": [],
+        "streams": [
+          {
+            "codec_type": "video",
+            "width": 640,
+            "height": 360
+          }
+        ],
+        "format": {
+          "duration": "3.000000"
+        }
+      },
+      "duration": 3.0
+    },
+    "sha256": "dbfb91b5039300684af20140fee143b9256c0006f869735f2b5c182c18223e86"
+  },
+  "source_probe": {
+    "metadata": {
+      "programs": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 640,
+          "height": 360
+        }
+      ],
+      "format": {
+        "duration": "3.000000"
+      }
+    },
+    "duration": 3.0
+  },
+  "server_returncode": -15
+}

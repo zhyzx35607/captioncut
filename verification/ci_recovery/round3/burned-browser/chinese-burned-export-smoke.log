@@ -1,0 +1,2 @@
+浏览器字幕烧录冒烟通过；诊断证据：/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn
+下载视频可完整解码，1.500 秒抽帧 OCR 识别到中文字幕，输入文件保持不变。 时长：3.000 秒。

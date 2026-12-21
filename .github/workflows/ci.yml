@@ -85,7 +85,7 @@ jobs:
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk tesseract-ocr tesseract-ocr-chi-sim
       - name: 创建干净环境并安装软件包
         run: uv sync --locked --group dev
       - name: 安装浏览器冒烟测试依赖

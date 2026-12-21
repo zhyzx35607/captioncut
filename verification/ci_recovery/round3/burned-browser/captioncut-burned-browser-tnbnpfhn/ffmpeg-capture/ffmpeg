@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+import json
+import subprocess
+import sys
+from pathlib import Path
+binary = '/usr/bin/ffmpeg'
+log_path = Path('/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/verification/ci_recovery/round3/burned-browser/captioncut-burned-browser-tnbnpfhn/ffmpeg-transcode.jsonl')
+command = [binary, *sys.argv[1:]]
+result = subprocess.run(command, capture_output=True)
+record = {
+    'command': command,
+    'returncode': result.returncode,
+    'stdout': result.stdout.decode(errors='replace'),
+    'stderr': result.stderr.decode(errors='replace'),
+}
+with log_path.open('a', encoding='utf-8') as log:
+    log.write(json.dumps(record, ensure_ascii=False) + '\n')
+sys.stdout.buffer.write(result.stdout)
+sys.stderr.buffer.write(result.stderr)
+raise SystemExit(result.returncode)

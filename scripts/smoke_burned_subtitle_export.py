@@ -23,7 +23,7 @@ FRAME_HEIGHT = 360
 VIDEO_DURATION = 3.0
 CUE_START = 0.75
 CUE_END = 2.25
-CUE_TEXT = "BURNED SUBTITLE BROWSER CHECK"
+CUE_TEXT = "中文字幕烧录验收：下载成片"
 
 
 def sha256(path: Path) -> str:
@@ -133,6 +133,46 @@ def decode_video(path: Path, commands: list[dict[str, Any]]) -> None:
         ["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "null", "-"],
         commands,
     )
+
+
+def install_ffmpeg_capture(evidence_dir: Path) -> tuple[Path, Path]:
+    ffmpeg_path = shutil.which("ffmpeg")
+    if ffmpeg_path is None:
+        raise RuntimeError("找不到 ffmpeg，无法捕获服务端转码命令")
+    wrapper_directory = evidence_dir / "ffmpeg-capture"
+    wrapper_directory.mkdir(parents=True, exist_ok=True)
+    log_path = evidence_dir / "ffmpeg-transcode.jsonl"
+    wrapper_path = wrapper_directory / "ffmpeg"
+    wrapper_path.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json\n"
+        "import subprocess\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        f"binary = {ffmpeg_path!r}\n"
+        f"log_path = Path({str(log_path)!r})\n"
+        "command = [binary, *sys.argv[1:]]\n"
+        "result = subprocess.run(command, capture_output=True)\n"
+        "record = {\n"
+        "    'command': command,\n"
+        "    'returncode': result.returncode,\n"
+        "    'stdout': result.stdout.decode(errors='replace'),\n"
+        "    'stderr': result.stderr.decode(errors='replace'),\n"
+        "}\n"
+        "with log_path.open('a', encoding='utf-8') as log:\n"
+        "    log.write(json.dumps(record, ensure_ascii=False) + '\\n')\n"
+        "sys.stdout.buffer.write(result.stdout)\n"
+        "sys.stderr.buffer.write(result.stderr)\n"
+        "raise SystemExit(result.returncode)\n",
+        encoding="utf-8",
+    )
+    wrapper_path.chmod(0o755)
+    log_path.touch()
+    return wrapper_directory, log_path
+
+
+def normalize_ocr_text(text: str) -> str:
+    return "".join(character for character in text if character.isalnum())
 
 
 def bright_pixel_count(path: Path, timestamp: float) -> int:
@@ -257,13 +297,28 @@ def run_smoke(evidence_dir: Path) -> dict[str, Any]:
     source_video = evidence_dir / "source.mp4"
     source_subtitles = evidence_dir / "captions.srt"
     downloaded_video = evidence_dir / "browser-export.mp4"
+    source_frame = evidence_dir / "source-frame-1.500s.png"
+    sampled_frame = evidence_dir / "downloaded-frame-1.500s.png"
+    transcode_log = evidence_dir / "ffmpeg-transcode.jsonl"
     screenshot = evidence_dir / "browser.png"
     summary["screenshot_path"] = str(screenshot)
+    summary["source_frame_path"] = str(source_frame)
+    summary["sampled_frame_path"] = str(sampled_frame)
+    summary["transcode_log_path"] = str(transcode_log)
 
     try:
-        missing = [binary for binary in ("ffmpeg", "ffprobe") if shutil.which(binary) is None]
+        missing = [
+            binary
+            for binary in ("ffmpeg", "ffprobe", "tesseract")
+            if shutil.which(binary) is None
+        ]
         if missing:
-            raise RuntimeError(f"找不到 {', '.join(missing)}，请安装 FFmpeg 并确保它们在 PATH 中。")
+            raise RuntimeError(
+                f"找不到 {', '.join(missing)}，请安装 FFmpeg 和 Tesseract 并确保它们在 PATH 中。"
+            )
+        languages = run_command(["tesseract", "--list-langs"], commands).stdout.splitlines()
+        if "chi_sim" not in languages:
+            raise RuntimeError("Tesseract 缺少 chi_sim 语言数据，无法验证实际中文字幕")
 
         create_test_video(source_video, commands)
         source_subtitles.write_text(
@@ -286,6 +341,10 @@ def run_smoke(evidence_dir: Path) -> dict[str, Any]:
         source_path = str(PROJECT_ROOT / "src")
         environment["PYTHONPATH"] = os.pathsep.join(
             path for path in (source_path, environment.get("PYTHONPATH")) if path
+        )
+        wrapper_directory, _ = install_ffmpeg_capture(evidence_dir)
+        environment["PATH"] = os.pathsep.join(
+            (str(wrapper_directory), environment.get("PATH", os.defpath))
         )
         server, base_url, server_log = start_server(evidence_dir, environment)
         wait_for_server(server, base_url)
@@ -372,6 +431,100 @@ def run_smoke(evidence_dir: Path) -> dict[str, Any]:
                         "下载视频抽样帧没有检测到亮色字幕像素："
                         f"源视频={source_bright_pixels}，下载视频={output_bright_pixels}"
                     )
+                run_command(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-ss",
+                        "1.500",
+                        "-i",
+                        str(downloaded_video),
+                        "-frames:v",
+                        "1",
+                        str(sampled_frame),
+                    ],
+                    commands,
+                )
+                run_command(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-ss",
+                        "1.500",
+                        "-i",
+                        str(source_video),
+                        "-frames:v",
+                        "1",
+                        str(source_frame),
+                    ],
+                    commands,
+                )
+                checks["downloaded_chinese_caption_frame_saved"] = sampled_frame.is_file()
+                checks["source_comparison_frame_saved"] = source_frame.is_file()
+                source_ocr = run_command(
+                    ["tesseract", str(source_frame), "stdout", "-l", "chi_sim+eng", "--psm", "6"],
+                    commands,
+                ).stdout
+                downloaded_ocr = run_command(
+                    [
+                        "tesseract",
+                        str(sampled_frame),
+                        "stdout",
+                        "-l",
+                        "chi_sim+eng",
+                        "--psm",
+                        "6",
+                    ],
+                    commands,
+                ).stdout
+                checks["subtitle_text_absent_from_source_frame"] = (
+                    normalize_ocr_text(CUE_TEXT) not in normalize_ocr_text(source_ocr)
+                )
+                checks["subtitle_text_visible_in_download_frame"] = (
+                    normalize_ocr_text(CUE_TEXT) in normalize_ocr_text(downloaded_ocr)
+                )
+                checks["caption_ocr"] = {
+                    "language": "chi_sim+eng",
+                    "source_frame_text": source_ocr.strip(),
+                    "download_frame_text": downloaded_ocr.strip(),
+                }
+                checks["caption_assertion"] = {
+                    "text": CUE_TEXT,
+                    "interval_seconds": [CUE_START, CUE_END],
+                    "sample_second": 1.5,
+                    "source_bright_pixels_below": 20,
+                    "download_bright_pixels_above": 20,
+                    "source_bright_pixels": source_bright_pixels,
+                    "download_bright_pixels": output_bright_pixels,
+                }
+                if not checks["downloaded_chinese_caption_frame_saved"] or not checks[
+                    "source_comparison_frame_saved"
+                ]:
+                    raise RuntimeError(f"未保存烧录前后对照抽帧：{sampled_frame}")
+                if not checks["subtitle_text_absent_from_source_frame"]:
+                    raise RuntimeError(f"源视频抽帧意外包含验收字幕：{source_ocr.strip()}")
+                if not checks["subtitle_text_visible_in_download_frame"]:
+                    raise RuntimeError(
+                        "下载视频抽帧未识别到实际中文字幕："
+                        f"预期={CUE_TEXT}，识别={downloaded_ocr.strip()}"
+                    )
+                transcode_records = [
+                    json.loads(line)
+                    for line in transcode_log.read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                checks["server_ffmpeg_transcode_succeeded"] = any(
+                    record["returncode"] == 0 for record in transcode_records
+                )
+                if not checks["server_ffmpeg_transcode_succeeded"]:
+                    raise RuntimeError(f"未捕获成功的服务端 FFmpeg 烧录命令：{transcode_log}")
+                summary["transcode_count"] = len(transcode_records)
 
                 checks["source_video_unchanged"] = sha256(source_video) == video_hash
                 checks["source_subtitles_unchanged"] = sha256(source_subtitles) == subtitle_hash
@@ -440,7 +593,7 @@ def main() -> int:
         return 1
     print(f"浏览器字幕烧录冒烟通过；诊断证据：{evidence_dir}")
     print(
-        "下载视频可完整解码，cue 期间检测到字幕像素，输入文件保持不变。"
+        "下载视频可完整解码，1.500 秒抽帧 OCR 识别到中文字幕，输入文件保持不变。"
         f" 时长：{summary['output']['probe']['duration']:.3f} 秒。"
     )
     return 0

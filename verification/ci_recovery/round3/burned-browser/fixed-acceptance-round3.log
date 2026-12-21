@@ -1,0 +1,4 @@
+$ UV_PROJECT_ENVIRONMENT=/tmp/captioncut-browser-ci/venv UV_NO_SYNC=1 PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright PYTHONPATH=/data/factory-workspaces/auto-20261220-captioncut-burned-browser-ci-root-fix/src uv run pytest -q -s tests/test_highlight_reel_browser.py
+.
+1 passed in 14.49s
+EXIT_CODE=0
