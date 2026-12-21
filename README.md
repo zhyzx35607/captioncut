@@ -156,10 +156,10 @@ Get-Content (Join-Path $convertDir "sample.vtt") -TotalCount 12
 Get-Content (Join-Path $convertDir "sample-round-trip.srt") -TotalCount 12
 ```
 
-转换后 SRT 的序号和空行格式可能会重新生成，因此应检查字幕条目、时间码和文本，不要用逐字节比较来验证往返结果。也可运行项目提供的转换冒烟脚本，验证中文、多行文本及毫秒时间轴在 SRT→VTT→SRT 后保持一致：
+转换后 SRT 的序号和空行格式可能会重新生成，因此应检查字幕条目、时间码和文本，不要用逐字节比较来验证往返结果。也可运行项目提供的端到端冒烟脚本，通过正式 CLI 转换仓库中的 SRT 样例，并检查 WebVTT 标头、字幕顺序、文本和时间码，以及回转后的 SRT 是否可再次读取：
 
 ```bash
-python scripts/smoke_subtitle_format_convert.py
+python scripts/smoke_captioncut_subtitle_format_export.py
 ```
 
 ## 按字幕条数拆分 SRT

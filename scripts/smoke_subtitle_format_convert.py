@@ -66,6 +66,8 @@ def read_cues(path: Path) -> list[tuple[int, int, str]]:
     if subtitle_format == "vtt":
         require(bool(blocks) and blocks[0].startswith("WEBVTT"), f"VTT 缺少 WEBVTT 标头：{path}")
         blocks = blocks[1:]
+    else:
+        require(not content.startswith("WEBVTT"), f"SRT 不应包含 WebVTT 标头：{path}")
 
     cues: list[tuple[int, int, str]] = []
     for block in blocks:
@@ -75,6 +77,11 @@ def read_cues(path: Path) -> list[tuple[int, int, str]]:
             None,
         )
         require(timing_index is not None, f"字幕条目缺少时间范围：{block!r}")
+        if subtitle_format == "srt":
+            require(
+                timing_index == 1 and lines[0].strip().isdigit(),
+                f"SRT 字幕条目缺少序号：{block!r}",
+            )
         timing = _TIMING_LINE.fullmatch(lines[timing_index])
         require(timing is not None, f"字幕时间范围无效：{lines[timing_index]}")
         start = timestamp_milliseconds(timing.group(1), subtitle_format)
@@ -99,10 +106,8 @@ def main() -> int:
                 path for path in (source_path, environment.get("PYTHONPATH")) if path
             )
 
-        source_srt = work_dir / "sample.srt"
-        converted_vtt = work_dir / "sample.vtt"
-        round_trip_srt = work_dir / "round-trip.srt"
-        source_srt.write_text(
+        edge_case_srt = work_dir / "edge-cases.srt"
+        edge_case_srt.write_text(
             "1\n"
             "00:00:01,237 --> 00:00:02,684\n"
             "你好，字幕格式转换！\n\n"
@@ -114,32 +119,36 @@ def main() -> int:
             "跨小时的时间码也要保留毫秒。\n",
             encoding="utf-8",
         )
-        expected_cues = read_cues(source_srt)
-
+        source_paths = (PROJECT_ROOT / "examples" / "sample.srt", edge_case_srt)
         command = cli_command()
-        run(
-            [*command, "subtitle-convert", str(source_srt), "-o", str(converted_vtt)],
-            environment,
-        )
-        converted_cues = read_cues(converted_vtt)
-        require(
-            converted_cues == expected_cues,
-            f"SRT 转 VTT 后字幕文本或毫秒时间轴发生变化：\n"
-            f"输入：{expected_cues!r}\n输出：{converted_cues!r}",
-        )
+        for source_srt in source_paths:
+            converted_vtt = work_dir / f"{source_srt.stem}.vtt"
+            round_trip_srt = work_dir / f"{source_srt.stem}-round-trip.srt"
+            expected_cues = read_cues(source_srt)
 
-        run(
-            [*command, "subtitle-convert", str(converted_vtt), "-o", str(round_trip_srt)],
-            environment,
-        )
-        round_trip_cues = read_cues(round_trip_srt)
-        require(
-            round_trip_cues == expected_cues,
-            f"VTT 转 SRT 后字幕文本或毫秒时间轴发生变化：\n"
-            f"输入：{expected_cues!r}\n输出：{round_trip_cues!r}",
-        )
+            run(
+                [*command, "subtitle-convert", str(source_srt), "-o", str(converted_vtt)],
+                environment,
+            )
+            converted_cues = read_cues(converted_vtt)
+            require(
+                converted_cues == expected_cues,
+                f"SRT 转 VTT 后字幕文本或毫秒时间轴发生变化：\n"
+                f"输入：{expected_cues!r}\n输出：{converted_cues!r}",
+            )
 
-    print("字幕格式转换 CLI 冒烟通过：中文、多行文本与毫秒时间轴在 SRT/VTT 双向转换后保持一致。")
+            run(
+                [*command, "subtitle-convert", str(converted_vtt), "-o", str(round_trip_srt)],
+                environment,
+            )
+            round_trip_cues = read_cues(round_trip_srt)
+            require(
+                round_trip_cues == expected_cues,
+                f"VTT 转 SRT 后字幕文本或毫秒时间轴发生变化：\n"
+                f"输入：{expected_cues!r}\n输出：{round_trip_cues!r}",
+            )
+
+    print("字幕格式转换 CLI 冒烟通过：仓库 SRT 样例与中文、多行、跨小时字幕均可往返转换。")
     return 0
 
 
