@@ -42,7 +42,7 @@ def _frame(path: Path, second: float) -> bytes:
     )
 
 
-def test_project_overlapping_cues_uses_primary_timeline_and_sorted_matches() -> None:
+def test_project_overlapping_cues_uses_primary_timeline_and_secondary_source_order() -> None:
     primary = [SubtitleCue(1, 4, "主字幕", source_line=80)]
     secondary = [
         SubtitleCue(3, 4.1, "后段。", source_line=1),
@@ -55,7 +55,8 @@ def test_project_overlapping_cues_uses_primary_timeline_and_sorted_matches() -> 
     assert unmatched_count == 0
     assert len(projected) == 1
     assert (projected[0].start, projected[0].end) == (1, 4)
-    assert projected[0].text == "主字幕\n前段\n保留换行！\n同起点后段\n后段。"
+    assert projected[0].text == "主字幕\n后段。\n前段\n保留换行！\n同起点后段"
+    assert projected[0].source_line == 80
     assert primary[0].text == "主字幕"
 
 

@@ -9,6 +9,24 @@ from captioncut.cli import main
 from captioncut.subtitles import parse_srt, parse_vtt
 
 
+def test_bilingual_align_help_describes_required_secondary_and_projection(capsys) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["bilingual-align", "--help"])
+
+    assert exit_info.value.code == 0
+    align_help = capsys.readouterr().out
+    assert "必填，导入第二语言 SRT 或 VTT" in align_help
+    assert "--overlap-output 按正时长重叠将第二语言字幕投影到主字幕时间轴" in align_help
+    assert "并导出 SRT 或 VTT" in align_help
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["render", "--help"])
+
+    assert exit_info.value.code == 0
+    render_help = capsys.readouterr().out
+    assert "可选，导入第二语言 SRT 或 VTT" in render_help
+
+
 def test_bilingual_align_reports_conflicts_and_refuses_export(
     tmp_path: Path, capsys
 ) -> None:

@@ -316,21 +316,27 @@ def project_overlapping_cues(
 
     for primary_cue in primary_cues:
         matches = [
-            (index, secondary_cue)
-            for index, secondary_cue in enumerate(secondary_cues)
+            secondary_cue
+            for secondary_cue in secondary_cues
             if secondary_cue.text.strip()
             and min(primary_cue.end, secondary_cue.end)
             - max(primary_cue.start, secondary_cue.start)
             > 0
         ]
-        matches.sort(key=lambda item: (item[1].start, item[1].end, item[0]))
         if not matches:
             unmatched_count += 1
 
         text = "\n".join(
-            [primary_cue.text, *(secondary_cue.text for _, secondary_cue in matches)]
+            [primary_cue.text, *(secondary_cue.text for secondary_cue in matches)]
         )
-        projected.append(SubtitleCue(primary_cue.start, primary_cue.end, text))
+        projected.append(
+            SubtitleCue(
+                primary_cue.start,
+                primary_cue.end,
+                text,
+                source_line=primary_cue.source_line,
+            )
+        )
 
     return projected, unmatched_count
 
