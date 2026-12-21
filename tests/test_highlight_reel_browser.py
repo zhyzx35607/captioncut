@@ -20,19 +20,37 @@ ROOT = Path(__file__).resolve().parents[1]
 VIDEO = ROOT / "tests" / "fixtures" / "sample.mp4"
 
 
-def _green_subtitle_pixels(video: Path, second: float) -> int:
+def _rgb_frame(video: Path, frame_number: int) -> tuple[int, int, bytes]:
+    dimensions = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=p=0:s=,",
+            str(video),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    width, height = (int(value) for value in dimensions.stdout.strip().split(","))
     result = subprocess.run(
         [
             "ffmpeg",
             "-hide_banner",
             "-loglevel",
             "error",
-            "-ss",
-            str(second),
             "-i",
             str(video),
             "-vf",
-            "crop=iw:ih/3:0:ih*2/3",
+            f"select=eq(n\\,{frame_number})",
+            "-vsync",
+            "0",
             "-frames:v",
             "1",
             "-f",
@@ -44,12 +62,35 @@ def _green_subtitle_pixels(video: Path, second: float) -> int:
         check=True,
         capture_output=True,
     )
-    return sum(
-        green > 140 and green > red * 1.5 and green > blue * 1.5
-        for red, green, blue in zip(
-            result.stdout[0::3], result.stdout[1::3], result.stdout[2::3], strict=True
+    expected_bytes = width * height * 3
+    if len(result.stdout) != expected_bytes:
+        raise AssertionError(
+            f"第 {frame_number} 帧大小异常：{len(result.stdout)} != {expected_bytes}"
         )
-    )
+    return width, height, result.stdout
+
+
+def _subtitle_region_difference(
+    without_subtitles: Path, burned_video: Path, frame_number: int
+) -> tuple[int, int]:
+    width, height, baseline = _rgb_frame(without_subtitles, frame_number)
+    burned_width, burned_height, burned = _rgb_frame(burned_video, frame_number)
+    if (burned_width, burned_height) != (width, height):
+        raise AssertionError("无字幕基线与烧录视频的画面尺寸不一致")
+
+    changed_pixels = 0
+    total_difference = 0
+    region_top = round(height * 2 / 3)
+    for y in range(region_top, height):
+        for x in range(width):
+            offset = (y * width + x) * 3
+            difference = sum(
+                abs(baseline[offset + channel] - burned[offset + channel])
+                for channel in range(3)
+            )
+            total_difference += difference
+            changed_pixels += difference > 100
+    return changed_pixels, total_difference
 
 
 def test_browser_exports_selected_highlights_and_keeps_subtitle_burn_in(tmp_path: Path) -> None:
@@ -184,10 +225,15 @@ def test_browser_exports_selected_highlights_and_keeps_subtitle_burn_in(tmp_path
                     no_cue_video,
                     style=page.evaluate("() => window.captionCutCropState.style"),
                 )
-                plain_green_pixels = _green_subtitle_pixels(no_cue_video, 0.75)
-                burned_green_pixels = _green_subtitle_pixels(burn_in_video, 0.75)
-                assert plain_green_pixels < 20
-                assert burned_green_pixels > plain_green_pixels + 100
+                quiet_changed, quiet_difference = _subtitle_region_difference(
+                    no_cue_video, burn_in_video, 30
+                )
+                cue_changed, cue_difference = _subtitle_region_difference(
+                    no_cue_video, burn_in_video, 18
+                )
+                assert quiet_changed < 100
+                assert cue_changed > quiet_changed + 500
+                assert cue_difference > quiet_difference * 4
             finally:
                 browser.close()
     finally:
