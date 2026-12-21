@@ -21,7 +21,7 @@ from .caption_search import search_captions
 from .caption_style_presets import PresetStore
 from .caption_styles import list_styles
 from .highlight_reel import MontageError, export_montage
-from .quote_clips import export_subtitle_range_clip
+from .quote_clips import export_dialogue_clip, export_subtitle_range_clip
 from .region_blur import export_video as export_region_blur
 from .region_blur import preview_frame as preview_region_blur
 from .silence_cut import detect_silence, export_kept_segments, select_keep_segments
@@ -122,6 +122,18 @@ def _positive_index(value: str) -> int:
     if index < 1:
         raise argparse.ArgumentTypeError("字幕序号从 1 开始")
     return index - 1
+
+
+def _match_number(value: str) -> int:
+    """解析从 1 开始的台词匹配项序号。"""
+
+    try:
+        number = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("匹配序号必须为正整数") from error
+    if number < 1:
+        raise argparse.ArgumentTypeError("匹配序号从 1 开始")
+    return number
 
 
 def _selected_indexes(value: str) -> tuple[int, ...]:
@@ -1240,6 +1252,81 @@ def _subtitle_search(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dialogue_clip(args: argparse.Namespace) -> int:
+    """显示台词匹配项，经明确选择后导出带前后留白的片段。"""
+
+    video = Path(args.video).expanduser()
+    subtitles = Path(args.subtitles).expanduser()
+    output = Path(args.output).expanduser()
+    subtitle_output = (
+        Path(args.subtitle_output).expanduser()
+        if args.subtitle_output
+        else output.with_suffix(".srt")
+    )
+
+    if not args.keyword.strip():
+        raise ValueError("搜索关键词不能为空。")
+    if subtitles.suffix.lower() not in {".srt", ".vtt"}:
+        raise ValueError("输入字幕必须使用 .srt 或 .vtt 扩展名。")
+
+    cues = _read_subtitles(subtitles)
+    matches = search_captions(
+        [{"start": cue.start, "end": cue.end, "text": cue.text} for cue in cues],
+        args.keyword,
+    )
+    if not matches:
+        print(f"未找到包含“{args.keyword}”的字幕，未导出视频。")
+        return 0
+
+    print(f"找到 {len(matches)} 条匹配字幕：")
+    for number, match in enumerate(matches, start=1):
+        print(
+            f"匹配项 {number}（原字幕序号 {match['index'] + 1}）："
+            f"{match['start']:.3f}–{match['end']:.3f} 秒"
+        )
+        print(f"台词：{match['text']}")
+
+    match_number = args.match
+    if match_number is None:
+        try:
+            selected = input(f"请输入要导出的匹配项序号（1–{len(matches)}）：").strip()
+        except (EOFError, OSError) as error:
+            raise ValueError("未选择匹配项，交互式选择需要输入匹配项序号。") from error
+        try:
+            match_number = int(selected)
+        except ValueError as error:
+            raise ValueError("匹配项序号必须是正整数。") from error
+        if match_number < 1 or match_number > len(matches):
+            raise ValueError(f"匹配项序号超出范围，请填写 1 到 {len(matches)}。")
+    elif match_number > len(matches):
+        raise ValueError(f"匹配项序号超出范围，请填写 1 到 {len(matches)}。")
+
+    if output.suffix.lower() != ".mp4":
+        raise ValueError("视频输出文件必须使用 .mp4 扩展名。")
+    if subtitle_output.suffix.lower() != ".srt":
+        raise ValueError("字幕输出文件必须使用 .srt 扩展名。")
+
+    result = export_dialogue_clip(
+        video,
+        subtitles,
+        args.keyword,
+        output,
+        subtitle_output,
+        match_number=match_number,
+        before=args.before,
+        after=args.after,
+        cues=cues,
+    )
+    source_number = matches[match_number - 1]["index"] + 1
+    print(
+        f"已导出匹配项 {match_number}（原字幕序号 {source_number}），"
+        f"源时间范围 {float(result['start']):.3f}–{float(result['end']):.3f} 秒。"
+    )
+    print(f"MP4 片段已导出：{output}")
+    print(f"时间轴归零的 SRT 字幕已导出：{subtitle_output}")
+    return 0
+
+
 def _subtitle_convert_batch(args: argparse.Namespace) -> int:
     sources = [Path(value).expanduser() for value in args.inputs]
     output_directory = Path(args.output_dir).expanduser()
@@ -1782,6 +1869,57 @@ def build_parser() -> argparse.ArgumentParser:
     subtitle_search.add_argument("file", metavar="字幕文件", help="要搜索的 SRT 或 VTT 字幕文件")
     subtitle_search.add_argument("keyword", metavar="关键词", help="要查找的中文或英文文本")
     subtitle_search.set_defaults(run=_subtitle_search)
+
+    dialogue_clip = commands.add_parser(
+        "dialogue-clip",
+        add_help=False,
+        help="搜索台词并导出所选匹配项的 MP4 和归零 SRT",
+        description=(
+            "按关键词搜索字幕，显示匹配项序号、原字幕序号、起止时间和台词原文。"
+            "选择一个匹配项后导出 MP4 和时间轴归零的 SRT，前后保留时长会裁切到视频边界。"
+        ),
+        epilog=(
+            "示例：captioncut dialogue-clip input.mp4 -s captions.srt 灯塔 "
+            "--match 2 --before 0.25 --after 0.25 -o clip.mp4 --subtitle-output clip.srt"
+        ),
+    )
+    dialogue_clip._positionals.title = "位置参数"
+    dialogue_clip._optionals.title = "选项"
+    dialogue_clip.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+    dialogue_clip.add_argument("video", metavar="输入视频", help="输入视频文件")
+    dialogue_clip.add_argument(
+        "-s", "--subtitles", required=True, metavar="字幕文件", help="输入 SRT 或 VTT 字幕文件"
+    )
+    dialogue_clip.add_argument("keyword", metavar="关键词", help="要查找的中文或英文台词")
+    dialogue_clip.add_argument(
+        "--match",
+        type=_match_number,
+        metavar="序号",
+        help="从 1 开始的匹配项序号，按起始时间稳定排序；省略时提示输入序号",
+    )
+    dialogue_clip.add_argument(
+        "--before",
+        type=_non_negative_duration,
+        default=0.0,
+        metavar="秒",
+        help="台词前保留的时长，必须为大于或等于 0 的有限数值，默认 0 秒",
+    )
+    dialogue_clip.add_argument(
+        "--after",
+        type=_non_negative_duration,
+        default=0.0,
+        metavar="秒",
+        help="台词后保留的时长，必须为大于或等于 0 的有限数值，默认 0 秒",
+    )
+    dialogue_clip.add_argument(
+        "-o", "--output", required=True, metavar="MP4文件", help="新 MP4 片段的输出路径"
+    )
+    dialogue_clip.add_argument(
+        "--subtitle-output",
+        metavar="SRT文件",
+        help="归零字幕的输出路径，默认与 MP4 同目录、同名的 .srt 文件",
+    )
+    dialogue_clip.set_defaults(run=_dialogue_clip)
 
     srt_split = commands.add_parser(
         "srt-split",

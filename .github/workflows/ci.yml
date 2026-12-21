@@ -54,6 +54,7 @@ jobs:
           uv run captioncut retime --help
           uv run captioncut subtitle-convert --help
           uv run captioncut subtitle-search --help
+          uv run captioncut dialogue-clip --help
           uv run captioncut srt-split --help
           uv run captioncut merge-srt --help
           uv run captioncut subtitle-excerpt --help
@@ -68,6 +69,8 @@ jobs:
           uv run python -m captioncut.gif_export --help
       - name: 运行字幕关键词查询回归测试
         run: uv run pytest -q tests/test_caption_search.py tests/test_caption_search_cli.py
+      - name: 运行台词片段导出回归测试
+        run: uv run pytest -q tests/test_dialogue_clip.py
 
   browser-webvtt-and-retiming:
     runs-on: ubuntu-latest
@@ -223,6 +226,8 @@ jobs:
           ffmpeg -version
           ffprobe -version
           uv run python scripts/smoke_subtitle_range_clip.py
+      - name: 实跑台词搜索、裁剪与同步字幕导出
+        run: uv run python scripts/smoke_captioncut_dialogue_clip.py
 
   subtitles-and-bilingual:
     runs-on: ubuntu-latest
