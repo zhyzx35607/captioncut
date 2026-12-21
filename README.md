@@ -539,38 +539,33 @@ captioncut shift-subtitles examples/sample.srt "$WORK_DIR/整体提前半秒.srt
 
 ### CLI 操作示例
 
-下面是可直接运行的完整 SRT 样例。字幕原开始时间为第 10 秒、第 40 秒和第 70 秒；将第 10 秒和第 70 秒的对白分别对齐到视频第 12 秒和第 78 秒，线性倍率为 1.1，因此三条字幕会从第 10、40、70 秒调整到第 12、45、78 秒。结束时间使用相同映射，原来各 1 秒的字幕会变为各 1.1 秒。先创建输入文件，再预览，最后导出到新的文件：
+选择锚点时，先在字幕和视频中找到同两句容易辨认的对白，分别记录字幕里的原时间和视频中对白实际出现的时间；尽量让前后锚点相隔较远，以便测出累积漂移。避免选时间不清晰、难以确认是否为同一句对白的位置。随仓的[双锚点渐进漂移样例](examples/two_anchor_sync/README.md)可直接演示：原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 15 秒，A、B 两处偏移分别为 `+1` 秒和 `+3` 秒，倍率为 `(15 - 3) / (12 - 2) = 1.2`。因此起点 `2、7、12` 秒映射为 `3、9、15` 秒，各条 1 秒字幕变为 1.2 秒；随附的[校准结果](examples/two_anchor_sync/校准结果.srt)可供对照。
+
+先预览映射，再将结果导出到新文件；输入字幕不会被覆盖：
 
 ```bash
 export TMPDIR="${TMPDIR:-$(mktemp -d)}"
 mkdir -p "$TMPDIR"
 WORK_DIR="$(mktemp -d "$TMPDIR/captioncut-retime.XXXXXX")"
-cat > "$WORK_DIR/source.srt" <<'EOF'
-1
-00:00:10,000 --> 00:00:11,000
-开头对白
-第一句保留多行。
-
-2
-00:00:40,000 --> 00:00:41,000
-中间对白
-时间会按同一比例调整。
-
-3
-00:01:10,000 --> 00:01:11,000
-结尾对白
-最后一句保持原文。
-EOF
-
-captioncut retime "$WORK_DIR/source.srt" \
-  --source-a 10 --target-a 12 --source-b 70 --target-b 78 \
+captioncut retime examples/two_anchor_sync/渐进漂移.srt \
+  --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
   --preview-only
-captioncut retime "$WORK_DIR/source.srt" \
-  --source-a 10 --target-a 12 --source-b 70 --target-b 78 \
-  --output "$WORK_DIR/calibrated.srt"
+captioncut retime examples/two_anchor_sync/渐进漂移.srt \
+  --source-a 2 --target-a 3 --source-b 12 --target-b 15 \
+  --output "$WORK_DIR/校准后.srt"
+diff -u examples/two_anchor_sync/校准结果.srt "$WORK_DIR/校准后.srt"
 ```
 
-预览会显示两处锚点映射和整轨跨度变化，但不写文件。导出的新文件中三条字幕开始时间分别为第 12 秒、第 45 秒和第 78 秒，结束时间分别为第 13.1 秒、第 46.1 秒和第 79.1 秒；中文和多行正文保持不变，原始 `source.srt` 不会被覆盖。`retime` 也可读取 SRT 或 WebVTT，输出格式由输出文件扩展名决定；输入与输出路径必须不同。重复或倒序锚点、负锚点时间等错误会用中文说明原因且不生成输出。下面示范将 SRT 转成 WebVTT 后校准：
+预览会显示两处锚点映射、线性倍率、A/B 偏移及整轨跨度变化，但不写文件；导出成功后会显示保存路径，`diff` 无输出表示导出结果与随仓样例一致。若要检查视频烧录效果，将 `VIDEO` 改为自己的视频路径（视频需覆盖第 2 至 16.2 秒），再用正式 `captioncut preview` 生成预览。播放预览并检查开头、结尾锚点及中间对白，确认字幕出现时间与画面、声音一致：
+
+```bash
+VIDEO="/path/to/your/video.mp4"
+captioncut preview "$VIDEO" \
+  -s "$WORK_DIR/校准后.srt" --start 2 --duration 14.2 \
+  -o "$WORK_DIR/校准预览.mp4"
+```
+
+`retime` 也可读取 SRT 或 WebVTT，输出格式由输出文件扩展名决定；输入与输出路径必须不同。重复或倒序锚点、负锚点时间等错误会用中文说明原因且不生成输出。下面示范将 SRT 转成 WebVTT 后校准：
 
 ```bash
 export TMPDIR="${TMPDIR:-$(mktemp -d)}"
@@ -584,6 +579,14 @@ captioncut retime "$WORK_DIR/人为漂移字幕.vtt" \
 ```
 
 比如原字幕第 2 秒和第 12 秒分别对应视频第 3 秒和第 13 秒，两个偏移都为 `+1` 秒，因此双锚点结果就是整轨统一延后 1 秒。
+
+在已安装项目依赖的 Python 环境中，确保 `ffmpeg`、`ffprobe` 可用，即可运行不需要浏览器的本地自检：
+
+```bash
+python scripts/smoke_captioncut_two_anchor_sync.py
+```
+
+脚本会本地生成测试视频和漂移字幕，调用正式 CLI 校准并烧录预览，检查两处锚点、中间字幕、字幕时长、字幕烧录、完整视频解码及输入文件未改写。成功后会打印临时输出目录（优先使用 `TMPDIR`），保留 `source.mp4`、`drifting.srt`、`calibrated.srt`、`preview.mp4`、A/B 两处原视频与预览的对照帧（`anchor-a-*.png`、`anchor-b-*.png`）及 `verification.json`，便于打开视频和图片人工复核。
 
 ### 网页逐步操作
 

@@ -704,12 +704,17 @@ def _retime(args: argparse.Namespace) -> int:
     source_end = max(cue.end for cue in original_cues)
     target_start = min(cue.start for cue in cues)
     target_end = max(cue.end for cue in cues)
+    offset_a = mapping.target_a - mapping.source_a
+    offset_b = mapping.target_b - mapping.source_b
     summary = "\n".join(
         (
             f"锚点 A（原字幕 → 视频）：{mapping.source_a:.3f} 秒 → "
             f"{mapping.map_time(mapping.source_a):.3f} 秒",
             f"锚点 B（原字幕 → 视频）：{mapping.source_b:.3f} 秒 → "
             f"{mapping.map_time(mapping.source_b):.3f} 秒",
+            f"线性倍率：{mapping.scale:.6f} 倍",
+            f"锚点偏移（视频 − 原字幕）：A {offset_a:+.3f} 秒，B {offset_b:+.3f} 秒"
+            f"（变化 {offset_b - offset_a:+.3f} 秒）",
             f"整轨跨度：{source_start:.3f}–{source_end:.3f} 秒"
             f"（{source_end - source_start:.3f} 秒） → "
             f"{target_start:.3f}–{target_end:.3f} 秒"

@@ -75,6 +75,8 @@ def test_retime_cli_exports_mapped_subtitles_without_overwriting_source(tmp_path
     ]
     assert "锚点 A（原字幕 → 视频）：2.000 秒 → 3.000 秒" in result.stdout
     assert "锚点 B（原字幕 → 视频）：12.000 秒 → 15.000 秒" in result.stdout
+    assert "线性倍率：1.200000 倍" in result.stdout
+    assert "锚点偏移（视频 − 原字幕）：A +1.000 秒，B +3.000 秒（变化 +2.000 秒）" in result.stdout
     assert "整轨跨度：2.000–13.000 秒（11.000 秒） → 3.000–16.200 秒（13.200 秒）" in result.stdout
     assert "调整后的字幕已导出" in result.stdout
     assert source.read_bytes() == original_bytes
@@ -140,6 +142,8 @@ def test_retime_cli_calibrates_sample_anchors_and_supports_both_formats(
     ]
     assert "锚点 A（原字幕 → 视频）：10.000 秒 → 12.000 秒" in result.stdout
     assert "锚点 B（原字幕 → 视频）：110.000 秒 → 122.000 秒" in result.stdout
+    assert "线性倍率：1.100000 倍" in result.stdout
+    assert "锚点偏移（视频 − 原字幕）：A +2.000 秒，B +12.000 秒（变化 +10.000 秒）" in result.stdout
     assert "整轨跨度：10.000–111.000 秒（101.000 秒） → 12.000–123.100 秒（111.100 秒）" in result.stdout
     assert source.read_bytes() == original_bytes
 
@@ -157,11 +161,48 @@ def test_retime_cli_preview_only_reports_same_summary_without_writing(tmp_path: 
     assert result.returncode == 0, result.stderr
     assert "锚点 A（原字幕 → 视频）：10.000 秒 → 12.000 秒" in result.stdout
     assert "锚点 B（原字幕 → 视频）：110.000 秒 → 122.000 秒" in result.stdout
+    assert "线性倍率：1.100000 倍" in result.stdout
+    assert "锚点偏移（视频 − 原字幕）：A +2.000 秒，B +12.000 秒（变化 +10.000 秒）" in result.stdout
     assert "整轨跨度：10.000–111.000 秒（101.000 秒） → 12.000–123.100 秒（111.100 秒）" in result.stdout
     assert "仅预览，未写入输出文件" in result.stdout
     assert "调整后的字幕已导出" not in result.stdout
     assert source.read_bytes() == original
     assert list(tmp_path.iterdir()) == [source]
+
+
+@pytest.mark.parametrize("preview_only", [False, True])
+def test_retime_cli_reports_small_drift_over_long_duration(
+    tmp_path: Path, preview_only: bool
+) -> None:
+    source = tmp_path / "长字幕.srt"
+    output = tmp_path / "校准后.srt"
+    original = (
+        "1\r\n00:00:10,000 --> 00:00:11,000\r\n开头对白\r\n\r\n"
+        "2\r\n02:00:10,000 --> 02:00:11,000\r\n结尾对白\r\n"
+    ).encode("utf-8-sig")
+    source.write_bytes(original)
+
+    result = _run_retime(
+        source,
+        None if preview_only else output,
+        ("10", "10", "7210", "7210.72"),
+        preview_only=preview_only,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "线性倍率：1.000100 倍" in result.stdout
+    assert "锚点 B（原字幕 → 视频）：7210.000 秒 → 7210.720 秒" in result.stdout
+    assert "锚点偏移（视频 − 原字幕）：A +0.000 秒，B +0.720 秒（变化 +0.720 秒）" in result.stdout
+    assert source.read_bytes() == original
+    if preview_only:
+        assert not output.exists()
+        assert list(tmp_path.iterdir()) == [source]
+    else:
+        cues = parse_srt(output.read_text(encoding="utf-8"))
+        assert [(cue.start, cue.end) for cue in cues] == [
+            (10.0, 11.0),
+            (7210.72, 7211.72),
+        ]
 
 
 def test_retime_cli_requires_output_unless_previewing_and_preview_rejects_output(tmp_path: Path) -> None:
