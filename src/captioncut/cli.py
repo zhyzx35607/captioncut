@@ -421,7 +421,7 @@ def _add_bilingual_options(command: argparse.ArgumentParser, *, required: bool =
         "--secondary-subtitles",
         required=required,
         metavar="字幕文件",
-        help="可选，导入第二语言 SRT 或 VTT，与主字幕按时间重叠对齐",
+        help=f"{'必填' if required else '可选'}，导入第二语言 SRT 或 VTT，与主字幕按时间重叠对齐",
     )
     command.add_argument(
         "--subtitle-mode",
@@ -2340,7 +2340,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="检查或修正两份 SRT 或 VTT 的时间对应关系，并可导出合并字幕",
         description=(
             "按字幕时间重叠自动匹配两种语言，显示尚未匹配的片段；"
-            "可用 --pair 修正匹配，并用 --subtitle-output（旧别名 --srt-output）导出合并字幕。序号从 1 开始。"
+            "可用 --pair 修正匹配，并用 --subtitle-output（旧别名 --srt-output）导出合并字幕，"
+            "或用 --overlap-output 按正时长重叠将第二语言字幕投影到主字幕时间轴并导出 SRT 或 VTT。"
+            "序号从 1 开始。"
         ),
     )
     bilingual_align.add_argument("subtitles", metavar="主字幕", help="主字幕 SRT 或 VTT 文件")

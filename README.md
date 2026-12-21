@@ -669,9 +669,9 @@ captioncut translation-review "$translation_dir/待复核翻译.json" \
 
 ### 按时间重叠配对并下载
 
-也可独立按时间重叠生成双语 SRT，无需导入视频。在网页的“按时间重叠制作双语 SRT”区域分别选择主字幕和辅助字幕 SRT，点击“生成双语 SRT”，再点击“下载双语 SRT”。每条主字幕的起止时间保持不变；所有与它时间重叠的辅助字幕按开始时间先后放在主字幕文本下方。没有匹配到辅助字幕的主字幕仍会保留，并报告未匹配主字幕的数量；不与任何主字幕重叠的辅助字幕不会写入结果。此操作不会改写两份输入文件。
+也可独立按时间重叠生成双语 SRT，无需导入视频。在网页的“按时间重叠制作双语 SRT”区域分别选择主字幕和第二语言 SRT，点击“生成双语 SRT”，再点击“下载双语 SRT”。每条主字幕的起止时间保持不变；所有与它时间重叠的第二语言字幕按第二字幕文件中的原顺序放在主字幕文本下方。建议第二字幕文件本身按字幕出现顺序排列。没有匹配到第二语言字幕的主字幕仍会保留，并报告未匹配主字幕的数量；不与任何主字幕重叠的第二语言字幕不会写入结果。此操作不会改写两份输入文件。
 
-下面的例子展示了辅助字幕时间略有偏移、单条主字幕对应多条辅助字幕，以及一条没有匹配项的主字幕。Linux 和 macOS 可复制整段命令运行：
+下面的例子展示了第二语言时间略有偏移、单条主字幕对应多条第二语言字幕，以及一条没有匹配项的主字幕。Linux 和 macOS 可复制整段命令运行：
 
 ```bash
 OVERLAP_DIR="$(mktemp -d)"
@@ -733,6 +733,36 @@ cat 双语.srt
 00:00:06,000 --> 00:00:07,200
 未配对的主字幕丙
 ```
+
+### 双锚点校准后合并并预览
+
+随仓的[英文主字幕](examples/bilingual_subtitles/primary_english.srt)和[渐进漂移的中文第二字幕](examples/bilingual_subtitles/secondary_chinese_drift.srt)为原创虚构内容。示例包含正常的一对一字幕、一条主字幕对应两条译文、没有译文的主字幕和一条孤立译文。主字幕时间已对齐到随仓的 8 秒样片；第二字幕采用从 0 秒到 5 秒逐渐漂移的时间轴，因此示例按两个锚点将第二字幕第 0 秒映射到视频第 1 秒、第 5 秒映射到视频第 7 秒，再按时间重叠投影到主字幕时间轴。因为样例有拆分和缺失条目，使用 `--overlap-output`；严格的 `--srt-output` 双语合并适用于逐条匹配且无时间冲突的字幕，会拒绝未解决的未匹配项或时间冲突。
+
+以下命令适用于 Linux 和 macOS，从仓库根目录运行。先按[系统要求与安装](#系统要求与安装)准备 `ffmpeg`、`ffprobe` 和中文字库；命令会在临时目录创建虚拟环境、安装 CaptionCut、校准第二字幕、合并并烧录预览，不会覆盖样例或在仓库内生成输出文件：
+
+```bash
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+export PIP_CACHE_DIR="$TMPDIR/captioncut-pip-cache"
+export PYTHONPYCACHEPREFIX="$TMPDIR/captioncut-pycache"
+python3 -m venv "$TMPDIR/captioncut-venv"
+source "$TMPDIR/captioncut-venv/bin/activate"
+python -m pip install --upgrade pip
+python -m pip install .
+
+WORK_DIR="$(mktemp -d "$TMPDIR/captioncut-bilingual.XXXXXX")"
+captioncut retime examples/bilingual_subtitles/secondary_chinese_drift.srt \
+  --source-a 0 --target-a 1 --source-b 5 --target-b 7 \
+  --output "$WORK_DIR/second-chinese-aligned.srt"
+captioncut bilingual-align examples/bilingual_subtitles/primary_english.srt \
+  --secondary-subtitles "$WORK_DIR/second-chinese-aligned.srt" \
+  --overlap-output "$WORK_DIR/bilingual.srt"
+captioncut preview examples/subtitle_chapters/original.mp4 \
+  -s "$WORK_DIR/bilingual.srt" --start 0 --duration 8 \
+  -o "$WORK_DIR/bilingual-preview.mp4"
+```
+
+校准后第一条和最后一条译文分别对齐到主字幕第 1 条和第 4 条；主字幕第 2 条会按第二字幕文件原顺序接上两条译文，第 3 条无译文但仍保留，孤立译文不会输出。预览需要 FFmpeg 和系统中文字库；成片及中间校准文件位于 `$WORK_DIR`。
 
 命令行可检查匹配结果与时间冲突，序号从 1 开始；`--pair 主字幕序号:第二语言序号` 手动配对，`--unpair-primary` 和 `--unpair-secondary` 分别解除指定一侧的匹配：
 
