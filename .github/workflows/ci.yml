@@ -31,7 +31,16 @@ jobs:
           echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
       - name: 创建干净环境并安装软件包
-        run: uv sync --locked --group dev
+        run: |
+          for attempt in 1 2 3; do
+            if uv sync --locked --group dev; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: 检查 Python 代码风格
         run: uv run ruff check .
       - name: 检查命令行入口
@@ -88,9 +97,32 @@ jobs:
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+        run: |
+          packages=(ffmpeg espeak-ng fonts-noto-cjk)
+          for attempt in 1 2 3; do
+            if sudo apt-get -o Acquire::Retries=3 update && \
+              sudo apt-get -o Acquire::Retries=3 install -y "${packages[@]}"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "apt package setup failed after $attempt attempts" >&2
+              sudo dpkg --audit || true
+              sudo apt-cache policy "${packages[@]}" || true
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: 创建干净环境并安装软件包
-        run: uv sync --locked --group dev
+        run: |
+          for attempt in 1 2 3; do
+            if uv sync --locked --group dev; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: 安装浏览器冒烟测试依赖
         run: uv run python -m playwright install --with-deps --only-shell chromium
       - name: 验证 Playwright Chromium 可启动
@@ -146,9 +178,32 @@ jobs:
           echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+        run: |
+          packages=(ffmpeg espeak-ng fonts-noto-cjk)
+          for attempt in 1 2 3; do
+            if sudo apt-get -o Acquire::Retries=3 update && \
+              sudo apt-get -o Acquire::Retries=3 install -y "${packages[@]}"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "apt package setup failed after $attempt attempts" >&2
+              sudo dpkg --audit || true
+              sudo apt-cache policy "${packages[@]}" || true
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: 创建干净环境并安装软件包
-        run: uv sync --locked --group dev
+        run: |
+          for attempt in 1 2 3; do
+            if uv sync --locked --group dev; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: 使用原创样例运行 README 裁切与模糊背景命令
         run: |
           uv run python examples/vertical_reframe/generate_sample.py --output "$RUNNER_TEMP/captioncut-reframe-demo.mp4"
@@ -206,7 +261,18 @@ jobs:
       - name: 使用原创样例导出 GIF
         run: uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 --output "$RUNNER_TEMP/captioncut-sample.gif" --start 1 --end 5 --width 320 --fps 10
       - name: 实跑脱敏字幕视频导出
-        run: bash scripts/smoke_ci_export_recovery.sh
+        run: |
+          for attempt in 1 2 3; do
+            if bash scripts/smoke_ci_export_recovery.sh; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
+      - name: 验证普通 wheel 安装后的正式 CLI 导出
+        run: uv run python scripts/smoke_captioncut_installed_export_recovery.py
       - name: 运行竖屏裁切端到端冒烟测试
         run: uv run pytest -q tests/test_vertical_reframe_smoke.py
       - name: 运行字幕预览单元回归测试
@@ -245,9 +311,32 @@ jobs:
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+        run: |
+          packages=(ffmpeg espeak-ng fonts-noto-cjk)
+          for attempt in 1 2 3; do
+            if sudo apt-get -o Acquire::Retries=3 update && \
+              sudo apt-get -o Acquire::Retries=3 install -y "${packages[@]}"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "apt package setup failed after $attempt attempts" >&2
+              sudo dpkg --audit || true
+              sudo apt-cache policy "${packages[@]}" || true
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: 创建干净环境并安装软件包
-        run: uv sync --locked --group dev
+        run: |
+          for attempt in 1 2 3; do
+            if uv sync --locked --group dev; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: 安装浏览器冒烟测试依赖
         run: uv run python -m playwright install --with-deps --only-shell chromium
       - name: 运行 ASS 字幕导出回归测试
@@ -311,9 +400,32 @@ jobs:
           echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/captioncut-playwright-browsers" >> "$GITHUB_ENV"
       - name: 安装 FFmpeg、语音样例生成器与中文字幕字体
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+        run: |
+          packages=(ffmpeg espeak-ng fonts-noto-cjk)
+          for attempt in 1 2 3; do
+            if sudo apt-get -o Acquire::Retries=3 update && \
+              sudo apt-get -o Acquire::Retries=3 install -y "${packages[@]}"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "apt package setup failed after $attempt attempts" >&2
+              sudo dpkg --audit || true
+              sudo apt-cache policy "${packages[@]}" || true
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: 创建干净环境并安装软件包
-        run: uv sync --locked --group dev
+        run: |
+          for attempt in 1 2 3; do
+            if uv sync --locked --group dev; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: 安装浏览器冒烟测试依赖
         run: uv run python -m playwright install --with-deps --only-shell chromium
       - name: 运行批量字幕文本替换回归与浏览器冒烟测试
