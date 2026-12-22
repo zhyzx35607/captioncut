@@ -1,0 +1,696 @@
+=== static-and-cli round3 ===
+HEAD=367da525976b4590e57717dce1f67204c5a41e5a
+Using CPython 3.12.16
+Creating virtual environment at: .tmp/runner/static/venv
+Resolved 13 packages in 5ms
+   Building captioncut @ file:///data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery
+Downloading pygments (1.2MiB)
+Downloading playwright (51.9MiB)
+Downloading ruff (10.2MiB)
+ Downloaded pygments
+ Downloaded ruff
+      Built captioncut @ file:///data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery
+ Downloaded playwright
+Prepared 9 packages in 1m 51s
+Installed 9 packages in 178ms
+ + captioncut==1.0.0 (from file:///data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery)
+ + greenlet==3.5.6
+ + iniconfig==2.3.1
+ + packaging==26.4
+ + playwright==1.65.3
+ + pluggy==1.7.0
+ + pygments==2.21.0
+ + pytest==9.2.0
+ + ruff==0.17.7
+All checks passed!
+usage: captioncut [-h]
+                  {serve,translate,translation-review,lint,subtitle-convert,subtitle-search,dialogue-clip,srt-split,merge-srt,subtitle-excerpt,subtitle-wrap,subtitle-convert-batch,export-ass,shift-subtitles,replace,replace-text,subtitle-replace,region-blur,retime,highlight-reel,subtitle-range-clip,preview,render,burn,bilingual-align,chapters,crop,audio-export,audio-duck,silence-cut}
+                  ...
+
+在本机转换字幕格式、编辑字幕、预览双语字幕并处理视频。
+
+positional arguments:
+  {serve,translate,translation-review,lint,subtitle-convert,subtitle-search,dialogue-clip,srt-split,merge-srt,subtitle-excerpt,subtitle-wrap,subtitle-convert-batch,export-ass,shift-subtitles,replace,replace-text,subtitle-replace,region-blur,retime,highlight-reel,subtitle-range-clip,preview,render,burn,bilingual-align,chapters,crop,audio-export,audio-duck,silence-cut}
+    serve               启动本地视频字幕剪辑台
+    translate           经网络使用 MyMemory 翻译 SRT 并生成校对文件
+    translation-review  预览、修改并导出翻译校对项目
+    lint                检查 SRT 或 VTT 字幕并输出问题报告
+    subtitle-convert    在 SRT 与 WebVTT 字幕格式之间转换
+    subtitle-search     按关键词搜索 SRT 或 WebVTT 字幕
+    dialogue-clip       搜索台词并导出所选匹配项的 MP4 和归零 SRT
+    srt-split           按字幕条数拆分 SRT 文件
+    merge-srt           按时间偏移合并多份 SRT 字幕
+    subtitle-excerpt    提取指定时间范围的 SRT 字幕并归零时间轴
+    subtitle-wrap       按字符数拆分过长的 SRT 字幕行
+    subtitle-convert-batch
+                        批量转换多个 SRT 或 WebVTT 字幕文件
+    export-ass          将 SRT 或 WebVTT 字幕导出为 ASS 格式
+    shift-subtitles     预览并整体平移 SRT 或 WebVTT 字幕时间轴
+    replace (replace-text, subtitle-replace)
+                        预览、确认并导出 SRT 或 VTT 字幕文本替换结果
+    region-blur         按固定矩形区域打码并导出视频副本
+    retime              用双锚点校准整轨字幕时间，可预览或导出 SRT/VTT
+    highlight-reel      勾选字幕片段并按原顺序导出精彩合集
+    subtitle-range-clip
+                        按连续字幕序号范围导出 MP4 片段和归零的 SRT
+    preview             导出带字幕的短视频预览片段
+    render              按片段范围裁剪视频并烧录字幕
+    burn                将 SRT 或 VTT 字幕烧录进完整视频
+    bilingual-align     检查或修正两份 SRT 或 VTT 的时间对应关系，并可导出合并字幕
+    chapters            按字幕章节或时间点切分视频并批量导出
+    crop                选择视频画幅与取景方式并导出，可烧录字幕
+    audio-export        提取视频完整音轨并转换为常见音频格式
+    audio-duck          旁白出现时自动压低背景音，并试听或导出成片
+    silence-cut         检测长静音、编辑剪除计划并导出紧凑视频
+
+options:
+  -h, --help            show this help message and exit
+
+示例：captioncut serve；captioncut subtitle-convert captions.srt -o
+captions.vtt；captioncut bilingual-align 主字幕.srt --secondary-subtitles
+译文.srt；captioncut translate 主字幕.srt --source-language zh-CN --target-language
+en --review-output 翻译校对.json；captioncut highlight-reel input.mp4 -s
+captions.vtt --select 1,3 --padding 0.15 -o highlights.mp4 --subtitle-output
+highlights.vtt；captioncut subtitle-range-clip input.mp4 -s captions.srt
+--range 2:5 -o clip.mp4；captioncut preview input.mp4 -s captions.srt --start 3
+--duration 4 -o preview.mp4；captioncut render input.mp4 -s 主字幕.srt
+--secondary-subtitles 译文.srt -o 双语.mp4；captioncut burn input.mp4 -s
+captions.vtt -o output.mp4；captioncut region-blur video.mp4 --regions
+regions.json -o blurred.mp4；captioncut crop video.mp4 --ratio 9:16
+--horizontal 70 -o vertical.mp4；captioncut crop video.mp4 --ratio 9:16 --mode
+blur -s captions.srt -o vertical.mp4；captioncut render video.mp4 -s
+captions.srt -o output.mp4
+usage: captioncut serve [-h] [--host HOST] [--port PORT]
+                        [--workspace WORKSPACE]
+
+options:
+  -h, --help            show this help message and exit
+  --host HOST           网页监听地址，默认 127.0.0.1
+  --port PORT           网页监听端口，默认 8765
+  --workspace WORKSPACE
+                        项目文件目录，默认当前目录下的 .captioncut
+usage: captioncut render [-h] -s 字幕文件 -o OUTPUT [--subtitle-output 字幕文件]
+                         [--start START] [--end END]
+                         [--offset 秒 | --advance-ms 毫秒 | --delay-ms 毫秒]
+                         [--font-size FONT_SIZE] [--color #RRGGBB]
+                         [--position-x 百分比] [--position-y 百分比]
+                         [--style-file JSON文件 | --style-preset 名称或编号]
+                         [--workspace 目录] [--position POSITION]
+                         [--secondary-subtitles 字幕文件]
+                         [--subtitle-mode {bilingual,primary,secondary}]
+                         [--pair 主序号:副序号] [--unpair-primary 序号]
+                         [--unpair-secondary 序号]
+                         video
+
+positional arguments:
+  video                 输入视频文件
+
+options:
+  -h, --help            show this help message and exit
+  -s 字幕文件, --subtitles 字幕文件
+                        输入 SRT 或 VTT 字幕文件
+  -o OUTPUT, --output OUTPUT
+                        输出视频文件
+  --subtitle-output 字幕文件, --srt-output 字幕文件
+                        可选，输出裁剪并换算时间后的 SRT 或 VTT 文件；根据扩展名选择格式
+  --start START         裁剪起点，单位为秒，默认从头开始
+  --end END             裁剪终点，单位为秒，默认直到结尾
+  --offset 秒            有符号的整体字幕偏移秒数，正数延后、负数提前
+  --advance-ms 毫秒       将字幕提前指定毫秒数，正数表示提前；与 --offset、--delay-ms 互斥
+  --delay-ms 毫秒         将字幕延后指定毫秒数，正数表示延后；与 --offset、--advance-ms 互斥
+  --font-size FONT_SIZE
+                        覆盖样式中的字幕字号，范围 8–200；默认 40
+  --color #RRGGBB       覆盖样式中的字幕颜色
+  --position-x 百分比      覆盖样式中的水平位置，0 为左侧、100 为右侧
+  --position-y 百分比      覆盖样式中的垂直位置，0 为顶部、100 为底部
+  --style-file JSON文件   读取字幕样式 JSON 文件，包含字体、颜色、描边、背景、边距和位置
+  --style-preset 名称或编号  字幕样式预设：classic/经典白字、yellow/醒目黄字、soft-box/半透明底板、solid-
+                        box/纯色底板；也可选择已保存预设
+  --workspace 目录        字幕样式预设所在工作区，默认当前目录下的 .captioncut
+  --position POSITION   字幕位置：距画面底边百分比（0–100）或 bottom、center、top，默认 8
+  --secondary-subtitles 字幕文件
+                        可选，导入第二语言 SRT 或 VTT，与主字幕按时间重叠对齐
+  --subtitle-mode {bilingual,primary,secondary}
+                        双语导出时显示两行，或只显示主字幕/第二语言；默认 bilingual
+  --pair 主序号:副序号        手动匹配字幕序号（从 1 开始），可重复指定
+  --unpair-primary 序号   解除指定主字幕的匹配，可重复指定
+  --unpair-secondary 序号
+                        解除指定第二语言字幕的匹配，可重复指定
+usage: captioncut burn [-h] -s 字幕文件 -o 视频文件 [--font-size FONT_SIZE]
+                       [--color #RRGGBB] [--position-x 百分比] [--position-y 百分比]
+                       [--style-file JSON文件 | --style-preset 名称或编号]
+                       [--workspace 目录] [--position POSITION]
+                       video
+
+positional arguments:
+  video                 输入视频文件
+
+options:
+  -h, --help            show this help message and exit
+  -s 字幕文件, --subtitles 字幕文件
+                        输入 SRT 或 VTT 字幕文件
+  -o 视频文件, --output 视频文件
+                        烧录字幕后的视频输出路径
+  --font-size FONT_SIZE
+                        覆盖样式中的字幕字号，范围 8–200；默认 40
+  --color #RRGGBB       覆盖样式中的字幕颜色
+  --position-x 百分比      覆盖样式中的水平位置，0 为左侧、100 为右侧
+  --position-y 百分比      覆盖样式中的垂直位置，0 为顶部、100 为底部
+  --style-file JSON文件   读取字幕样式 JSON 文件，包含字体、颜色、描边、背景、边距和位置
+  --style-preset 名称或编号  字幕样式预设：classic/经典白字、yellow/醒目黄字、soft-box/半透明底板、solid-
+                        box/纯色底板；也可选择已保存预设
+  --workspace 目录        字幕样式预设所在工作区，默认当前目录下的 .captioncut
+  --position POSITION   字幕位置：距画面底边百分比（0–100）或 bottom、center、top，默认 8
+usage: captioncut preview [-h] -s 字幕文件 -o MP4文件 [--start 秒] [--duration 秒]
+                          [--offset 秒 | --advance-ms 毫秒 | --delay-ms 毫秒]
+                          [--font-size N] [--color #RRGGBB] [--position-x 百分比]
+                          [--position-y 百分比]
+                          video
+
+从输入视频指定时间开始，导出一段烧录字幕的短视频，便于检查字幕样式和整体时间偏移。
+
+positional arguments:
+  video                 输入视频文件
+
+options:
+  -h, --help            show this help message and exit
+  -s 字幕文件, --subtitles 字幕文件
+                        输入 SRT 或 VTT 字幕文件
+  -o MP4文件, --output MP4文件
+                        预览视频的输出路径
+  --start 秒             预览片段在源视频中的起点，默认 0 秒
+  --duration 秒          预览片段时长，默认 3 秒
+  --offset 秒            有符号的整体字幕偏移秒数，正数延后、负数提前
+  --advance-ms 毫秒       将字幕提前指定毫秒数，正数表示提前；与 --offset、--delay-ms 互斥
+  --delay-ms 毫秒         将字幕延后指定毫秒数，正数表示延后；与 --offset、--advance-ms 互斥
+  --font-size N         字幕字号，范围 8–200，默认 40
+  --color #RRGGBB       字幕颜色，默认 #FFFFFF
+  --position-x 百分比      水平位置，0 为左侧、100 为右侧，默认 50
+  --position-y 百分比      垂直位置，0 为顶部、100 为底部，默认 92
+
+示例：
+  captioncut preview input.mp4 -s captions.srt --start 3 --duration 4 --offset 0.3 --font-size 40 --color '#FFFFFF' --position-x 50 --position-y 92 -o preview.mp4
+usage: captioncut lint [-h] [--format {markdown,json}] [--output 路径]
+                       [--max-chars N] [--quality | --timeline]
+                       [--media-duration 秒]
+                       文件
+
+positional arguments:
+  文件                    要检查的 SRT 或 VTT 字幕文件
+
+options:
+  -h, --help            show this help message and exit
+  --format {markdown,json}
+                        报告格式：markdown 或 json，默认 markdown
+  --output 路径           报告输出文件；默认输出到终端
+  --max-chars N         单行字幕字符上限，默认 42
+  --quality             改为检查时间顺序、空档、重叠和阅读速度
+  --timeline            检查字幕时间倒序、重叠和超出媒体时长
+  --media-duration 秒    视频时长秒数，仅用于 --timeline 检查
+usage: captioncut bilingual-align [-h] --secondary-subtitles 字幕文件
+                                  [--subtitle-mode {bilingual,primary,secondary}]
+                                  [--pair 主序号:副序号] [--unpair-primary 序号]
+                                  [--unpair-secondary 序号]
+                                  [--subtitle-output 合并字幕 | --overlap-output 投影字幕]
+                                  主字幕
+
+按字幕时间重叠自动匹配两种语言，显示尚未匹配的片段；可用 --pair 修正匹配，并用 --subtitle-output（旧别名 --srt-
+output）导出合并字幕，或用 --overlap-output 按正时长重叠将第二语言字幕投影到主字幕时间轴并导出 SRT 或 VTT。序号从 1
+开始。
+
+positional arguments:
+  主字幕                   主字幕 SRT 或 VTT 文件
+
+options:
+  -h, --help            show this help message and exit
+  --secondary-subtitles 字幕文件
+                        必填，导入第二语言 SRT 或 VTT，与主字幕按时间重叠对齐
+  --subtitle-mode {bilingual,primary,secondary}
+                        双语导出时显示两行，或只显示主字幕/第二语言；默认 bilingual
+  --pair 主序号:副序号        手动匹配字幕序号（从 1 开始），可重复指定
+  --unpair-primary 序号   解除指定主字幕的匹配，可重复指定
+  --unpair-secondary 序号
+                        解除指定第二语言字幕的匹配，可重复指定
+  --subtitle-output 合并字幕, --srt-output 合并字幕
+                        可选，导出当前显示模式的 SRT 或 VTT；根据扩展名选择格式
+  --overlap-output 投影字幕
+                        可选，按正时长重叠投影辅助字幕，并导出 SRT 或 VTT
+usage: captioncut translate [-h] --source-language CODE --target-language CODE
+                            --review-output REVIEW.json [--output OUT.srt]
+                            [--mode {secondary,bilingual}]
+                            INPUT.srt
+
+将字幕文本发送至 MyMemory 在线翻译服务；不需要 API 密钥，但服务有额度限制且可用性取决于网络及服务状态。
+
+positional arguments:
+  INPUT.srt             输入 SRT 字幕文件
+
+options:
+  -h, --help            show this help message and exit
+  --source-language CODE
+                        源语言代码
+  --target-language CODE
+                        目标语言代码
+  --review-output REVIEW.json
+                        保存原文、译文和时间轴的校对项目文件
+  --output OUT.srt      可选的 SRT 输出路径
+  --mode {secondary,bilingual}
+                        SRT 导出为仅第二语言或双语；默认 secondary
+usage: captioncut translation-review [-h] [--set 序号 文本] [--output OUT.srt]
+                                     [--mode {secondary,bilingual}]
+                                     REVIEW.json
+
+校对文件可重复使用；--set 序号从 1 开始，且可重复指定。
+
+positional arguments:
+  REVIEW.json           翻译校对项目文件
+
+options:
+  -h, --help            show this help message and exit
+  --set 序号 文本           设置指定条目的译文，可重复指定
+  --output OUT.srt      可选的 SRT 输出路径
+  --mode {secondary,bilingual}
+                        SRT 导出为仅第二语言或双语；默认 secondary
+usage: captioncut chapters [-h] -s 字幕文件 -o OUTPUT
+                           (--chapters | --points 秒数列表 | --segments JSON文件)
+                           [--chapter-pattern CHAPTER_PATTERN]
+                           [--duration DURATION] [--plan-output JSON文件]
+                           [--dry-run] [--font-size FONT_SIZE]
+                           [--position POSITION]
+                           video
+
+positional arguments:
+  video                 输入视频文件
+
+options:
+  -h, --help            show this help message and exit
+  -s 字幕文件, --subtitles 字幕文件
+                        输入 SRT 或 VTT 字幕文件
+  -o OUTPUT, --output OUTPUT
+                        片段视频与字幕的输出目录
+  --chapters            根据字幕中的章节标题切分，默认识别“第X章/节”和 Chapter N
+  --points 秒数列表         按逗号分隔的内部切分时间点，例如 30,60；起点和视频结尾会自动补齐
+  --segments JSON文件     读取可手动修改的片段计划 JSON，字段为 name、start、end；导出前按起始时间排序
+  --chapter-pattern CHAPTER_PATTERN
+                        自定义章节标题正则表达式，仅与 --chapters 一起使用
+  --duration DURATION   视频时长（秒），默认由 ffprobe 读取
+  --plan-output JSON文件  将当前片段计划保存为可编辑的 JSON 文件
+  --dry-run             只显示切分计划，不导出文件
+  --font-size FONT_SIZE
+                        视频烧录字幕字号，默认 40
+  --position POSITION   字幕位置，默认距底边 8%
+usage: captioncut crop [-h] -o OUTPUT --ratio {9:16,1:1,original,4:5,3:4,16:9}
+                       [--mode {crop,blur}] [--horizontal HORIZONTAL]
+                       [--vertical VERTICAL] [-s 字幕文件] [--start START]
+                       [--end END]
+                       [--offset 秒 | --advance-ms 毫秒 | --delay-ms 毫秒]
+                       [--font-size FONT_SIZE] [--position POSITION]
+                       video
+
+positional arguments:
+  video                 输入视频文件
+
+options:
+  -h, --help            show this help message and exit
+  -o OUTPUT, --output OUTPUT
+                        输出视频文件
+  --ratio {9:16,1:1,original,4:5,3:4,16:9}
+                        导出画幅：9:16 竖屏、1:1 方形、original 保留原比例；兼容 4:5、3:4、16:9 裁切
+  --mode {crop,blur}    取景方式：crop 固定位置裁切（默认）；blur 完整画面加模糊背景，支持
+                        9:16、1:1、original
+  --horizontal HORIZONTAL
+                        水平取景位置百分比，0 为最左，100 为最右，默认 50
+  --vertical VERTICAL   垂直取景位置百分比，0 为最上，100 为最下，默认 50
+  -s 字幕文件, --subtitles 字幕文件
+                        可选，输入 SRT 或 VTT 字幕并烧录到最终画幅
+  --start START         可选，裁剪起点，单位为秒
+  --end END             可选，裁剪终点，单位为秒
+  --offset 秒            有符号的整体字幕偏移秒数，正数延后、负数提前
+  --advance-ms 毫秒       将字幕提前指定毫秒数，正数表示提前；与 --offset、--delay-ms 互斥
+  --delay-ms 毫秒         将字幕延后指定毫秒数，正数表示延后；与 --offset、--advance-ms 互斥
+  --font-size FONT_SIZE
+                        字幕字号，默认 40
+  --position POSITION   字幕位置：距画面底边百分比（0–100）或 bottom、center、top，默认 8
+
+示例：
+  captioncut crop input.mp4 --ratio 9:16 --horizontal 70 --vertical 50 -o vertical.mp4
+  captioncut crop input.mp4 --ratio 9:16 --mode blur -s captions.srt -o vertical.mp4
+  captioncut crop input.mp4 --ratio 1:1 --mode blur --horizontal 60 -o square.mp4
+usage: captioncut audio-export [-h] -o OUTPUT [-f {wav,mp3,aac}]
+                               视频或目录 [视频或目录 ...]
+
+positional arguments:
+  视频或目录                 输入视频文件或目录；多个文件、目录会批量导出（目录仅扫描一级）
+
+options:
+  -h, --help            show this help message and exit
+  -o OUTPUT, --output OUTPUT
+                        单文件输出路径；批量处理时为输出目录
+  -f {wav,mp3,aac}, --format {wav,mp3,aac}
+                        音频格式：wav、mp3 或 aac；默认从单文件扩展名推断，否则为 mp3
+usage: captioncut audio-duck [-h] [-o OUTPUT] [--voice-track VOICE_TRACK]
+                             [--amount-db AMOUNT_DB]
+                             [--recovery RECOVERY_SECONDS] [--start START]
+                             [--end END] [--preview] [--list-tracks]
+                             video
+
+旁白轨道作为压缩器控制信号，其余音轨作为背景音；恢复时长控制说话结束后的平滑恢复速度。
+
+positional arguments:
+  video                 包含旁白和背景音音轨的输入视频
+
+options:
+  -h, --help            show this help message and exit
+  -o OUTPUT, --output OUTPUT
+                        试听输出 .m4a，或自动压低成片 .mp4
+  --voice-track VOICE_TRACK
+                        旁白音轨序号，从 0 开始，默认 0
+  --amount-db AMOUNT_DB
+                        背景压低幅度，0 到 30 dB，默认 12
+  --recovery RECOVERY_SECONDS
+                        说话结束后的恢复时长，0.05 到 9 秒，默认 0.6
+  --start START         可选，处理片段起点（秒）
+  --end END             可选，处理片段终点（秒）
+  --preview             仅生成应用当前参数的音频试听，不导出视频
+  --list-tracks         列出输入视频的音轨序号、编码和标签
+
+示例：
+  captioncut audio-duck input.mp4 --list-tracks
+  captioncut audio-duck input.mp4 --voice-track 0 --amount-db 18 --recovery 0.6 --preview -o preview.m4a
+  captioncut audio-duck input.mp4 --voice-track 0 --amount-db 18 --recovery 0.6 -o ducked.mp4
+usage: captioncut silence-cut [-h] [-o OUTPUT]
+                              [--segments JSON文件 | --plan-output JSON文件]
+                              [--noise-db NOISE_DB]
+                              [--min-duration MIN_DURATION]
+                              [--keep-before KEEP_BEFORE]
+                              [--keep-after KEEP_AFTER] [--dry-run]
+                              video
+
+分析视频真实音轨中的长静音。先用 --plan-output 和 --dry-run 保存可编辑计划，前后保留时长默认各 0.15 秒。将不想剪掉的区间设为 remove=false，再用 --segments 和 -o 导出。
+
+positional arguments:
+  video                 含音轨的输入视频文件
+
+options:
+  -h, --help            show this help message and exit
+  -o OUTPUT, --output OUTPUT
+                        剪除所选静音后的 MP4 输出路径
+  --segments JSON文件     载入已编辑的静音计划；每段的 remove=false 表示保留
+  --plan-output JSON文件  保存包含 start、end、remove 的可编辑静音计划
+  --noise-db NOISE_DB   低于此音量阈值即视为静音，范围 -100 到 0 dB，默认 -35
+  --min-duration MIN_DURATION
+                        静音区间的最短时长（秒），默认 1
+  --keep-before KEEP_BEFORE
+                        每段静音开始处保留的时长（秒），默认 0.15；仅用于自动检测生成计划
+  --keep-after KEEP_AFTER
+                        每段静音结束处保留的时长（秒），默认 0.15；仅用于自动检测生成计划
+  --dry-run             只检测并显示计划，不导出视频
+
+示例：
+  captioncut silence-cut input.mp4 --min-duration 1.5 --noise-db -35 --keep-before 0.2 --keep-after 0.3 --plan-output plan.json --dry-run
+  # 在 plan.json 中把要保留的区间改为 "remove": false
+  captioncut silence-cut input.mp4 --segments plan.json -o compact.mp4
+usage: captioncut retime [-h] [-o 字幕文件] [--preview-only] --source-a 秒
+                         --target-a 秒 --source-b 秒 --target-b 秒
+                         subtitles
+
+按原字幕与视频中的两处对应时间进行双锚点线性校准，同时修正整体偏移与时间漂移，并显示两锚点映射及整轨跨度变化；可先仅预览而不写入文件。不覆盖导入的原字幕文件。
+
+位置参数:
+  subtitles             输入 SRT 或 VTT 字幕文件
+
+选项:
+  -h, --help            显示此帮助信息并退出
+  -o 字幕文件, --output 字幕文件
+                        新 SRT 或 VTT 输出路径，按扩展名选择格式，不能覆盖原字幕；导出时必填
+  --preview-only        只显示两锚点映射及整轨跨度，不写入输出文件（不能与 -o 同用）
+  --source-a 秒          第一处对白在原字幕中的时间（秒）
+  --target-a 秒          第一处对白在视频中的目标时间（秒）
+  --source-b 秒          第二处对白在原字幕中的时间（秒），须大于 --source-a
+  --target-b 秒          第二处对白在视频中的目标时间（秒），须大于 --target-a
+
+全部时间单位为秒；原字幕锚点和视频锚点均须非负、有限且分别严格递增。
+任何字幕校准后开始时间小于 0 或结束时间不大于开始时间等非法区间，均拒绝导出，不裁切或丢弃。
+整体偏移时，可将两处对白分别设为相同的偏移量。
+示例：原字幕 10/110 秒 → 视频 12/122 秒，整轨按 1.1 倍线性调整：
+  captioncut retime captions.srt --source-a 10 --target-a 12 --source-b 110 --target-b 122 -o calibrated.vtt
+  captioncut retime captions.srt --source-a 10 --target-a 12 --source-b 110 --target-b 122 --preview-only
+usage: captioncut subtitle-convert [-h] -o 输出字幕 输入字幕
+
+根据输入和输出文件扩展名自动识别格式，支持 SRT 与 WebVTT 双向转换。
+
+positional arguments:
+  输入字幕                  输入 .srt 或 .vtt 字幕文件
+
+options:
+  -h, --help            show this help message and exit
+  -o 输出字幕, --output 输出字幕
+                        输出 .srt 或 .vtt 字幕文件
+usage: captioncut subtitle-search [-h] 字幕文件 关键词
+
+搜索字幕文本并按起始时间稳定输出原字幕序号、起止时间和命中文本。
+
+位置参数:
+  字幕文件        要搜索的 SRT 或 VTT 字幕文件
+  关键词         要查找的中文或英文文本
+
+选项:
+  -h, --help  显示此帮助信息并退出
+usage: captioncut dialogue-clip [-h] -s 字幕文件 [--match 序号] [--before 秒]
+                                [--after 秒] -o MP4文件 [--subtitle-output SRT文件]
+                                输入视频 关键词
+
+按关键词搜索字幕，显示匹配项序号、原字幕序号、起止时间和台词原文。选择一个匹配项后导出 MP4 和时间轴归零的 SRT，前后保留时长会裁切到视频边界。
+
+位置参数:
+  输入视频                  输入视频文件
+  关键词                   要查找的中文或英文台词
+
+选项:
+  -h, --help            显示此帮助信息并退出
+  -s 字幕文件, --subtitles 字幕文件
+                        输入 SRT 或 VTT 字幕文件
+  --match 序号            从 1 开始的匹配项序号，按起始时间稳定排序；省略时提示输入序号
+  --before 秒            台词前保留的时长，必须为大于或等于 0 的有限数值，默认 0 秒
+  --after 秒             台词后保留的时长，必须为大于或等于 0 的有限数值，默认 0 秒
+  -o MP4文件, --output MP4文件
+                        新 MP4 片段的输出路径
+  --subtitle-output SRT文件
+                        归零字幕的输出路径，默认与 MP4 同目录、同名的 .srt 文件
+
+示例：captioncut dialogue-clip input.mp4 -s captions.srt 灯塔 --match 2 --before
+0.25 --after 0.25 -o clip.mp4 --subtitle-output clip.srt
+usage: captioncut srt-split [-h] --per-file N --output-dir 目录 输入字幕
+
+按输入顺序将 SRT 字幕拆分为多个文件，并保留各条目的时间码和文本。
+
+positional arguments:
+  输入字幕             输入 .srt 字幕文件
+
+options:
+  -h, --help       show this help message and exit
+  --per-file N     每份字幕条数，必须为正整数
+  --output-dir 目录  拆分结果的输出目录
+usage: captioncut merge-srt [-h] [--offsets 秒,秒,...] -o 输出字幕 [--preview]
+                            输入字幕 [输入字幕 ...]
+
+按输入顺序读取多份 SRT，为每段应用对应的秒偏移后按时间合并；输出从 1 连续编号，不覆盖输入或已有输出文件。
+
+positional arguments:
+  输入字幕                  要合并的 .srt 文件，按指定顺序处理（至少两份）
+
+options:
+  -h, --help            show this help message and exit
+  --offsets 秒,秒,...     各输入文件对应的有符号秒偏移，正数延后、负数提前；默认均为 0
+  -o 输出字幕, --output 输出字幕
+                        合并后输出的 .srt 文件，不覆盖输入或已有文件
+  --preview             导出后同时在终端显示完整 SRT 预览
+usage: captioncut subtitle-excerpt [-h] --start 开始时间 --end 结束时间 -o 输出字幕 输入字幕
+
+提取与起止时间有正时长交集的 SRT 字幕，裁切越界部分，并将输出时间轴归零到片段起点；不覆盖输入或已有输出文件。
+
+positional arguments:
+  输入字幕                  输入 .srt 字幕文件
+
+options:
+  -h, --help            show this help message and exit
+  --start 开始时间          片段开始时间：非负秒数或 SRT 时间码，例如 60 或 00:01:00,000
+  --end 结束时间            片段结束时间：非负秒数或 SRT 时间码，必须大于开始时间
+  -o 输出字幕, --output 输出字幕
+                        输出新的 .srt 字幕文件，不覆盖已有文件
+usage: captioncut subtitle-range-clip [-h] -s 字幕文件 --range START:END -o MP4文件
+                                      [--srt-output SRT文件]
+                                      输入视频
+
+按输入字幕顺序从 1 开始选择连续范围，包含起止两条字幕；导出对应源时间范围的 MP4 和时间轴归零的 SRT，不覆盖输入或已有输出文件。
+
+位置参数:
+  输入视频                  输入视频文件，不会修改原视频
+
+选项:
+  -h, --help            显示此帮助信息并退出
+  -s 字幕文件, --subtitles 字幕文件
+                        输入 SRT 或 VTT 字幕文件
+  --range START:END     从 1 开始的连续字幕序号范围，包含首尾，例如 2:5；不是字幕文件中的编号
+  -o MP4文件, --output MP4文件
+                        新 MP4 片段的输出路径
+  --srt-output SRT文件, --subtitle-output SRT文件
+                        归零字幕的输出路径；默认与 MP4 同目录、同名的 .srt 文件
+
+示例：captioncut subtitle-range-clip input.mp4 -s captions.srt --range 2:5 -o
+clip.mp4 --srt-output clip.srt
+usage: captioncut subtitle-wrap [-h] -o 输出字幕 [--max-chars N] 输入字幕
+
+将超过指定字符数的 SRT 字幕行拆分为多行，保留各条字幕的时间码；默认每行最多 42 个字符，不覆盖输入或已有输出文件。
+
+positional arguments:
+  输入字幕                  输入 .srt 字幕文件
+
+options:
+  -h, --help            show this help message and exit
+  -o 输出字幕, --output 输出字幕
+                        输出新的 .srt 字幕文件，不覆盖已有文件
+  --max-chars N         每行最多字符数，必须为正整数，默认 42
+usage: captioncut subtitle-convert-batch [-h] --format {srt,vtt} --output-dir
+                                         目录
+                                         输入字幕 [输入字幕 ...]
+
+将一个或多个 SRT 或 WebVTT 字幕文件批量转换为指定格式，并保存到输出目录。
+
+positional arguments:
+  输入字幕                一个或多个 .srt 或 .vtt 输入字幕文件
+
+options:
+  -h, --help          show this help message and exit
+  --format {srt,vtt}  目标字幕格式：srt 或 vtt
+  --output-dir 目录     批量转换结果的输出目录
+usage: captioncut export-ass [-h] -o ASS文件
+                             [--preset {simple,outline,safe-bottom}]
+                             [--font-size N] [--position 位置]
+                             输入字幕
+
+将输入的 SRT 或 WebVTT 字幕转换为 ASS 字幕文件，可选样式预设、字号和垂直位置。
+
+positional arguments:
+  输入字幕                  输入 .srt 或 .vtt 字幕文件
+
+options:
+  -h, --help            show this help message and exit
+  -o ASS文件, --output ASS文件
+                        输出 .ass 字幕文件
+  --preset {simple,outline,safe-bottom}
+                        ASS 样式预设：simple（简洁）、outline（描边）、safe-bottom（安全底部）；默认
+                        simple
+  --font-size N         字幕字号，范围 1–300；默认沿用所选预设
+  --position 位置         垂直位置：bottom、center、top 或 0–100 百分比（0 顶部、100
+                        底部）；默认沿用所选预设
+usage: captioncut shift-subtitles [-h]
+                                  (--offset 秒 | --advance-ms 毫秒 | --delay-ms 毫秒)
+                                  [--cue-range START:END] [--preview-only]
+                                  输入字幕 输出字幕
+
+按相同秒数整体平移全部字幕，并逐条显示调整前后的时间；--offset 正数表示延后、负数表示提前。正常运行时写入指定输出文件，跨越零点的字幕将从 0
+秒开始，完全位于零点之前的字幕将丢弃并报告数量；使用 --preview-only 时只显示预览。
+
+positional arguments:
+  输入字幕                  输入 .srt 或 .vtt 字幕文件
+  输出字幕                  输出 .srt 或 .vtt 字幕文件
+
+options:
+  -h, --help            show this help message and exit
+  --offset 秒            有符号的整体字幕偏移秒数，正数延后、负数提前
+  --advance-ms 毫秒       将字幕提前指定毫秒数，正数表示提前；与 --offset、--delay-ms 互斥
+  --delay-ms 毫秒         将字幕延后指定毫秒数，正数表示延后；与 --offset、--advance-ms 互斥
+  --cue-range START:END
+                        只平移指定字幕序号范围（从 1 开始，首尾均包含）；默认平移全部字幕
+  --preview-only        仅显示平移前后时间，不写入输出文件
+usage: captioncut replace [-h] --find 文本 --replace 文本 [-o 字幕文件]
+                          [--select 序号列表] [--preview-only] [--yes]
+                          字幕文件
+
+先显示命中数量和每条字幕的替换前后文本；指定 -o 后会在预览后请求确认，确认后根据输出扩展名写入新 SRT 或 VTT，不会覆盖输入文件。查找区分大小写并按原文逐字匹配；每条选中字幕中的所有匹配处都会替换。
+
+位置参数:
+  字幕文件                  输入 SRT 或 VTT 字幕文件
+
+选项:
+  -h, --help            显示此帮助信息并退出
+  --find 文本             要查找的文本，区分大小写并逐字匹配；每条字幕中的所有匹配处都会替换
+  --replace 文本, --new-text 文本
+                        替换后的文本
+  -o 字幕文件, --output 字幕文件
+                        新 SRT 或 VTT 输出路径；根据扩展名选择格式，省略时只预览
+  --select 序号列表         只替换指定命中的字幕序号，按输入 SRT 字幕序号从 1 开始（VTT 同理），逗号分隔，例如
+                        1,3；默认选择全部命中项
+  --preview-only, --dry-run
+                        仅预览，不导出；省略 -o 时默认只预览
+  --yes                 跳过确认提示并导出；必须指定 -o/--output
+
+示例：
+  captioncut replace captions.srt --find 剪影 --replace 剪映
+  captioncut replace captions.srt --find 剪影 --replace 剪映 -o corrected.srt
+  captioncut replace captions.srt --find 剪影 --replace 剪映 --select 1,3 -o corrected.srt --yes
+usage: captioncut highlight-reel [-h] -s 字幕文件 --select 序号列表 [--padding 秒] -o
+                                 视频文件 --subtitle-output 字幕文件
+                                 video
+
+按字幕序号选择片段，设置统一的前后留白，自动合并重叠区间并重排 SRT 或 VTT 时间轴。
+
+positional arguments:
+  video                 输入视频文件
+
+options:
+  -h, --help            show this help message and exit
+  -s 字幕文件, --subtitles 字幕文件
+                        输入 SRT 或 VTT 字幕文件
+  --select 序号列表         要保留的字幕序号，从 1 开始，逗号分隔，例如 1,3；可重复指定
+  --padding 秒           每个片段前后统一增加的留白，默认 0 秒
+  -o 视频文件, --output 视频文件
+                        精彩合集视频输出路径
+  --subtitle-output 字幕文件, --srt-output 字幕文件
+                        按合集新时间轴重排的 SRT 或 VTT 输出路径；根据扩展名选择格式
+
+示例：
+  captioncut highlight-reel input.mp4 -s captions.srt --select 1,3 --padding 0.15 -o highlights.mp4 --subtitle-output highlights.vtt
+usage: captioncut region-blur [-h] --regions JSON文件 -o OUTPUT [--preview-at 秒]
+                              [--preview-output 图片文件]
+                              video
+
+根据 JSON 中的源画面像素坐标和生效时间模糊最多 5 个矩形区域。区域固定在画面位置，不会跟踪移动目标。
+
+positional arguments:
+  video                 输入视频文件
+
+options:
+  -h, --help            show this help message and exit
+  --regions JSON文件      模糊区域计划，最多 5 个固定矩形
+  -o OUTPUT, --output OUTPUT
+                        模糊视频副本的输出路径，不会修改原视频
+  --preview-at 秒        同时生成此时间点应用真实滤镜后的预览帧
+  --preview-output 图片文件
+                        预览帧输出路径，默认打码预览.jpg
+
+区域计划可以是对象数组，或包含 regions 数组的对象；每个区域包含 x、y、width、height、start、end，并可选 strength（1–50）。坐标以源视频左上角为原点，时间单位为秒。
+示例：
+  captioncut region-blur input.mp4 --regions regions.json --preview-at 1.5 --preview-output preview.jpg -o blurred.mp4
+usage: python -m captioncut.gif_export [-h] -o OUTPUT [--start START] --end
+                                       END [--width WIDTH] [--fps FPS]
+                                       video
+
+从本地视频截取片段并导出为 GIF，不修改原视频。
+
+positional arguments:
+  video                 本地输入视频文件
+
+options:
+  -h, --help            show this help message and exit
+  -o OUTPUT, --output OUTPUT
+                        GIF 输出文件路径
+  --start START         片段起始时间，单位为秒，默认 0
+  --end END             片段结束时间，单位为秒
+  --width WIDTH         GIF 输出宽度，单位为像素，默认 480
+  --fps FPS             GIF 帧率，单位为帧/秒，默认 12
+......                                                                   [100%]
+6 passed in 0.49s
+.................................................                        [100%]
+49 passed in 3.91s

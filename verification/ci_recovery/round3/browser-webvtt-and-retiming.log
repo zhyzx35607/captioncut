@@ -1,0 +1,546 @@
+=== browser-webvtt-and-retiming round3 ===
+HEAD=367da525976b4590e57717dce1f67204c5a41e5a
+Hit:1 https://dl.google.com/linux/chrome-stable/deb stable InRelease
+Hit:2 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:3 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:4 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:5 https://deb.nodesource.com/node_22.x nodistro InRelease
+Hit:6 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+ffmpeg is already the newest version (7:6.1.1-3ubuntu5).
+espeak-ng is already the newest version (1.51+dfsg-12build1).
+fonts-noto-cjk is already the newest version (1:20230817+repack1-3).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'sudo apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 138 not upgraded.
+Using CPython 3.12.16
+Creating virtual environment at: .tmp/runner/browser-webvtt/venv
+Resolved 13 packages in 6ms
+   Building captioncut @ file:///data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery
+Downloading pygments (1.2MiB)
+Downloading playwright (51.9MiB)
+Downloading ruff (10.2MiB)
+ Downloaded pygments
+      Built captioncut @ file:///data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery
+ Downloaded ruff
+ Downloaded playwright
+Prepared 9 packages in 1m 39s
+Installed 9 packages in 155ms
+ + captioncut==1.0.0 (from file:///data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery)
+ + greenlet==3.5.6
+ + iniconfig==2.3.1
+ + packaging==26.4
+ + playwright==1.65.3
+ + pluggy==1.7.0
+ + pygments==2.21.0
+ + pytest==9.2.0
+ + ruff==0.17.7
+Installing dependencies...
+Hit:1 https://dl.google.com/linux/chrome-stable/deb stable InRelease
+Hit:2 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:4 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:5 https://deb.nodesource.com/node_22.x nodistro InRelease
+Hit:6 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+libasound2t64 is already the newest version (1.2.11-1ubuntu0.6).
+libatk-bridge2.0-0t64 is already the newest version (2.52.0-1build1).
+libatk1.0-0t64 is already the newest version (2.52.0-1build1).
+libatspi2.0-0t64 is already the newest version (2.52.0-1build1).
+libcairo2 is already the newest version (1.18.0-3build1).
+libcups2t64 is already the newest version (2.4.7-1.2ubuntu7.17).
+libdbus-1-3 is already the newest version (1.14.10-4ubuntu4.2).
+libdrm2 is already the newest version (2.4.125-1ubuntu0.1~24.04.2).
+libgbm1 is already the newest version (25.2.8-0ubuntu0.24.04.5).
+libglib2.0-0t64 is already the newest version (2.80.0-6ubuntu3.10).
+libnspr4 is already the newest version (2:4.35-1.1build1).
+libnss3 is already the newest version (2:3.98-1ubuntu0.3).
+libpango-1.0-0 is already the newest version (1.52.1+ds-1ubuntu0.24.04.1).
+libx11-6 is already the newest version (2:1.8.7-1ubuntu0.1).
+libxcb1 is already the newest version (1.15-1ubuntu2).
+libxcomposite1 is already the newest version (1:0.4.5-1build3).
+libxdamage1 is already the newest version (1:1.1.6-1build1).
+libxext6 is already the newest version (2:1.3.4-1build2).
+libxfixes3 is already the newest version (1:6.0.0-2build1).
+libxkbcommon0 is already the newest version (1.6.0-1build1).
+libxrandr2 is already the newest version (2:1.5.2-2build1).
+xvfb is already the newest version (2:21.1.12-1ubuntu1.9).
+fonts-noto-color-emoji is already the newest version (2.047-0ubuntu0.24.04.1).
+fonts-unifont is already the newest version (1:15.1.01-1build1).
+libfontconfig1 is already the newest version (2.15.0-1.1ubuntu2).
+libfreetype6 is already the newest version (2.13.2+dfsg-1ubuntu0.2).
+xfonts-cyrillic is already the newest version (1:1.0.5+nmu1).
+xfonts-scalable is already the newest version (1:1.0.3-1.3).
+fonts-liberation is already the newest version (1:2.1.5-3).
+fonts-ipafont-gothic is already the newest version (00303-21ubuntu1).
+fonts-wqy-zenhei is already the newest version (0.9.45-8).
+fonts-tlwg-loma-otf is already the newest version (1:0.7.3-1).
+fonts-freefont-ttf is already the newest version (20211204+svn4273-2).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 138 not upgraded.
+Downloading Chrome Headless Shell 159.0.8154.6 (playwright chromium-headless-shell v1255)[2m from https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip[22m
+|                                                                                |   0% of 125.7 MiB
+|■■■■■■■■                                                                        |  10% of 125.7 MiB
+|■■■■■■■■■■■■■■■■                                                                |  20% of 125.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 125.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 125.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 125.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 125.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 125.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 125.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 125.7 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 125.7 MiB
+Chrome Headless Shell 159.0.8154.6 (playwright chromium-headless-shell v1255) downloaded to /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-playwright-browsers/chromium_headless_shell-1255
+Downloading FFmpeg (playwright ffmpeg v1013)[2m from https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/ffmpeg-linux.zip[22m
+|                                                                                |   0% of 2.2 MiB
+|■■■■■■■■                                                                        |  10% of 2.2 MiB
+|■■■■■■■■■■■■■■■■                                                                |  20% of 2.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 2.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 2.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 2.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 2.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 2.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 2.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 2.2 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 2.2 MiB
+FFmpeg (playwright ffmpeg v1013) downloaded to /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-playwright-browsers/ffmpeg-1013
+Playwright Chromium 159.0.8154.6 已启动
+.                                                                        [100%]
+1 passed in 37.70s
+Evidence directory: /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-keyword-seek-evidence-1dumvo0z
+WebVTT browser smoke passed: Chinese bilingual cues preview and round-trip through export.
+.............................................................            [100%]
+61 passed in 98.38s (0:01:38)
+Evidence directory: <ARTIFACT_DIR>
+CLI command: python -m captioncut retime <ARTIFACT_DIR>/人为漂移字幕.srt --output <ARTIFACT_DIR>/命令行双锚点校正.srt --source-a 2 --target-a 3 --source-b 12 --target-b 15
+CLI stdout:
+锚点 A（原字幕 → 视频）：2.000 秒 → 3.000 秒
+锚点 B（原字幕 → 视频）：12.000 秒 → 15.000 秒
+线性倍率：1.200000 倍
+锚点偏移（视频 − 原字幕）：A +1.000 秒，B +3.000 秒（变化 +2.000 秒）
+整轨跨度：0.500–17.000 秒（16.500 秒） → 1.200–21.000 秒（19.800 秒）
+调整后的字幕已导出：<ARTIFACT_DIR>/命令行双锚点校正.srt
+CLI stderr:
+
+CLI exit code: 0
+CLI output log: cli-retime.log
+Evidence directory: <ARTIFACT_DIR>
+Fixture video: 原创夜航短片.mp4
+Drifted subtitle fixture: 人为漂移字幕.srt
+Before screenshot: calibration-before.png
+After screenshot: calibration-after.png
+Preview/export verification: calibration-verification.json
+CLI two-anchor SRT: 命令行双锚点校正.srt
+Exported SRT: f4b1a423_原创夜航短片_字幕_81bcc80a.srt
+Downloaded and parsed WebVTT: f4b1a423_原创夜航短片_字幕_d427e3db.vtt
+Server log: server.log
+Browser health: {"console_errors": [], "page_errors": [], "http_errors": []}
+Exported SRT timestamps and cue text:
+1
+00:00:01,200 --> 00:00:02,400
+夜航者离开蓝色星港。
+
+2
+00:00:03,000 --> 00:00:04,200
+远处的金色信标开始闪烁。
+
+3
+00:00:06,600 --> 00:00:07,800
+飞船穿过一片安静的星云。
+
+4
+00:00:09,000 --> 00:00:10,200
+航线尽头出现新的光点。
+
+5
+00:00:12,600 --> 00:00:13,800
+引擎声渐渐融进宇宙的寂静。
+
+6
+00:00:15,000 --> 00:00:16,200
+旅程在晨光抵达前继续。
+
+7
+00:00:19,800 --> 00:00:21,000
+星港已经成为身后的微光。
+Downloaded WebVTT timestamps and cue text:
+WEBVTT
+
+00:00:01.200 --> 00:00:02.400
+夜航者离开蓝色星港。
+
+00:00:03.000 --> 00:00:04.200
+远处的金色信标开始闪烁。
+
+00:00:06.600 --> 00:00:07.800
+飞船穿过一片安静的星云。
+
+00:00:09.000 --> 00:00:10.200
+航线尽头出现新的光点。
+
+00:00:12.600 --> 00:00:13.800
+引擎声渐渐融进宇宙的寂静。
+
+00:00:15.000 --> 00:00:16.200
+旅程在晨光抵达前继续。
+
+00:00:19.800 --> 00:00:21.000
+星港已经成为身后的微光。
+Preview/export time reconciliation:
+夜航者离开蓝色星港。: preview=1.20–2.40 秒, export=1.20–2.40s, expected=1.20–2.40s
+远处的金色信标开始闪烁。: preview=3.00–4.20 秒, export=3.00–4.20s, expected=3.00–4.20s
+飞船穿过一片安静的星云。: preview=6.60–7.80 秒, export=6.60–7.80s, expected=6.60–7.80s
+航线尽头出现新的光点。: preview=9.00–10.20 秒, export=9.00–10.20s, expected=9.00–10.20s
+引擎声渐渐融进宇宙的寂静。: preview=12.60–13.80 秒, export=12.60–13.80s, expected=12.60–13.80s
+旅程在晨光抵达前继续。: preview=15.00–16.20 秒, export=15.00–16.20s, expected=15.00–16.20s
+星港已经成为身后的微光。: preview=19.80–21.00 秒, export=19.80–21.00s, expected=19.80–21.00s
+Calibration smoke passed: CLI and browser two-anchor calibration, preview, playback, SRT/VTT export readback, and browser health match.
+Smoke script exit status: 0
+锚点 A（原字幕 → 视频）：2.000 秒 → 3.000 秒
+锚点 B（原字幕 → 视频）：10.000 秒 → 13.000 秒
+线性倍率：1.250000 倍
+锚点偏移（视频 − 原字幕）：A +1.000 秒，B +3.000 秒（变化 +2.000 秒）
+整轨跨度：2.000–11.000 秒（9.000 秒） → 3.000–14.250 秒（11.250 秒）
+调整后的字幕已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-two-anchor-sync-x9jho2tj/calibrated.srt
+双锚点字幕同步冒烟通过：两锚点、中间字幕、字幕时长、预览解码和输入 SHA256 均已核验。
+抽帧与校验报告：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-two-anchor-sync-x9jho2tj
+双锚点字幕同步视频渲染冒烟通过：CLI 成片通过 ffprobe 与完整解码。
+验证证据目录：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-two-anchor-render-evidence-o9obgg2u
+验收摘要：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-two-anchor-render-evidence-o9obgg2u/two-anchor-render-sync.json
+.............                                                            [100%]
+13 passed in 27.40s
+Batch time-shift smoke passed: CLI, web preview, SRT, and VTT.
+字幕偏移冒烟通过：CLI、网页预览、SRT/WebVTT 下载与成片均符合预期。
+Subtitle time-shift smoke passed: CLI, web preview, and SRT export.
+Fixtures and artifacts saved under TMPDIR: /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu
+Artifacts saved to: /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/artifacts
+Complete observed command/output evidence:
+[
+  {
+    "command": [
+      "ffmpeg",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=black:s=320x180:r=25:d=3",
+      "-f",
+      "lavfi",
+      "-i",
+      "anullsrc=channel_layout=stereo:sample_rate=44100",
+      "-t",
+      "3",
+      "-map",
+      "0:v:0",
+      "-map",
+      "1:a:0",
+      "-c:a",
+      "aac",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-movflags",
+      "+faststart",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/sample.mp4"
+    ],
+    "cwd": "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery",
+    "returncode": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "ffprobe",
+      "-v",
+      "error",
+      "-show_entries",
+      "stream=codec_type,codec_name,width,height:format=duration",
+      "-of",
+      "json",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/sample.mp4"
+    ],
+    "cwd": "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery",
+    "returncode": 0,
+    "stdout": "{\n    \"programs\": [\n\n    ],\n    \"streams\": [\n        {\n            \"codec_name\": \"h264\",\n            \"codec_type\": \"video\",\n            \"width\": 320,\n            \"height\": 180\n        },\n        {\n            \"codec_name\": \"aac\",\n            \"codec_type\": \"audio\"\n        }\n    ],\n    \"format\": {\n        \"duration\": \"3.000000\"\n    }\n}\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "ffmpeg",
+      "-v",
+      "error",
+      "-xerror",
+      "-i",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/sample.mp4",
+      "-f",
+      "null",
+      "-"
+    ],
+    "cwd": "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery",
+    "returncode": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/venv/bin/python",
+      "-m",
+      "captioncut",
+      "shift-subtitles",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/input.srt",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-zero.srt",
+      "--offset",
+      "0"
+    ],
+    "cwd": "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery",
+    "returncode": 0,
+    "stdout": "输入字幕：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/input.srt\n输出字幕：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-zero.srt\n字幕偏移：+0.000 秒；共 2 条字幕。\n跨越零点并从 0 秒开始：0 条字幕。\n完全位于零点之前并丢弃：0 条字幕。\n\n第 1 条字幕（平移）\n调整前：0.125–0.625 秒\n调整后：0.125–0.625 秒\n\n第 2 条字幕（平移）\n调整前：1.125–1.625 秒\n调整后：1.125–1.625 秒\n字幕平移完成：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-zero.srt\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/venv/bin/python",
+      "-m",
+      "captioncut",
+      "shift-subtitles",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/input.srt",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-positive.srt",
+      "--offset",
+      "+0.250"
+    ],
+    "cwd": "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery",
+    "returncode": 0,
+    "stdout": "输入字幕：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/input.srt\n输出字幕：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-positive.srt\n字幕偏移：+0.250 秒；共 2 条字幕。\n跨越零点并从 0 秒开始：0 条字幕。\n完全位于零点之前并丢弃：0 条字幕。\n\n第 1 条字幕（平移）\n调整前：0.125–0.625 秒\n调整后：0.375–0.875 秒\n\n第 2 条字幕（平移）\n调整前：1.125–1.625 秒\n调整后：1.375–1.875 秒\n字幕平移完成：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-positive.srt\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/venv/bin/python",
+      "-m",
+      "captioncut",
+      "shift-subtitles",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/input.srt",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-negative.srt",
+      "--offset",
+      "-0.250"
+    ],
+    "cwd": "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery",
+    "returncode": 0,
+    "stdout": "输入字幕：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/input.srt\n输出字幕：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-negative.srt\n字幕偏移：-0.250 秒；共 2 条字幕。\n跨越零点并从 0 秒开始：1 条字幕。\n完全位于零点之前并丢弃：0 条字幕。\n\n第 1 条字幕（平移）\n调整前：0.125–0.625 秒\n调整后：0.000–0.375 秒（开始时间截至 0 秒）\n\n第 2 条字幕（平移）\n调整前：1.125–1.625 秒\n调整后：0.875–1.375 秒\n字幕平移完成：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-negative.srt\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/venv/bin/python",
+      "-m",
+      "captioncut",
+      "shift-subtitles",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/input.srt",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-partial.srt",
+      "--offset",
+      "-0.625"
+    ],
+    "cwd": "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery",
+    "returncode": 0,
+    "stdout": "输入字幕：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/input.srt\n输出字幕：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-partial.srt\n字幕偏移：-0.625 秒；共 2 条字幕。\n跨越零点并从 0 秒开始：0 条字幕。\n完全位于零点之前并丢弃：1 条字幕。\n\n第 1 条字幕（丢弃）\n调整前：0.125–0.625 秒\n调整后：结束于 0.000 秒，字幕将丢弃\n\n第 2 条字幕（平移）\n调整前：1.125–1.625 秒\n调整后：0.500–1.000 秒\n字幕平移完成：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-partial.srt\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/venv/bin/python",
+      "-m",
+      "captioncut",
+      "shift-subtitles",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/input.srt",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-all-removed.srt",
+      "--offset",
+      "-2.0"
+    ],
+    "cwd": "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery",
+    "returncode": 1,
+    "stdout": "输入字幕：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/input.srt\n输出字幕：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/cli-all-removed.srt\n字幕偏移：-2.000 秒；共 2 条字幕。\n跨越零点并从 0 秒开始：0 条字幕。\n完全位于零点之前并丢弃：2 条字幕。\n\n第 1 条字幕（丢弃）\n调整前：0.125–0.625 秒\n调整后：结束于 -1.375 秒，字幕将丢弃\n\n第 2 条字幕（丢弃）\n调整前：1.125–1.625 秒\n调整后：结束于 -0.375 秒，字幕将丢弃\n",
+    "stderr": "错误：平移后全部 2 条字幕都位于零点之前，未写入输出文件；请减小提前量或调整字幕时间。\n"
+  },
+  {
+    "command": [
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/venv/bin/python",
+      "-m",
+      "captioncut",
+      "serve",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "51823",
+      "--workspace",
+      "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/web-workspace"
+    ],
+    "cwd": "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery",
+    "returncode": -15,
+    "stdout": "",
+    "stderr": "",
+    "stderr_merged_into_stdout": true,
+    "log_path": "/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-time-shift-sy2e7hsu/web-server.log"
+  }
+]
+........................................................................ [ 88%]
+.........                                                                [100%]
+81 passed in 26.39s
+字幕截取归零 CLI 冒烟通过（/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/venv/bin/captioncut）：3 条/10 秒、精确边界、多行、连续编号、中文错误与源文件保护；拆分、校准、质量报告回归通过。
+Generated subtitle range: 0.00–3.00 seconds
+Generated-range screenshot: /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-range-3821624-1797975643143218330-generated.png
+Exported-range screenshot: /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/captioncut-subtitle-range-3821624-1797975643143218330-exported.png
+Downloaded MP4: /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/pytest-of-root/pytest-4/test_browser_exports_selected_0/第1章_让画面开始.mp4
+Downloaded SRT: /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/browser-webvtt/pytest-of-root/pytest-4/test_browser_exports_selected_0/第1章_让画面开始.srt
+Exported duration: 2.000 seconds; full decode: successful
+Rebased SRT cues: [('第1章：让画面开始', 0.0, 1.1), ('金色方块与绿色长条，在深蓝色画布中相遇。', 1.1, 2.0)]
+Browser console errors: []
+Browser page errors: []
+HTTP 5xx responses: []
+.
+1 passed in 15.52s
+.
+1 passed in 22.22s

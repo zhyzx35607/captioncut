@@ -1,0 +1,479 @@
++ apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120)
++ sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120 update
+Hit:1 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:2 https://dl.google.com/linux/chrome-stable/deb stable InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:4 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:5 https://deb.nodesource.com/node_22.x nodistro InRelease
+Hit:6 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Reading package lists...
++ sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=120 -o Acquire::https::Timeout=120 install -y --no-install-recommends ffmpeg espeak-ng fonts-noto-cjk
+Reading package lists...
+Building dependency tree...
+Reading state information...
+ffmpeg is already the newest version (7:6.1.1-3ubuntu5).
+espeak-ng is already the newest version (1.51+dfsg-12build1).
+fonts-noto-cjk is already the newest version (1:20230817+repack1-3).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'sudo apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 138 not upgraded.
++ uv sync --locked --group dev
+Resolved 13 packages in 8ms
+Checked 9 packages in 0.41ms
++ uv run python examples/vertical_reframe/generate_sample.py --output /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-demo.mp4
+已生成示例视频：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-demo.mp4
++ for mode in crop blur
++ uv run captioncut crop /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-demo.mp4 --ratio 9:16 --mode crop --horizontal 50 --vertical 50 --subtitles examples/vertical_reframe/sample.srt --output /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-crop.mp4 --start 1 --end 7 --font-size 32 --position 8
+视频已按 9:16 画幅以固定位置裁切方式导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-crop.mp4
++ for mode in crop blur
++ uv run captioncut crop /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-demo.mp4 --ratio 9:16 --mode blur --horizontal 50 --vertical 50 --subtitles examples/vertical_reframe/sample.srt --output /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-blur.mp4 --start 1 --end 7 --font-size 32 --position 8
+视频已按 9:16 画幅以完整画面加模糊背景方式导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-blur.mp4
++ uv run python - /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-crop.mp4 /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-blur.mp4
+/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-crop.mp4 可完整解码：396×704，6.000 秒，含音轨
+/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-reframe-blur.mp4 可完整解码：396×704，6.000 秒，含音轨
++ uv run python examples/audio_export/generate_sample.py --output /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-audio-demo.mp4
+已生成示例视频：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-audio-demo.mp4
++ uv run captioncut audio-export /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-audio-demo.mp4 --output /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-audio-demo.mp3 --format mp3
+正在导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-audio-demo.mp4（音轨时长 6.00 秒，目标格式 MP3）
+音轨已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-audio-demo.mp3
++ uv run python - /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-audio-demo.mp3
+MP3 音轨可完整解码：6.048 秒
++ uv run python -m captioncut.gif_export examples/gif_export/sample.mp4 --output /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-sample.gif --start 1 --end 5 --width 320 --fps 10
+GIF 已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-sample.gif
+文件体积：5,052 字节（4.9 KiB）
++ bash scripts/smoke_ci_export_recovery.sh
+Using CPython 3.12.16
+Creating virtual environment at: .tmp/runner/media-exports/captioncut-ci-export.RnZ5hd/venv
+Resolved 13 packages in 3ms
+Installed 1 package in 11ms
+ + captioncut==1.0.0 (from file:///data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery)
+已生成示例视频：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-ci-export.RnZ5hd/input.mp4
+视频已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-ci-export.RnZ5hd/output.mp4
+字幕文件已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-ci-export.RnZ5hd/output.srt
+ffprobe 验证通过：640×360，4.000 秒，含 AAC 音轨
+字幕视频导出冒烟通过；ffprobe 和完整解码均通过。临时文件位于 /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-ci-export.RnZ5hd，退出时已清理。
++ uv run pytest -q tests/test_vertical_reframe_smoke.py
+...                                                                      [100%]
+3 passed in 8.70s
++ uv run pytest -q tests/test_video_preview.py
+.............                                                            [100%]
+13 passed in 0.40s
++ uv run python scripts/smoke_subtitle_burn_preview.py
+字幕预览与成片 CLI 冒烟通过：两种视频均可解码，输入视频未改变，失败信息符合预期。
++ uv run python scripts/smoke_captioncut_burned_preview.py
+预览输出路径：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-burned-preview-ny0koob3/preview.mp4
+字幕预览 CLI 冒烟通过：非零起点字幕时机和时长正确、完整可解码，两个输入均未改变。
++ uv run pytest -q tests/test_burn_subtitles_cli.py
+..                                                                       [100%]
+2 passed in 6.40s
++ uv run python scripts/smoke_burn_subtitles.py
+字幕烧录冒烟通过：输出可完整解码、抽样画面可见字幕，源视频与字幕字节未改变。
++ uv run pytest -q tests/test_highlight_reel.py tests/test_highlight_reel_cli.py tests/test_transcript_montage_web.py
+....                                                                     [100%]
+4 passed in 6.22s
++ ffmpeg -version
+ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers
+built with gcc 13 (Ubuntu 13.2.0-23ubuntu3)
+configuration: --prefix=/usr --extra-version=3ubuntu5 --toolchain=hardened --libdir=/usr/lib/x86_64-linux-gnu --incdir=/usr/include/x86_64-linux-gnu --arch=amd64 --enable-gpl --disable-stripping --disable-omx --enable-gnutls --enable-libaom --enable-libass --enable-libbs2b --enable-libcaca --enable-libcdio --enable-libcodec2 --enable-libdav1d --enable-libflite --enable-libfontconfig --enable-libfreetype --enable-libfribidi --enable-libglslang --enable-libgme --enable-libgsm --enable-libharfbuzz --enable-libmp3lame --enable-libmysofa --enable-libopenjpeg --enable-libopenmpt --enable-libopus --enable-librubberband --enable-libshine --enable-libsnappy --enable-libsoxr --enable-libspeex --enable-libtheora --enable-libtwolame --enable-libvidstab --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx265 --enable-libxml2 --enable-libxvid --enable-libzimg --enable-openal --enable-opencl --enable-opengl --disable-sndio --enable-libvpl --disable-libmfx --enable-libdc1394 --enable-libdrm --enable-libiec61883 --enable-chromaprint --enable-frei0r --enable-ladspa --enable-libbluray --enable-libjack --enable-libpulse --enable-librabbitmq --enable-librist --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libx264 --enable-libzmq --enable-libzvbi --enable-lv2 --enable-sdl2 --enable-libplacebo --enable-librav1e --enable-pocketsphinx --enable-librsvg --enable-libjxl --enable-shared
+libavutil      58. 29.100 / 58. 29.100
+libavcodec     60. 31.102 / 60. 31.102
+libavformat    60. 16.100 / 60. 16.100
+libavdevice    60.  3.100 / 60.  3.100
+libavfilter     9. 12.100 /  9. 12.100
+libswscale      7.  5.100 /  7.  5.100
+libswresample   4. 12.100 /  4. 12.100
+libpostproc    57.  3.100 / 57.  3.100
++ ffprobe -version
+ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers
+built with gcc 13 (Ubuntu 13.2.0-23ubuntu3)
+configuration: --prefix=/usr --extra-version=3ubuntu5 --toolchain=hardened --libdir=/usr/lib/x86_64-linux-gnu --incdir=/usr/include/x86_64-linux-gnu --arch=amd64 --enable-gpl --disable-stripping --disable-omx --enable-gnutls --enable-libaom --enable-libass --enable-libbs2b --enable-libcaca --enable-libcdio --enable-libcodec2 --enable-libdav1d --enable-libflite --enable-libfontconfig --enable-libfreetype --enable-libfribidi --enable-libglslang --enable-libgme --enable-libgsm --enable-libharfbuzz --enable-libmp3lame --enable-libmysofa --enable-libopenjpeg --enable-libopenmpt --enable-libopus --enable-librubberband --enable-libshine --enable-libsnappy --enable-libsoxr --enable-libspeex --enable-libtheora --enable-libtwolame --enable-libvidstab --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx265 --enable-libxml2 --enable-libxvid --enable-libzimg --enable-openal --enable-opencl --enable-opengl --disable-sndio --enable-libvpl --disable-libmfx --enable-libdc1394 --enable-libdrm --enable-libiec61883 --enable-chromaprint --enable-frei0r --enable-ladspa --enable-libbluray --enable-libjack --enable-libpulse --enable-librabbitmq --enable-librist --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libx264 --enable-libzmq --enable-libzvbi --enable-lv2 --enable-sdl2 --enable-libplacebo --enable-librav1e --enable-pocketsphinx --enable-librsvg --enable-libjxl --enable-shared
+libavutil      58. 29.100 / 58. 29.100
+libavcodec     60. 31.102 / 60. 31.102
+libavformat    60. 16.100 / 60. 16.100
+libavdevice    60.  3.100 / 60.  3.100
+libavfilter     9. 12.100 /  9. 12.100
+libswscale      7.  5.100 /  7.  5.100
+libswresample   4. 12.100 /  4. 12.100
+libpostproc    57.  3.100 / 57.  3.100
++ uv run python scripts/smoke_subtitle_range_clip.py
+$ ffmpeg -version
+退出码：0
+stdout:
+ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers
+built with gcc 13 (Ubuntu 13.2.0-23ubuntu3)
+configuration: --prefix=/usr --extra-version=3ubuntu5 --toolchain=hardened --libdir=/usr/lib/x86_64-linux-gnu --incdir=/usr/include/x86_64-linux-gnu --arch=amd64 --enable-gpl --disable-stripping --disable-omx --enable-gnutls --enable-libaom --enable-libass --enable-libbs2b --enable-libcaca --enable-libcdio --enable-libcodec2 --enable-libdav1d --enable-libflite --enable-libfontconfig --enable-libfreetype --enable-libfribidi --enable-libglslang --enable-libgme --enable-libgsm --enable-libharfbuzz --enable-libmp3lame --enable-libmysofa --enable-libopenjpeg --enable-libopenmpt --enable-libopus --enable-librubberband --enable-libshine --enable-libsnappy --enable-libsoxr --enable-libspeex --enable-libtheora --enable-libtwolame --enable-libvidstab --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx265 --enable-libxml2 --enable-libxvid --enable-libzimg --enable-openal --enable-opencl --enable-opengl --disable-sndio --enable-libvpl --disable-libmfx --enable-libdc1394 --enable-libdrm --enable-libiec61883 --enable-chromaprint --enable-frei0r --enable-ladspa --enable-libbluray --enable-libjack --enable-libpulse --enable-librabbitmq --enable-librist --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libx264 --enable-libzmq --enable-libzvbi --enable-lv2 --enable-sdl2 --enable-libplacebo --enable-librav1e --enable-pocketsphinx --enable-librsvg --enable-libjxl --enable-shared
+libavutil      58. 29.100 / 58. 29.100
+libavcodec     60. 31.102 / 60. 31.102
+libavformat    60. 16.100 / 60. 16.100
+libavdevice    60.  3.100 / 60.  3.100
+libavfilter     9. 12.100 /  9. 12.100
+libswscale      7.  5.100 /  7.  5.100
+libswresample   4. 12.100 /  4. 12.100
+libpostproc    57.  3.100 / 57.  3.100
+
+stderr:
+
+$ ffprobe -version
+退出码：0
+stdout:
+ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers
+built with gcc 13 (Ubuntu 13.2.0-23ubuntu3)
+configuration: --prefix=/usr --extra-version=3ubuntu5 --toolchain=hardened --libdir=/usr/lib/x86_64-linux-gnu --incdir=/usr/include/x86_64-linux-gnu --arch=amd64 --enable-gpl --disable-stripping --disable-omx --enable-gnutls --enable-libaom --enable-libass --enable-libbs2b --enable-libcaca --enable-libcdio --enable-libcodec2 --enable-libdav1d --enable-libflite --enable-libfontconfig --enable-libfreetype --enable-libfribidi --enable-libglslang --enable-libgme --enable-libgsm --enable-libharfbuzz --enable-libmp3lame --enable-libmysofa --enable-libopenjpeg --enable-libopenmpt --enable-libopus --enable-librubberband --enable-libshine --enable-libsnappy --enable-libsoxr --enable-libspeex --enable-libtheora --enable-libtwolame --enable-libvidstab --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx265 --enable-libxml2 --enable-libxvid --enable-libzimg --enable-openal --enable-opencl --enable-opengl --disable-sndio --enable-libvpl --disable-libmfx --enable-libdc1394 --enable-libdrm --enable-libiec61883 --enable-chromaprint --enable-frei0r --enable-ladspa --enable-libbluray --enable-libjack --enable-libpulse --enable-librabbitmq --enable-librist --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libx264 --enable-libzmq --enable-libzvbi --enable-lv2 --enable-sdl2 --enable-libplacebo --enable-librav1e --enable-pocketsphinx --enable-librsvg --enable-libjxl --enable-shared
+libavutil      58. 29.100 / 58. 29.100
+libavcodec     60. 31.102 / 60. 31.102
+libavformat    60. 16.100 / 60. 16.100
+libavdevice    60.  3.100 / 60.  3.100
+libavfilter     9. 12.100 /  9. 12.100
+libswscale      7.  5.100 /  7.  5.100
+libswresample   4. 12.100 /  4. 12.100
+libpostproc    57.  3.100 / 57.  3.100
+
+stderr:
+
+$ ffmpeg -y -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -t 4.0 -an -c:v libx264 -pix_fmt yuv420p -movflags +faststart '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-subtitle-range-clip-bkm4wkue/原始 动态视频.mp4'
+退出码：0
+stdout:
+
+stderr:
+
+$ ffprobe -v error -show_entries stream=codec_type,width,height,avg_frame_rate:format=duration -of json '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-subtitle-range-clip-bkm4wkue/原始 动态视频.mp4'
+退出码：0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 320,
+            "height": 180,
+            "avg_frame_rate": "24/1"
+        }
+    ],
+    "format": {
+        "duration": "4.000000"
+    }
+}
+
+stderr:
+
+实测帧率 24 FPS，时长 4.000000 秒，预期 4.000000 秒；允许一帧误差 0.041667 秒，测试源无音频，不增加音频封装余量。
+$ /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/venv/bin/python -m captioncut subtitle-range-clip '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-subtitle-range-clip-bkm4wkue/原始 动态视频.mp4' -s '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-subtitle-range-clip-bkm4wkue/原始 多行字幕.srt' --range 2:3 -o '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-subtitle-range-clip-bkm4wkue/按字幕 范围片段.mp4' --subtitle-output '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-subtitle-range-clip-bkm4wkue/归零 片段字幕.srt'
+退出码：0
+stdout:
+已导出字幕范围 2:3（含首尾），源时间范围 1.125–3.125 秒。
+MP4 片段已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-subtitle-range-clip-bkm4wkue/按字幕 范围片段.mp4
+时间轴归零的 SRT 字幕已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-subtitle-range-clip-bkm4wkue/归零 片段字幕.srt
+
+stderr:
+
+$ ffprobe -v error -show_entries stream=codec_type,width,height,avg_frame_rate:format=duration -of json '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-subtitle-range-clip-bkm4wkue/按字幕 范围片段.mp4'
+退出码：0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 320,
+            "height": 180,
+            "avg_frame_rate": "24/1"
+        }
+    ],
+    "format": {
+        "duration": "2.000000"
+    }
+}
+
+stderr:
+
+实测帧率 24 FPS，时长 2.000000 秒，预期 2.000000 秒；允许一帧误差 0.041667 秒，测试源无音频，不增加音频封装余量。
+$ ffmpeg -v error -xerror -i '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-subtitle-range-clip-bkm4wkue/按字幕 范围片段.mp4' -f null -
+退出码：0
+stdout:
+
+stderr:
+
+字幕范围剪辑冒烟通过：从第 2–3 条截取 1.125–3.125 秒的连续片段，视频时长、帧率和完整解码正确；SRT 精确归零、正文顺序和间隙保留，中文含空格路径可用，源视频与字幕 SHA-256 均未改变。
++ uv run python scripts/smoke_captioncut_dialogue_clip.py
+$ /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/venv/bin/python /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/examples/dialogue_search/generate_sample.py --output '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.mp4'
+退出码：0
+stdout:
+已生成示例视频：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.mp4
+
+$ ffprobe -v error -show_entries stream=codec_type,width,height,avg_frame_rate,start_time:format=duration,start_time -of json '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.mp4'
+退出码：0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 640,
+            "height": 360,
+            "avg_frame_rate": "25/1",
+            "start_time": "0.000000"
+        },
+        {
+            "codec_type": "audio",
+            "avg_frame_rate": "0/0",
+            "start_time": "0.000000"
+        }
+    ],
+    "format": {
+        "start_time": "0.000000",
+        "duration": "8.000000"
+    }
+}
+
+$ ffmpeg -v error -xerror -i '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.mp4' -an -vf crop=iw:ih/4:0:0,scale=32:8:flags=area -pix_fmt rgb24 -f rawvideo -
+$ /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/venv/bin/python -m captioncut dialogue-clip '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.mp4' -s '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.srt' '灯塔' --before 0.25 --after 0.25 -o '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/显式选择 灯塔 second.mp4' --match 2 --subtitle-output '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/显式选择 灯塔 second.srt'
+退出码：0
+stdout:
+找到 2 条匹配字幕：
+匹配项 1（原字幕序号 1）：0.500–1.500 秒
+台词：灯塔在夜色中亮起。
+匹配项 2（原字幕序号 3）：3.750–5.250 秒
+台词：沿着灯塔的光返航。
+已导出匹配项 2（原字幕序号 3），源时间范围 3.500–5.500 秒。
+MP4 片段已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/显式选择 灯塔 second.mp4
+时间轴归零的 SRT 字幕已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/显式选择 灯塔 second.srt
+
+$ ffprobe -v error -show_entries stream=codec_type,width,height,avg_frame_rate,start_time:format=duration,start_time -of json '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/显式选择 灯塔 second.mp4'
+退出码：0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 640,
+            "height": 360,
+            "avg_frame_rate": "25/1",
+            "start_time": "0.000000"
+        },
+        {
+            "codec_type": "audio",
+            "avg_frame_rate": "0/0",
+            "start_time": "0.000000"
+        }
+    ],
+    "format": {
+        "start_time": "0.000000",
+        "duration": "2.000000"
+    }
+}
+
+$ ffmpeg -v error -xerror -i '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/显式选择 灯塔 second.mp4' -f null -
+退出码：0
+$ ffmpeg -v error -xerror -i '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/显式选择 灯塔 second.mp4' -an -vf crop=iw:ih/4:0:0,scale=32:8:flags=area -pix_fmt rgb24 -f rawvideo -
+画面区间核验通过：3.500–5.500 秒，共 50 帧。
+$ /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/venv/bin/python -m captioncut dialogue-clip '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.mp4' -s '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.srt' '灯塔' --before 0.25 --after 0.25 -o '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/交互选择 灯塔 second.mp4'
+退出码：0
+stdout:
+找到 2 条匹配字幕：
+匹配项 1（原字幕序号 1）：0.500–1.500 秒
+台词：灯塔在夜色中亮起。
+匹配项 2（原字幕序号 3）：3.750–5.250 秒
+台词：沿着灯塔的光返航。
+请输入要导出的匹配项序号（1–2）：已导出匹配项 2（原字幕序号 3），源时间范围 3.500–5.500 秒。
+MP4 片段已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/交互选择 灯塔 second.mp4
+时间轴归零的 SRT 字幕已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/交互选择 灯塔 second.srt
+
+$ ffprobe -v error -show_entries stream=codec_type,width,height,avg_frame_rate,start_time:format=duration,start_time -of json '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/交互选择 灯塔 second.mp4'
+退出码：0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 640,
+            "height": 360,
+            "avg_frame_rate": "25/1",
+            "start_time": "0.000000"
+        },
+        {
+            "codec_type": "audio",
+            "avg_frame_rate": "0/0",
+            "start_time": "0.000000"
+        }
+    ],
+    "format": {
+        "start_time": "0.000000",
+        "duration": "2.000000"
+    }
+}
+
+$ ffmpeg -v error -xerror -i '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/交互选择 灯塔 second.mp4' -f null -
+退出码：0
+$ ffmpeg -v error -xerror -i '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/交互选择 灯塔 second.mp4' -an -vf crop=iw:ih/4:0:0,scale=32:8:flags=area -pix_fmt rgb24 -f rawvideo -
+画面区间核验通过：3.500–5.500 秒，共 50 帧。
+$ /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/venv/bin/python -m captioncut dialogue-clip '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.mp4' -s '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界 padding subtitles.srt' '边界' --before 1.0 --after 1.0 -o '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界开始 clip.mp4' --match 1 --subtitle-output '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界开始 clip.srt'
+退出码：0
+stdout:
+找到 2 条匹配字幕：
+匹配项 1（原字幕序号 1）：0.200–0.800 秒
+台词：边界开始
+匹配项 2（原字幕序号 2）：7.300–7.800 秒
+台词：边界结束
+已导出匹配项 1（原字幕序号 1），源时间范围 0.000–1.800 秒。
+MP4 片段已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界开始 clip.mp4
+时间轴归零的 SRT 字幕已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界开始 clip.srt
+
+$ ffprobe -v error -show_entries stream=codec_type,width,height,avg_frame_rate,start_time:format=duration,start_time -of json '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界开始 clip.mp4'
+退出码：0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 640,
+            "height": 360,
+            "avg_frame_rate": "25/1",
+            "start_time": "0.000000"
+        },
+        {
+            "codec_type": "audio",
+            "avg_frame_rate": "0/0",
+            "start_time": "0.000000"
+        }
+    ],
+    "format": {
+        "start_time": "0.000000",
+        "duration": "1.800000"
+    }
+}
+
+$ ffmpeg -v error -xerror -i '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界开始 clip.mp4' -f null -
+退出码：0
+$ ffmpeg -v error -xerror -i '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界开始 clip.mp4' -an -vf crop=iw:ih/4:0:0,scale=32:8:flags=area -pix_fmt rgb24 -f rawvideo -
+画面区间核验通过：0.000–1.800 秒，共 45 帧。
+$ /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/venv/bin/python -m captioncut dialogue-clip '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.mp4' -s '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界 padding subtitles.srt' '边界' --before 1.0 --after 1.0 -o '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界结束 clip.mp4' --match 2 --subtitle-output '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界结束 clip.srt'
+退出码：0
+stdout:
+找到 2 条匹配字幕：
+匹配项 1（原字幕序号 1）：0.200–0.800 秒
+台词：边界开始
+匹配项 2（原字幕序号 2）：7.300–7.800 秒
+台词：边界结束
+已导出匹配项 2（原字幕序号 2），源时间范围 6.300–8.000 秒。
+MP4 片段已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界结束 clip.mp4
+时间轴归零的 SRT 字幕已导出：/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界结束 clip.srt
+
+$ ffprobe -v error -show_entries stream=codec_type,width,height,avg_frame_rate,start_time:format=duration,start_time -of json '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界结束 clip.mp4'
+退出码：0
+stdout:
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "codec_type": "video",
+            "width": 640,
+            "height": 360,
+            "avg_frame_rate": "25/1",
+            "start_time": "0.000000"
+        },
+        {
+            "codec_type": "audio",
+            "avg_frame_rate": "0/0",
+            "start_time": "0.000000"
+        }
+    ],
+    "format": {
+        "start_time": "0.000000",
+        "duration": "1.720000"
+    }
+}
+
+$ ffmpeg -v error -xerror -i '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界结束 clip.mp4' -f null -
+退出码：0
+$ ffmpeg -v error -xerror -i '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/边界结束 clip.mp4' -an -vf crop=iw:ih/4:0:0,scale=32:8:flags=area -pix_fmt rgb24 -f rawvideo -
+画面区间核验通过：6.300–8.000 秒，共 43 帧。
+$ /data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/venv/bin/python -m captioncut dialogue-clip '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.mp4' -s '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/原始 灯塔 sample.srt' '绝不可能命中' --before 0.25 --after 0.25 -o '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/无匹配 clip.mp4' --match 1 --subtitle-output '/data/factory-workspaces/auto-20261223-captioncut-ci-root-recovery/.tmp/runner/media-exports/captioncut-dialogue-clip-diwy0pap/无匹配 clip.srt'
+退出码：0
+stdout:
+未找到包含“绝不可能命中”的字幕，未导出视频。
+
+对白命中剪辑冒烟通过：显式及交互选择第二个“灯塔”命中，FFprobe 时长/帧率/尺寸、实际画面区间、完整解码、SRT 归零、首尾边界截断、中文无匹配行为和输入 SHA-256 均正确。
