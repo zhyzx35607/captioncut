@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -93,18 +94,21 @@ def frame_bright_pixel_count(video: Path, timestamp: float, *, cwd: Path, enviro
     )
 
 
-def probe_export(video: Path, *, cwd: Path, environment: dict[str, str]) -> float:
+def probe_export(
+    video: Path, *, cwd: Path, environment: dict[str, str]
+) -> tuple[dict[str, object], float]:
+    probe_command = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type,codec_name,width,height:format=duration",
+        "-of",
+        "json",
+        video,
+    ]
     result = run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_entries",
-            "stream=codec_type,codec_name,width,height:format=duration",
-            "-of",
-            "json",
-            video,
-        ],
+        probe_command,
         cwd=cwd,
         environment=environment,
     )
@@ -121,12 +125,26 @@ def probe_export(video: Path, *, cwd: Path, environment: dict[str, str]) -> floa
         abs(duration - EXPECTED_DURATION) < 0.2,
         f"导出时长错误：{duration:.3f} 秒，预期 {EXPECTED_DURATION:.3f} 秒",
     )
+    decode_command = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-xerror",
+        "-i",
+        video,
+        "-f",
+        "null",
+        "-",
+    ]
     run(
-        ["ffmpeg", "-v", "error", "-xerror", "-i", video, "-f", "null", "-"],
+        decode_command,
         cwd=cwd,
         environment=environment,
     )
-    return duration
+    print(f"ffprobe 命令（cwd={cwd}）：{shlex.join(map(str, probe_command))}")
+    print(f"ffprobe 完整 JSON：\n{json.dumps(metadata, ensure_ascii=False, indent=2)}")
+    print(f"完整解码：PASS（cwd={cwd}）：{shlex.join(map(str, decode_command))}")
+    return metadata, duration
 
 
 def main() -> int:
@@ -149,6 +167,10 @@ def main() -> int:
         venv_root = work_dir / "venv"
         run_dir = work_dir / "run-from-outside-source"
         run_dir.mkdir()
+        require(
+            not run_dir.is_relative_to(PROJECT_ROOT),
+            f"验收工作目录仍位于源码目录内：{run_dir}",
+        )
 
         environment = os.environ.copy()
         environment.pop("PYTHONPATH", None)
@@ -201,6 +223,8 @@ def main() -> int:
             and not module_path.is_relative_to(PROJECT_ROOT),
             f"CaptionCut 未从临时安装环境加载：{module_path}",
         )
+        print(f"安装来源：普通 wheel {wheels[0]} -> {module_path}")
+        print(f"源码外运行目录：{run_dir}")
 
         source = run_dir / "source.mp4"
         subtitles = run_dir / "captions.srt"
@@ -233,29 +257,30 @@ def main() -> int:
             encoding="utf-8",
         )
 
+        burn_command = [
+            cli,
+            "burn",
+            source,
+            "--subtitles",
+            subtitles,
+            "--style-preset",
+            "classic",
+            "--position-x",
+            "50",
+            "--position-y",
+            "50",
+            "--output",
+            rendered,
+        ]
         burn = run(
-            [
-                cli,
-                "burn",
-                source,
-                "--subtitles",
-                subtitles,
-                "--style-preset",
-                "classic",
-                "--position-x",
-                "50",
-                "--position-y",
-                "50",
-                "--output",
-                rendered,
-            ],
+            burn_command,
             cwd=run_dir,
             environment=environment,
         )
-        print(f"正式 CLI：{cli} burn {source} --subtitles {subtitles} --output {rendered}")
+        print(f"正式 CLI（cwd={run_dir}）：{shlex.join(map(str, burn_command))}")
         print(burn.stdout.strip())
 
-        duration = probe_export(rendered, cwd=run_dir, environment=environment)
+        _, duration = probe_export(rendered, cwd=run_dir, environment=environment)
         source_bright_pixels = frame_bright_pixel_count(
             source, 2.0, cwd=run_dir, environment=environment
         )
@@ -268,6 +293,12 @@ def main() -> int:
         require(source_bright_pixels < 10, "合成源视频意外包含亮色画面")
         require(active_bright_pixels > 20, "字幕有效时段的导出帧中未检测到烧录字幕")
         require(inactive_bright_pixels < 10, "字幕结束后的导出帧仍检测到字幕亮点")
+        print(
+            "字幕画面检查：PASS；"
+            f"源帧亮点={source_bright_pixels}，"
+            f"字幕有效帧亮点={active_bright_pixels}，"
+            f"字幕结束帧亮点={inactive_bright_pixels}。"
+        )
 
         print(
             "安装版导出验收通过：ffprobe 检出 1 个 320×180 视频流、"
