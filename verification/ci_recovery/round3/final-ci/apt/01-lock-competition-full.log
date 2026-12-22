@@ -1,0 +1,9 @@
+受控复现：先持有 /var/lib/apt/lists/lock，再执行工作流中的同一 apt-get 命令。
+开始时间：2026-12-22T11:54:14+00:00
+锁持有 PID：1106773
+命令：sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+Reading package lists...
+E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1106779 (apt-get)
+E: Unable to lock directory /var/lib/apt/lists/
+退出码：100
+结束时间：2026-12-22T11:55:00+00:00

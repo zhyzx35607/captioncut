@@ -1,0 +1,29 @@
+job=static-and-cli
+step=01-uv-sync
+start=2026-12-22T12:07:03Z
+command:
+uv sync --locked --group dev
+--- stdout+stderr ---
+Using CPython 3.12.16
+Creating virtual environment at: verification/ci_recovery/round3/final-ci/static-and-cli/runtime/venv
+Resolved 13 packages in 6ms
+   Building captioncut @ file:///data/factory-workspaces/auto-20280201-captioncut-ci-red-recovery
+Downloading pygments (1.2MiB)
+Downloading ruff (10.2MiB)
+Downloading playwright (51.9MiB)
+Downloading playwright (51.9MiB)
+Downloading ruff (10.2MiB)
+      Built captioncut @ file:///data/factory-workspaces/auto-20280201-captioncut-ci-red-recovery
+Downloading pygments (1.2MiB)
+Downloading playwright (51.9MiB)
+Downloading playwright (51.9MiB)
+Downloading pygments (1.2MiB)
+error: Failed to download `playwright==1.65.3`
+  cause: Failed to extract archive: playwright-1.65.3-py3-none-manylinux1_x86_64.whl
+  cause: I/O operation failed during extraction
+  cause: Failed to download distribution due to network timeout. Try increasing UV_HTTP_TIMEOUT (current value: 30s).
+
+hint: `playwright` (v1.65.3) was included because `captioncut:dev` (v1.0.0) depends on `playwright`
+
+exit_code=1
+end=2026-12-22T12:14:25Z

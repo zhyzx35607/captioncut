@@ -1,0 +1,17 @@
+job=static-and-cli
+step=05-dialogue-clip-regression
+start=2026-12-22T12:30:33Z
+RUNNER_TEMP=/tmp/captioncut-round3-final-ci/static-and-cli/runtime
+TMPDIR=/tmp/captioncut-round3-final-ci/static-and-cli/runtime
+UV_CACHE_DIR=/tmp/captioncut-round3-final-ci/static-and-cli/runtime/uv-cache
+UV_PROJECT_ENVIRONMENT=/tmp/captioncut-round3-final-ci/static-and-cli/runtime/venv
+UV_HTTP_TIMEOUT=300
+UV_LOCK_TIMEOUT=600
+command:
+uv run pytest -q tests/test_dialogue_clip.py
+--- stdout+stderr ---
+.................................................                        [100%]
+49 passed in 2.40s
+
+exit_code=0
+end=2026-12-22T12:30:38Z

@@ -1,0 +1,4 @@
+source=/etc/apt/sources.list.d/google-chrome.sources
+sha256_before=4377e894b3e7956b74d467118164b7023e9b0f0f4c151e464d00991e30f924ac
+sha256_after=4377e894b3e7956b74d467118164b7023e9b0f0f4c151e464d00991e30f924ac
+restored=yes

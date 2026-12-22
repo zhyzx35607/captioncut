@@ -1,0 +1,16 @@
+串行复跑：释放 apt 锁后执行工作流中的同一 apt-get 命令。
+开始时间：2026-12-22T11:54:14+00:00
+命令：sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk
+Ign:1 https://dl.google.com/linux/chrome-stable/deb stable InRelease
+Err:2 https://dl.google.com/linux/chrome-stable/deb stable Release
+  Cannot initiate the connection to dl.google.com:443 (240e:983:1a04:6::1001). - connect (101: Network is unreachable)
+Hit:3 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:4 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:5 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:6 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Ign:7 https://deb.nodesource.com/node_22.x nodistro InRelease
+Hit:7 https://deb.nodesource.com/node_22.x nodistro InRelease
+Reading package lists...
+E: The repository 'https://dl.google.com/linux/chrome-stable/deb stable Release' no longer has a Release file.
+退出码：100
+结束时间：2026-12-22T11:54:38+00:00

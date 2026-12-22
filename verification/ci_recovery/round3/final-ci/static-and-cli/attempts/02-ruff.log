@@ -1,0 +1,15 @@
+job=static-and-cli
+step=02-ruff
+start=2026-12-22T12:14:25Z
+command:
+uv run ruff check .
+--- stdout+stderr ---
+Downloading pygments (1.2MiB)
+Downloading ruff (10.2MiB)
+Downloading playwright (51.9MiB)
+Downloading ruff (10.2MiB)
+Downloading pygments (1.2MiB)
+Downloading playwright (51.9MiB)
+Downloading pygments (1.2MiB)
+Downloading ruff (10.2MiB)
+Downloading playwright (51.9MiB)

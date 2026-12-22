@@ -1,0 +1,21 @@
+job=browser-webvtt-and-retiming
+step=02-uv-sync
+start=2026-12-22T12:35:00Z
+RUNNER_TEMP=/tmp/captioncut-round3-final-ci/browser-webvtt-and-retiming/runtime
+TMPDIR=/tmp/captioncut-round3-final-ci/browser-webvtt-and-retiming/runtime
+UV_CACHE_DIR=/tmp/captioncut-round3-final-ci/browser-webvtt-and-retiming/runtime/uv-cache
+UV_PROJECT_ENVIRONMENT=/tmp/captioncut-round3-final-ci/browser-webvtt-and-retiming/runtime/venv
+PLAYWRIGHT_BROWSERS_PATH=/tmp/captioncut-round3-final-ci/browser-webvtt-and-retiming/runtime/captioncut-playwright-browsers
+UV_HTTP_TIMEOUT=300
+UV_LOCK_TIMEOUT=600
+command:
+uv sync --locked --group dev
+--- stdout+stderr ---
+Using CPython 3.12.16
+Creating virtual environment at: /tmp/captioncut-round3-final-ci/browser-webvtt-and-retiming/runtime/venv
+Resolved 13 packages in 6ms
+   Building captioncut @ file:///data/factory-workspaces/auto-20280201-captioncut-ci-red-recovery
+Downloading pygments (1.2MiB)
+Downloading ruff (10.2MiB)
+Downloading playwright (51.9MiB)
+      Built captioncut @ file:///data/factory-workspaces/auto-20280201-captioncut-ci-red-recovery

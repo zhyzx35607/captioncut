@@ -1,0 +1,19 @@
+2026-12-22T12:00:05Z
+pwd=/data/factory-workspaces/auto-20280201-captioncut-ci-red-recovery
+git_head=5611dd91de45cc2095342d1e3824d5393842cb8e
+git_branch=ai/auto-20280201-captioncut-ci-red-recovery
+python=Python 3.12.3
+uv=uv 0.13.10 (x86_64-unknown-linux-gnu)
+node=v22.23.1
+ffmpeg=ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers
+ffprobe=ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers
+ruff=Using CPython 3.12.16
+playwright=   Building captioncut @ file:///data/factory-workspaces/auto-20280201-captioncut-ci-red-recovery
+apt_google_source_sha256=4377e894b3e7956b74d467118164b7023e9b0f0f4c151e464d00991e30f924ac
+
+uname:
+Linux ser588584575943 6.8.0-155-generic #155-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 12:32:28 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+
+selected environment:
+PATH=/usr/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-path:/root/.codex/tmp/arg0-linux/codex-arg0CwPUsJ:/root/.cargo/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+TMPDIR=/data/factory-tmp/auto-20280201-captioncut-ci-red-recovery

@@ -1,0 +1,4 @@
+job=static-and-cli
+result=GREEN
+head_sha=5611dd91de45cc2095342d1e3824d5393842cb8e
+completed=2026-12-22T12:30:38Z
