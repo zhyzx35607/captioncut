@@ -230,6 +230,13 @@ captioncut merge-srt part1.srt part2.srt --offsets 0,1.25 --output merged.srt --
 
 在仓库根目录运行 `python scripts/smoke_captioncut_current_ci_recovery.py`，可用本地 SRT 样例实跑 CLI，并校验偏移后的时间轴、字幕顺序、连续编号和预览内容。
 
+若要按 CI 的开发环境复核正式 CLI，先按[开发检查](#开发检查)完成 `uv sync --locked --group dev`，再运行下面两条命令。
+
+```bash
+uv run pytest -q tests/test_srt_merge.py tests/test_srt_merge_cli.py
+uv run python scripts/smoke_captioncut_current_ci_recovery.py
+```
+
 ## 按时间区间截取字幕
 
 `subtitle-excerpt` 从一份 SRT 中截取指定的开始、结束时间区间，生成适合该片段的新 SRT。它只处理字幕，不裁剪或生成视频，也不需要上传视频或安装 FFmpeg。
