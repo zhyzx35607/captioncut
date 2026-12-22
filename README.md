@@ -126,6 +126,29 @@ python -m pip install .
 
 之后运行 `captioncut` 命令前，先激活上述虚拟环境。请记录安装时 `TMPDIR` 的实际路径；重新打开终端时，先将 `TMPDIR` 设为同一路径，重新执行上方对应系统的 `PIP_CACHE_DIR` 和 `PYTHONPYCACHEPREFIX` 设置行，再在 Linux 或 macOS 运行 `source "$TMPDIR/captioncut-venv/bin/activate"`，Windows PowerShell 运行 `& (Join-Path $env:TMPDIR "captioncut-venv\Scripts\Activate.ps1")`。临时目录被清理后需重新安装。
 
+可在仓库目录之外，用合成字幕检查已安装的正式 CLI。下面的命令适用于 Linux 和 macOS；先按上文激活虚拟环境，再执行：
+
+```bash
+mkdir -p "$TMPDIR/captioncut-cli-check"
+cat > "$TMPDIR/captioncut-cli-check/input.srt" <<'SRT'
+1
+00:00:01,000 --> 00:00:02,500
+合成字幕交付检查
+SRT
+cd "$TMPDIR/captioncut-cli-check"
+captioncut subtitle-convert input.srt --output result.vtt
+cat result.vtt
+```
+
+结果应以 `WEBVTT` 开头，并保留字幕文本和时间码。此转换不需要 FFmpeg 或中文字体。
+
+### 安装与导出故障定位
+
+- `python -m pip install .` 必须在仓库根目录执行；若安装失败，先确认 Python 为 3.10 或更高版本，再用 `python -m pip install -v .` 查看从构建依赖、元数据生成到 wheel 构建的首个实际错误。安装成功但提示找不到 `captioncut` 时，先激活创建该环境时使用的虚拟环境，并运行 `captioncut --help`。
+- 若上述 SRT/WebVTT 转换失败，确认输入文件可读、扩展名为 `.srt` 或 `.vtt`，且输出路径与输入不同、尚不存在；这条字幕格式转换链路不依赖 FFmpeg。
+- 若视频预览或视频导出失败，分别运行 `ffmpeg -version` 和 `ffprobe -version` 确认系统命令可用；若烧录的中文字幕缺字或显示为方框，再检查中文字库和 CaptionCut 字体设置。
+- 在 CI 日志中先定位第一个失败步骤及该步骤的首条实际错误。若系统软件包安装步骤失败而 Python 安装步骤被跳过，应先检查该系统软件包管理器的输出；后续跳过的步骤不能单独说明 CaptionCut 安装或导出失败。
+
 ## SRT 与 WebVTT 格式转换
 
 安装 CaptionCut 后，可用同一个命令双向转换。输入和输出格式根据文件扩展名识别，支持 `.srt` 与 `.vtt`；输出文件需使用另一种格式，并且不能覆盖输入文件。转换保留字幕时间和文本，包括多行文本；WebVTT 的 cue 标识、显示设置和 NOTE、STYLE、REGION 元数据不会写入转换结果。
