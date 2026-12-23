@@ -15,24 +15,40 @@ cleanup() {
 trap cleanup EXIT
 
 export UV_PROJECT_ENVIRONMENT="$WORK_DIR/venv"
-export UV_CACHE_DIR="$TMPDIR/uv-cache"
+export UV_CACHE_DIR="$WORK_DIR/uv-cache"
 export UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-300}"
 export UV_LOCK_TIMEOUT="${UV_LOCK_TIMEOUT:-600}"
 export PYTHONPYCACHEPREFIX="$WORK_DIR/python-cache"
+unset PYTHONPATH PYTHONHOME
 
 command -v uv >/dev/null
 command -v ffmpeg >/dev/null
 command -v ffprobe >/dev/null
 command -v python >/dev/null
 
-uv sync --project "$ROOT" --locked --no-default-groups
+uv sync --project "$ROOT" --locked --no-default-groups --no-editable \
+    --python "$(command -v python)" --no-python-downloads
+
+venv_python="$UV_PROJECT_ENVIRONMENT/bin/python"
+cd -- "$WORK_DIR"
+"$venv_python" - <<'PY'
+from pathlib import Path
+import sys
+
+import captioncut
+
+module = Path(captioncut.__file__).resolve()
+if not module.is_relative_to(Path(sys.prefix).resolve()):
+    raise SystemExit(f"未从隔离环境导入已安装软件包：{module}")
+print("独立空缓存安装通过，已从隔离环境加载非 editable 软件包")
+PY
 
 input_video="$WORK_DIR/input.mp4"
 input_srt="$WORK_DIR/input.srt"
 output_video="$WORK_DIR/output.mp4"
 output_srt="$WORK_DIR/output.srt"
 
-python "$ROOT/examples/audio_export/generate_sample.py" --output "$input_video"
+"$venv_python" "$ROOT/examples/audio_export/generate_sample.py" --output "$input_video"
 
 cat >"$input_srt" <<'SRT'
 1
@@ -48,7 +64,7 @@ cat >"$input_srt" <<'SRT'
 晨光沿着窗沿慢慢移动。
 SRT
 
-uv run --project "$ROOT" --no-sync captioncut render "$input_video" \
+"$UV_PROJECT_ENVIRONMENT/bin/captioncut" render "$input_video" \
     --subtitles "$input_srt" \
     --output "$output_video" \
     --srt-output "$output_srt" \
@@ -61,7 +77,7 @@ uv run --project "$ROOT" --no-sync captioncut render "$input_video" \
 [[ -s "$output_video" ]]
 [[ -s "$output_srt" ]]
 
-python - "$output_srt" <<'PY'
+"$venv_python" - "$output_srt" <<'PY'
 from pathlib import Path
 import sys
 
@@ -79,7 +95,7 @@ if actual != expected:
     )
 PY
 
-python - "$output_video" <<'PY'
+"$venv_python" - "$output_video" <<'PY'
 import json
 import subprocess
 import sys
@@ -111,6 +127,8 @@ if len(video_streams) != 1:
 if len(audio_streams) != 1:
     raise SystemExit(f"应有一个音频流，实际为：{audio_streams}")
 video = video_streams[0]
+if video.get("codec_name") != "h264":
+    raise SystemExit(f"输出视频编码错误：{video}")
 if (video.get("width"), video.get("height")) != (640, 360):
     raise SystemExit(f"输出画幅错误：{video}")
 if audio_streams[0].get("codec_name") != "aac":
@@ -118,9 +136,36 @@ if audio_streams[0].get("codec_name") != "aac":
 duration = float(metadata["format"]["duration"])
 if abs(duration - 4) >= 0.2:
     raise SystemExit(f"输出时长错误：{duration:.3f} 秒")
-print(f"ffprobe 验证通过：640×360，{duration:.3f} 秒，含 AAC 音轨")
+print(f"ffprobe 验证通过：H.264，640×360，{duration:.3f} 秒，含 AAC 音轨")
 PY
 
-ffmpeg -v error -i "$output_video" -f null -
+"$venv_python" - "$input_video" "$output_video" <<'PY'
+import subprocess
+import sys
+
+
+def bottom_frame(video: str, second: str) -> bytes:
+    return subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-xerror", "-ss", second, "-i", video,
+            "-frames:v", "1", "-vf", "crop=640:100:0:260",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+
+
+plain = bottom_frame(sys.argv[1], "1.4")
+burned = bottom_frame(sys.argv[2], "0.4")
+if len(plain) != 640 * 100 * 3 or len(burned) != len(plain):
+    raise SystemExit("无法读取完整的字幕区域画面")
+changed = sum(abs(actual - original) > 40 for actual, original in zip(burned, plain))
+if changed <= 1_000:
+    raise SystemExit(f"未检测到字幕烧录：仅 {changed} 个颜色分量发生明显变化")
+print(f"字幕烧录画面验证通过：{changed} 个颜色分量发生明显变化")
+PY
+
+ffmpeg -v error -xerror -i "$output_video" -f null -
 
 printf '字幕视频导出冒烟通过；ffprobe 和完整解码均通过。临时文件位于 %s，退出时已清理。\n' "$WORK_DIR"
