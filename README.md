@@ -1287,10 +1287,23 @@ uv run pytest -q
 uv run pytest -q tests/test_burn_subtitles_cli.py
 uv run python scripts/smoke_burn_subtitles.py
 uv run python scripts/smoke_two_anchor_sync.py
-bash scripts/smoke_ci_export_recovery.sh
 ```
 
-`smoke_ci_export_recovery.sh` 可单独用于冷启动检查隔离环境中的真实字幕视频导出：它要求先设置可写的 `TMPDIR`，并要求 `uv`、`ffmpeg`、`ffprobe` 和 `python` 都能从 `PATH` 找到。脚本会在临时目录创建独立虚拟环境，生成样片、导出并验证 SRT 与视频流、完整解码视频，然后清理本次工作目录；若失败，先检查上述命令是否可用，以及临时目录是否可写且有足够空间。此脚本不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
+单独运行冷启动导出检查并保存证据，避免整组开发示例后续失败时丢失该步骤日志：
+
+```bash
+EVIDENCE_DIR="$(mktemp -d "$TMPDIR/captioncut-export-evidence.XXXXXX")"
+git rev-parse HEAD >"$EVIDENCE_DIR/head-sha.txt"
+export_status=0
+bash scripts/smoke_ci_export_recovery.sh >"$EVIDENCE_DIR/export.log" 2>&1 || export_status=$?
+printf '%s\n' "$export_status" >"$EVIDENCE_DIR/exit-code.txt"
+printf '导出退出码：%s；证据目录：%s\n' "$export_status" "$EVIDENCE_DIR"
+test "$export_status" -eq 0
+```
+
+`smoke_ci_export_recovery.sh` 需要可写且有足够空间的 `TMPDIR`，以及可从 `PATH` 找到的 `uv`、`ffmpeg`、`ffprobe` 和 `python`。每次运行都会使用独立的空 UV 缓存和新虚拟环境，执行非 editable 安装；随后切换到临时工作目录调用该环境刚安装的 `captioncut` CLI，并验证 CLI 来源、精确 SRT 内容、`ffprobe` 检测的 H.264/AAC 编码与时长、真实字幕帧，以及用 `ffmpeg -xerror` 完整解码。它是需要访问包索引的真实冷安装；不要设置 `UV_OFFLINE`，也不要用预热缓存冒充冷启动。脚本会清理自己的临时工作目录；日志、退出码和本地 SHA 保存在独立证据目录。失败时先保留该目录用于排障，确认不再需要后再单独清理，不要删除整个 `TMPDIR`。此脚本不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
+
+CI 失败时，先定位具体运行、核对其 `head_sha`，并从最早失败的步骤开始排查；checkout warning 不能替代首错证据。已核对的公开运行摘要为：#250（run ID `50861411092`，SHA `d1469489b359db8758e72db21cd40b8c1b00687d`）的 `caption-replace` job 在“安装 FFmpeg、语音样例生成器与中文字幕字体”步骤运行 `sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk` 并退出 100；该摘要没有 apt 的 stderr，底层失败原因仍未证实。同次运行的 `media-exports` job 用时 41 秒并完成；#259（run ID `51167046104`，SHA `367da525976b4590e57717dce1f67204c5a41e5a`）的 `browser-webvtt-and-retiming` job 退出 124，`media-exports` 用时 49 秒并完成；#260（run ID `51179961800`，SHA `80bc66269c46218a9e5b48618c6f973a30f13dcb`）因 `subtitles-and-bilingual` job 超过 6 分钟上限而取消，`media-exports` 用时 49 秒并完成。上述失败属于不同 job 和提交；不能把 apt 步骤退出码直接当成底层根因，也不能把取消后出现的 “operation was canceled” 当作首错。当前分支 HEAD `d1469489b359db8758e72db21cd40b8c1b00687d` 对应的 #250 不能证明本次变更后 CI 状态；须在提交后核对精确 `head_sha`、`status=completed`、`conclusion=success`，并确认五个 job 均为 `success`。历史运行、本地冒烟或缺失状态均不能替代该验证。
 
 只需验证字幕时间平移时，可运行：
 
