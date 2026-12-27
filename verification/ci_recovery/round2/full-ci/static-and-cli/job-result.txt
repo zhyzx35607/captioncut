@@ -1,0 +1,4 @@
+job=static-and-cli
+result=FAIL
+steps=2
+elapsed_seconds=900.3

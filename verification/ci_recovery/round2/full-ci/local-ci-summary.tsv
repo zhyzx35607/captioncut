@@ -1,0 +1,2 @@
+static-and-cli	将工具环境放入临时目录	GREEN	0.0s
+static-and-cli	创建干净环境并安装软件包	FAIL	900.2s

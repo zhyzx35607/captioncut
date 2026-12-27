@@ -74,8 +74,13 @@ SRT
     --font-size 36 \
     --position bottom
 
-[[ -s "$output_video" ]]
-[[ -s "$output_srt" ]]
+for output in "$output_video" "$output_srt"; do
+    if [[ ! -f "$output" || ! -r "$output" || ! -s "$output" ]]; then
+        printf '导出文件必须存在、可读取且非空：%s\n' "$output" >&2
+        exit 1
+    fi
+done
+printf 'MP4 与 SRT 输出均为存在、可读取的非空普通文件\n'
 
 "$venv_python" - "$output_srt" <<'PY'
 from pathlib import Path
@@ -93,6 +98,7 @@ if actual != expected:
         f"预期：\n{expected}\n"
         f"实际：\n{actual}"
     )
+print("SRT 内容验证通过：3 条字幕、中文正文、裁切与偏移时间码完全匹配")
 PY
 
 "$venv_python" - "$output_video" <<'PY'

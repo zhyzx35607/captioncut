@@ -1,0 +1,23 @@
+HEAD_BEFORE_COMMIT=b7e14e87526f0ca8305a595152a7af9f4015059c
+COMMAND=env -u UV_OFFLINE TMPDIR=/tmp/captioncut-recovery-after.8qaFKR bash scripts/smoke_ci_export_recovery.sh
+TMPDIR=/tmp/captioncut-recovery-after.8qaFKR
+START_UTC=2026-12-27T02:27:10Z
+Using CPython 3.12.3 interpreter at: /usr/local/bin/python
+Creating virtual environment at: /tmp/captioncut-recovery-after.8qaFKR/captioncut-ci-export.NlJtYw/venv
+Resolved 13 packages in 3ms
+   Building captioncut @ file:///data/factory-workspaces/auto-20261224-captioncut-ci-recovery-replan
+      Built captioncut @ file:///data/factory-workspaces/auto-20261224-captioncut-ci-recovery-replan
+Prepared 1 package in 3m 03s
+Installed 1 package in 58ms
+ + captioncut==1.0.0 (from file:///data/factory-workspaces/auto-20261224-captioncut-ci-recovery-replan)
+独立空缓存安装通过，已从隔离环境加载非 editable 软件包
+已生成示例视频：/tmp/captioncut-recovery-after.8qaFKR/captioncut-ci-export.NlJtYw/input.mp4
+视频已导出：/tmp/captioncut-recovery-after.8qaFKR/captioncut-ci-export.NlJtYw/output.mp4
+字幕文件已导出：/tmp/captioncut-recovery-after.8qaFKR/captioncut-ci-export.NlJtYw/output.srt
+MP4 与 SRT 输出均为存在、可读取的非空普通文件
+SRT 内容验证通过：3 条字幕、中文正文、裁切与偏移时间码完全匹配
+ffprobe 验证通过：H.264，640×360，4.000 秒，含 AAC 音轨
+字幕烧录画面验证通过：9711 个颜色分量发生明显变化
+字幕视频导出冒烟通过；ffprobe 和完整解码均通过。临时文件位于 /tmp/captioncut-recovery-after.8qaFKR/captioncut-ci-export.NlJtYw，退出时已清理。
+EXIT=0
+END_UTC=2026-12-27T02:30:23Z
