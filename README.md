@@ -1309,7 +1309,7 @@ export RUFF_CACHE_DIR="$TMPDIR/ruff-cache"
 uv run --locked ruff check . && uv run --locked pytest -q -o "cache_dir=$TMPDIR/pytest-cache"
 ```
 
-`smoke_captioncut_ci_recovery.py` 无参数，调用 `scripts/smoke_ci_export_recovery.sh`；需要可写且有足够空间的 `TMPDIR`，以及可从 `PATH` 找到的 `uv`、`ffmpeg`、`ffprobe` 和 `python`。脚本每次使用独立的空 UV 缓存和新虚拟环境，执行非 editable 安装；随后切换到临时工作目录调用刚安装的 `captioncut` CLI，并验证 CLI 来源、精确 SRT 内容、`ffprobe` 检测的 H.264/AAC 编码与时长、真实字幕帧，以及用 `ffmpeg -xerror` 完整解码。它是需要访问包索引的真实冷安装；不要设置 `UV_OFFLINE`，也不要用预热缓存冒充冷启动。UV 环境、导出产物及中间工作目录位于逐次临时子目录，脚本退出时会清理；用上面的 `tee` 保留的日志、退出码和 SHA 证据目录则可继续排障。此检查不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
+`smoke_captioncut_ci_recovery.py` 无参数，调用 `scripts/smoke_ci_export_recovery.sh`；需要可写且有足够空间的 `TMPDIR`，以及可从 `PATH` 找到的 `uv`、`ffmpeg`、`ffprobe` 和 `python`。脚本创建 `TMPDIR` 后会将其解析为绝对路径，再创建临时工作目录并切换到该目录。每次运行使用独立的空 UV 缓存和新虚拟环境，执行非 editable 安装；随后切换到临时工作目录调用刚安装的 `captioncut` CLI，并验证 CLI 来源、精确 SRT 内容、`ffprobe` 检测的 H.264/AAC 编码与时长、真实字幕帧，以及用 `ffmpeg -xerror` 完整解码。它是需要访问包索引的真实冷安装；不要设置 `UV_OFFLINE`，也不要用预热缓存冒充冷启动。UV 环境、导出产物及中间工作目录位于逐次临时子目录，脚本退出时会清理；用上面的 `tee` 保留的日志、退出码和 SHA 证据目录则可继续排障。此检查不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
 
 排障时先保留日志和退出码，并从最早的有效异常区分依赖下载失败与安装后的 CLI／FFmpeg 导出失败；不要在安装失败后改用旧环境的 CLI 冒充验证通过。导出失败时先确认 `ffmpeg`、`ffprobe` 与中文字幕字体可用。只清理本次运行的临时文件，不要删除整个 `TMPDIR`。本地检查成功只证明相应工作树的安装与导出链路，不代表远端 CI 已通过。
 
@@ -1335,6 +1335,18 @@ TMPDIR="$(mktemp -d)" bash scripts/smoke_ci_export_recovery.sh
 
 - 历史运行 `51254030723`（#261）的精确 `head_sha` 为 `445e91b00f67a6a51a9b9792ea045ddb9be3cefd`，`status=completed`、`conclusion=success`，五个必需 job 均成功；该结果只覆盖这个父提交，不能作为后续提交的绿灯。
 - #262（run `51263987344`）的精确 `head_sha` 为 `7f7c8d8c0135a1b5165370a341d6acbb0086efbe`；`caption-replace`（job `158352529354`）第 6 步“安装 FFmpeg、语音样例生成器与中文字幕字体”记录为 UTC `2026-12-23T06:15:49Z`–`2026-12-23T06:21:55Z`、`conclusion=cancelled`，annotation 确认 job 达到 6 分钟上限。尚无该步骤的 apt stdout/stderr，底层原因仍未确认，不能据此认定未知 apt 错误已修复或该提交远端通过。
+
+相对 `TMPDIR` 曾是本地 shell 脚本的路径处理缺陷，现由脚本规范化路径处理；修复该本地问题不说明 #250 的 apt exit 100 或 #262 六分钟取消的根因，也不能证明远端问题已修复。
+
+验收当前提交的远端 CI 时，先将目标 run 的完整 `head_sha` 与该提交的完整 SHA 逐字符核对，再确认 run 为 `status=completed`、`conclusion=success`。以下五个 job 均须为 `status=completed`、`conclusion=success`：
+
+- `static-and-cli`
+- `browser-webvtt-and-retiming`
+- `media-exports`
+- `subtitles-and-bilingual`
+- `caption-replace`
+
+其他 SHA 的成功记录、本地冒烟通过或仍在运行的 run 都不能替代这些结果。
 
 2026-12-27 对同一基线做了安装／导出入口前后复现。添加 Python 入口前，直接运行已有 shell 冒烟；添加入口后，以全新 UV 缓存运行 Python 包装入口：
 

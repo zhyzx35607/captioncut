@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${TMPDIR:?请先将 TMPDIR 设置为临时目录}"
 mkdir -p -- "$TMPDIR"
+TMPDIR="$(cd -- "$TMPDIR" && pwd -P)"
+export TMPDIR
 WORK_DIR="$(mktemp -d "$TMPDIR/captioncut-ci-export.XXXXXX")"
 
 cleanup() {

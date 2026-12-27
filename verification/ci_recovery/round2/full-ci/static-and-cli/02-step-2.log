@@ -1,11 +1,11 @@
 Using CPython 3.12.16
 Creating virtual environment at: verification/ci_recovery/round2/full-ci/static-and-cli/runner-temp/venv
 Resolved 13 packages in 4ms
-   Building captioncut @ file:///data/factory-workspaces/auto-20261224-captioncut-ci-recovery-replan
+   Building captioncut @ file://<WORKSPACE>
 Downloading pygments (1.2MiB)
 Downloading ruff (10.2MiB)
 Downloading playwright (51.9MiB)
-      Built captioncut @ file:///data/factory-workspaces/auto-20261224-captioncut-ci-recovery-replan
+      Built captioncut @ file://<WORKSPACE>
  Downloaded pygments
 
 LOCAL CI HARNESS: step timed out at job 15-minute limit
