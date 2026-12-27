@@ -1289,19 +1289,29 @@ uv run python scripts/smoke_burn_subtitles.py
 uv run python scripts/smoke_two_anchor_sync.py
 ```
 
-单独运行冷启动导出检查并保存证据，避免整组开发示例后续失败时丢失该步骤日志：
+单独运行冷安装与导出恢复检查并保留日志、退出码和当前 SHA，避免整组开发示例后续失败时丢失这一步的证据：
 
 ```bash
 EVIDENCE_DIR="$(mktemp -d "$TMPDIR/captioncut-export-evidence.XXXXXX")"
 git rev-parse HEAD >"$EVIDENCE_DIR/head-sha.txt"
 export_status=0
-bash scripts/smoke_ci_export_recovery.sh >"$EVIDENCE_DIR/export.log" 2>&1 || export_status=$?
+set -o pipefail
+python scripts/smoke_captioncut_ci_recovery.py 2>&1 | tee "$EVIDENCE_DIR/export.log" || export_status=$?
 printf '%s\n' "$export_status" >"$EVIDENCE_DIR/exit-code.txt"
 printf '导出退出码：%s；证据目录：%s\n' "$export_status" "$EVIDENCE_DIR"
 test "$export_status" -eq 0
 ```
 
-`smoke_ci_export_recovery.sh` 需要可写且有足够空间的 `TMPDIR`，以及可从 `PATH` 找到的 `uv`、`ffmpeg`、`ffprobe` 和 `python`。每次运行都会使用独立的空 UV 缓存和新虚拟环境，执行非 editable 安装；随后切换到临时工作目录调用该环境刚安装的 `captioncut` CLI，并验证 CLI 来源、精确 SRT 内容、`ffprobe` 检测的 H.264/AAC 编码与时长、真实字幕帧，以及用 `ffmpeg -xerror` 完整解码。它是需要访问包索引的真实冷安装；不要设置 `UV_OFFLINE`，也不要用预热缓存冒充冷启动。脚本会清理自己的临时工作目录；日志、退出码和本地 SHA 保存在独立证据目录。失败时先保留该目录用于排障，确认不再需要后再单独清理，不要删除整个 `TMPDIR`。此脚本不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
+随后运行 CI 的静态检查和完整测试：
+
+```bash
+export RUFF_CACHE_DIR="$TMPDIR/ruff-cache"
+uv run --locked ruff check . && uv run --locked pytest -q -o "cache_dir=$TMPDIR/pytest-cache"
+```
+
+`smoke_captioncut_ci_recovery.py` 无参数，调用 `scripts/smoke_ci_export_recovery.sh`；需要可写且有足够空间的 `TMPDIR`，以及可从 `PATH` 找到的 `uv`、`ffmpeg`、`ffprobe` 和 `python`。脚本每次使用独立的空 UV 缓存和新虚拟环境，执行非 editable 安装；随后切换到临时工作目录调用刚安装的 `captioncut` CLI，并验证 CLI 来源、精确 SRT 内容、`ffprobe` 检测的 H.264/AAC 编码与时长、真实字幕帧，以及用 `ffmpeg -xerror` 完整解码。它是需要访问包索引的真实冷安装；不要设置 `UV_OFFLINE`，也不要用预热缓存冒充冷启动。UV 环境、导出产物及中间工作目录位于逐次临时子目录，脚本退出时会清理；用上面的 `tee` 保留的日志、退出码和 SHA 证据目录则可继续排障。此检查不需要 Chromium；运行浏览器冒烟测试时，才需要安装或配置与 Playwright 匹配的 Chromium，见上文浏览器依赖说明。
+
+排障时先保留日志和退出码，并从最早的有效异常区分依赖下载失败与安装后的 CLI／FFmpeg 导出失败；不要在安装失败后改用旧环境的 CLI 冒充验证通过。导出失败时先确认 `ffmpeg`、`ffprobe` 与中文字幕字体可用。只清理本次运行的临时文件，不要删除整个 `TMPDIR`。本地检查成功只证明相应工作树的安装与导出链路，不代表远端 CI 已通过。
 
 ### 历史失败：根因仍未证实
 
@@ -1321,25 +1331,24 @@ TMPDIR="$(mktemp -d)" bash scripts/smoke_ci_export_recovery.sh
 
 首个异常发生在导出前的 `uv sync`：解析 `hatchling>=1.26` 时访问 `https://pypi.org/simple/hatchling/`，重试 3 次后出现 `client error (Connect)`、`tcp connect error`、`Connection refused (os error 111)`。因此该证据的根因边界是“隔离冷启动环境无法连接 PyPI”，不是 GitHub Actions #250 的 apt 根因；原 Actions 摘要缺少 apt stderr，仍不能补推出其根因。
 
-### 本次恢复：已核验成功
+### 历史成功与本次 CI 状态
 
-修复后在当前提交上用同一入口复现：
+- 历史运行 `51254030723`（#261）的精确 `head_sha` 为 `445e91b00f67a6a51a9b9792ea045ddb9be3cefd`，`status=completed`、`conclusion=success`，五个必需 job 均成功；该结果只覆盖这个父提交，不能作为后续提交的绿灯。
+- #262（run `51263987344`）的精确 `head_sha` 为 `7f7c8d8c0135a1b5165370a341d6acbb0086efbe`；`caption-replace`（job `158352529354`）第 6 步“安装 FFmpeg、语音样例生成器与中文字幕字体”记录为 UTC `2026-12-23T06:15:49Z`–`2026-12-23T06:21:55Z`、`conclusion=cancelled`，annotation 确认 job 达到 6 分钟上限。尚无该步骤的 apt stdout/stderr，底层原因仍未确认，不能据此认定未知 apt 错误已修复或该提交远端通过。
+
+2026-12-27 对同一基线做了安装／导出入口前后复现。添加 Python 入口前，直接运行已有 shell 冒烟；添加入口后，以全新 UV 缓存运行 Python 包装入口：
 
 ```bash
-TMPDIR="$(mktemp -d)" bash scripts/smoke_ci_export_recovery.sh
+before_cache="$(mktemp -d "$TMPDIR/captioncut-recovery-before-cache.XXXXXX")"
+env -u UV_OFFLINE UV_CACHE_DIR="$before_cache" PYTHONPYCACHEPREFIX="$TMPDIR/captioncut-recovery-before-pycache" bash scripts/smoke_ci_export_recovery.sh >"$TMPDIR/recovery-before.log" 2>&1
+
+after_cache="$(mktemp -d "$TMPDIR/captioncut-recovery-after-cache.XXXXXX")"
+env -u UV_OFFLINE UV_CACHE_DIR="$after_cache" PYTHONPYCACHEPREFIX="$TMPDIR/captioncut-recovery-after-pycache" python scripts/smoke_captioncut_ci_recovery.py >"$TMPDIR/recovery-after.log" 2>&1
 ```
 
-该命令现在执行非-editable 隔离安装，校验导入来源、精确 SRT、H.264/AAC 编码与时长、字幕帧变化，并用 `ffmpeg -xerror` 完整解码；本地成功结果证明当前安装/导出链路可重复验证，但不把本地 PyPI 连接异常冒称为旧 Actions 故障根因。
+前一次在基线 SHA `7f7c8d8c0135a1b5165370a341d6acbb0086efbe` 上退出码为 `0`、耗时 `187` 秒；后一次在该基线上新增入口的工作树退出码为 `0`、耗时 `375` 秒。两次都完成隔离非 editable 安装、CLI 字幕导出、`ffprobe` 编码／时长检查、字幕画面检查和完整解码；对应日志与退出码保存在 `$TMPDIR/recovery-{before,after}.log` 和 `$TMPDIR/recovery-{before,after}-status.txt`。这证明已有本地安装／导出链路可用，但没有复现 #262 的 apt 步骤超时，也没有证实或修复其底层根因；新入口只将该实跑检查接入更方便的 Python 命令。
 
-远端运行 `51254030723`（#261）已完成且成功，精确 `head_sha` 为 `445e91b00f67a6a51a9b9792ea045ddb9be3cefd`；该值等于本次提交 `445e91b` 的完整 SHA，也等于本地 `git rev-parse HEAD` 与 `git ls-remote origin` 的结果。API 返回 `status=completed`、`conclusion=success`，五个必需 job 均为 `success`：
-
-- `static-and-cli`（job `158320018897`）
-- `browser-webvtt-and-retiming`（job `158320018915`）
-- `media-exports`（job `158320018886`）
-- `subtitles-and-bilingual`（job `158320018572`）
-- `caption-replace`（job `158320018955`）
-
-因此，历史失败的根因描述仍保持“未证实”，而本次恢复结果已由精确 SHA、完成状态、五个 job 全部成功以及本地完整安装/导出复现共同证实；历史运行、本地冒烟或缺失状态不能替代这些证据。
+后续提交的精确 SHA、远端运行状态、结论和必需 job 结果记录在对应 PR/Issue 中；父提交绿灯、本地冒烟成功或缺失状态都不能替代这些证据。历史失败的根因仍保留各自的证据边界。
 
 只需验证字幕时间平移时，可运行：
 
